@@ -1,0 +1,102 @@
+[project]
+name = "jobradar"
+version = "0.1.0"
+description = "Self-hosted, single-user job discovery and application tracker"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "sqlalchemy==2.1.9",
+  "alembic==1.20.1",
+  "psycopg[binary]==3.3.9",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.3",
+  # python-telegram-bot 22.8 requires httpx<0.29 (RISK_REGISTER R-21)
+  "httpx>=0.28.1,<0.29",
+  "feedparser==6.0.14",
+  "defusedxml==0.7.1",
+  "rapidfuzz==3.14.6",
+  "selectolax==1.0.2",
+  "structlog==26.1.0",
+  "tldextract==5.4.0",
+  "typer==0.29.3",
+]
+
+[project.scripts]
+jobradar = "jobradar.interfaces.cli.main:app"
+
+[dependency-groups]
+dev = [
+  "ruff==0.17.6",
+  "mypy==2.4.1",
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "import-linter==2.17",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jobradar"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PL", "DTZ"]
+ignore = ["PLR0913", "PLR0917", "PLR2004", "PLR0911", "PLR0912", "RUF001"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/versions/**" = ["E501"]
+"tests/**" = ["E501", "S101", "S105", "S106", "PLR2004", "PLC0415"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["jobradar"]
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["feedparser", "feedparser.*", "defusedxml", "defusedxml.*", "tldextract", "tldextract.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "integration: needs a PostgreSQL database (JR_TEST_DATABASE_URL)",
+  "live: makes real network calls; never run in CI",
+]
+addopts = "-m 'not live'"
+
+[tool.importlinter]
+root_package = "jobradar"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "domain is pure"
+type = "forbidden"
+source_modules = ["jobradar.domain"]
+forbidden_modules = ["jobradar.application", "jobradar.infrastructure", "jobradar.interfaces", "jobradar.config", "httpx", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "nothing imports interfaces"
+type = "forbidden"
+source_modules = ["jobradar.domain", "jobradar.application", "jobradar.infrastructure"]
+forbidden_modules = ["jobradar.interfaces"]
+
+[[tool.importlinter.contracts]]
+name = "interfaces do not touch DB models directly"
+type = "forbidden"
+source_modules = ["jobradar.interfaces"]
+forbidden_modules = ["jobradar.infrastructure.db.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "sources reach the network only through safe_fetch"
+type = "forbidden"
+source_modules = ["jobradar.infrastructure.sources"]
+forbidden_modules = ["httpx", "urllib", "socket"]
+allow_indirect_imports = true

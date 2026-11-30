@@ -1,0 +1,36 @@
+{
+  "jobs": [
+    {
+      "id": 1001,
+      "internal_job_id": 501,
+      "title": "Senior Backend Engineer (Java)",
+      "updated_at": "2026-11-28T10:15:00-05:00",
+      "first_published": "2026-11-27T09:00:00-05:00",
+      "location": {"name": "Remote - India"},
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/1001",
+      "departments": [{"id": 1, "name": "Engineering"}],
+      "offices": [{"id": 9, "name": "India"}],
+      "content": "&lt;p&gt;Build &lt;strong&gt;Java&lt;/strong&gt; services at scale.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;7+ years of experience&lt;/li&gt;&lt;li&gt;Spring Boot, Kafka&lt;/li&gt;&lt;/ul&gt;&lt;script&gt;alert(1)&lt;/script&gt;"
+    },
+    {
+      "id": 1002,
+      "internal_job_id": 502,
+      "title": "Sr. Backend Engineer - Java",
+      "updated_at": "2026-11-29T08:00:00Z",
+      "location": {"name": "Remote - India"},
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/1002",
+      "departments": [],
+      "offices": [],
+      "content": "&lt;p&gt;Second requisition for the same team.&lt;/p&gt;"
+    },
+    {
+      "id": 1003,
+      "title": "",
+      "updated_at": "2026-11-29T08:00:00Z",
+      "location": {"name": "New York"},
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/1003",
+      "content": ""
+    }
+  ],
+  "meta": {"total": 3}
+}

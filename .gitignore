@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Local config and secrets: never commit
+.env
+.env.*
+!.env.example
+deploy/secrets/*
+!deploy/secrets/README.md
+*.key
+*.pem
+
+# Personal data: profile, resumes and generated materials stay out of Git
+profile/
+private/
+artifacts/
+*.docx
+*.pdf
+!docs/**/*.pdf
+
+# Probe reports may contain live data; commit only reviewed copies under docs/
+probe-reports/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+node_modules/

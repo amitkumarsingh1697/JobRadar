@@ -1,0 +1,825 @@
+"""Discovery run (ARCHITECTURE.md §3, spec §5).
+
+Phase 1 executes: create_run → fetch → raw_store → normalize → dedupe → persist → complete.
+Stages that belong to later phases are recorded as ``skipped`` with the reason, so a run
+report never implies work that did not happen.
+
+The run row in PostgreSQL is authoritative. One pipeline run may be active at a time
+(partial unique index). Every per-source failure is recorded; a run with some failed
+sources ends ``partial``, never ``succeeded``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import gzip
+import hashlib
+import time
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import CursorResult, delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from jobradar.application import audit
+from jobradar.application.actor import Actor
+from jobradar.application.dto import JobView, RunSourceView, RunView
+from jobradar.application.errors import NotFoundError, RunAlreadyActiveError, ValidationFailedError
+from jobradar.domain.dedupe import JobFingerprint, similarity
+from jobradar.domain.jobs import NormalizedJob, RejectedRecord
+from jobradar.domain.text import normalize_company_name, normalize_title
+from jobradar.domain.urls import canonical_url, detect_ats, url_hash
+from jobradar.infrastructure.db.models import (
+    Company,
+    CompanyBoard,
+    DedupeCandidate,
+    DiscoverySignal,
+    Job,
+    RawPayloadRow,
+    Run,
+    RunJob,
+    RunSource,
+    RunStage,
+    Source,
+    SourceJobIdentity,
+    SourceObservation,
+)
+from jobradar.infrastructure.db.session import transaction
+from jobradar.infrastructure.net.safe_fetch import FetchError, HTTPStatusError, SafeFetcher
+from jobradar.infrastructure.sources.base import BoardRef, RawPayload, SourceAdapter, SourceKind
+from jobradar.observability.logging import redact
+
+STAGES: tuple[tuple[str, str | None], ...] = (
+    ("create_run", None),
+    ("fetch", None),
+    ("raw_store", None),
+    ("normalize", None),
+    ("dedupe", None),
+    ("eligibility", "Phase 2"),
+    ("enrich", "Phase 3"),
+    ("score", "Phase 2"),
+    ("verify", "Phase 2"),
+    ("persist", None),
+    ("materials", "Phase 3"),
+    ("export", "Phase 2"),
+    ("notify", "Phase 4"),
+    ("complete", None),
+)
+FUZZY_COMPARE_LIMIT = 300
+FAILING_AFTER = 2
+
+FetcherFactory = Callable[[], SafeFetcher]
+FixtureLoader = Callable[[str], list[RawPayload]]
+
+
+@dataclass(slots=True)
+class _SourceOutcome:
+    key: str
+    adapter_version: str
+    status: str = "attempted"
+    payloads: list[RawPayload] = field(default_factory=list)
+    jobs: list[NormalizedJob] = field(default_factory=list)
+    rejected: list[RejectedRecord] = field(default_factory=list)
+    requests: int = 0
+    duration_ms: int = 0
+    rate_limited: bool = False
+    error_kind: str | None = None
+    error_detail: str | None = None
+    skip_reason: str | None = None
+    deduplicated: int = 0
+    retained: int = 0
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class RunService:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        adapters: dict[str, SourceAdapter],
+        fetcher_factory: FetcherFactory,
+        *,
+        concurrency: int = 4,
+        raw_ttl_days: int = 30,
+    ) -> None:
+        self._sessions = sessions
+        self._adapters = adapters
+        self._fetcher_factory = fetcher_factory
+        self._concurrency = max(1, concurrency)
+        self._raw_ttl = timedelta(days=raw_ttl_days)
+
+    # ------------------------------------------------------------------ create
+
+    def start_run(
+        self,
+        actor: Actor,
+        trigger: str,
+        *,
+        sources: Sequence[str] | None = None,
+        is_fixture: bool = False,
+    ) -> str:
+        if sources:
+            unknown = [s for s in sources if s not in self._adapters]
+            if unknown:
+                raise ValidationFailedError(f"unknown source(s): {', '.join(unknown)}")
+        try:
+            with transaction(self._sessions) as session:
+                run = Run(
+                    trigger=trigger,
+                    actor_kind=actor.kind.value,
+                    params={"sources": list(sources) if sources else None},
+                    is_fixture=is_fixture,
+                    status="queued",
+                )
+                session.add(run)
+                session.flush()
+                for seq, (stage, later) in enumerate(STAGES):
+                    session.add(
+                        RunStage(
+                            run_id=run.id,
+                            seq=seq,
+                            stage=stage,
+                            status="succeeded" if stage == "create_run" else "pending",
+                            counts={"note": f"not built yet ({later})"} if later else {},
+                        )
+                    )
+                audit.record(
+                    session,
+                    actor,
+                    "run.created",
+                    "run",
+                    str(run.id),
+                    trigger=trigger,
+                    fixture=is_fixture,
+                )
+                return str(run.id)
+        except IntegrityError as exc:
+            if "ux_single_active_pipeline" in str(exc.orig):
+                raise RunAlreadyActiveError("another discovery run is already active") from exc
+            raise
+
+    def request_cancel(self, actor: Actor, run_id: str) -> None:
+        with transaction(self._sessions) as session:
+            run = session.get(Run, _uuid(run_id))
+            if run is None:
+                raise NotFoundError("run not found")
+            if run.status == "queued":
+                run.status = "cancelled"
+                run.finished_at = _now()
+            elif run.status == "running":
+                run.status = "cancelling"
+                run.cancel_requested = True
+            audit.record(session, actor, "run.cancel_requested", "run", run_id)
+
+    # ----------------------------------------------------------------- execute
+
+    def execute(self, run_id: str, *, fixture_loader: FixtureLoader | None = None) -> RunView:
+        rid = _uuid(run_id)
+        with transaction(self._sessions) as session:
+            run = session.get(Run, rid, with_for_update=True)
+            if run is None:
+                raise NotFoundError("run not found")
+            if run.status != "queued":
+                raise ValidationFailedError(f"run is {run.status}, not queued")
+            if run.is_fixture != (fixture_loader is not None):
+                raise ValidationFailedError("fixture runs must be executed with fixtures only")
+            run.status = "running"
+            run.started_at = run.heartbeat_at = _now()
+            selected = run.params.get("sources")
+        started = time.monotonic()
+        try:
+            outcomes = self._stage_fetch(rid, selected, fixture_loader)
+            if self._cancelled(rid):
+                return self._finish(rid, outcomes, started, cancelled=True)
+            self._stage_raw_store(rid, outcomes)
+            self._stage_normalize(rid, outcomes)
+            self._stage_dedupe_persist(rid, outcomes, is_fixture=fixture_loader is not None)
+            for stage, later in STAGES:
+                if later:
+                    self._set_stage(rid, stage, "skipped", {"reason": f"not built yet ({later})"})
+            return self._finish(rid, outcomes, started)
+        except Exception as exc:
+            with transaction(self._sessions) as session:
+                session.execute(
+                    update(Run)
+                    .where(Run.id == rid)
+                    .values(
+                        status="failed",
+                        finished_at=_now(),
+                        error_summary=redact(f"{type(exc).__name__}: {exc}")[:2000],
+                    )
+                )
+                session.execute(
+                    update(RunStage)
+                    .where(RunStage.run_id == rid, RunStage.status.in_(("pending", "running")))
+                    .values(status="failed", error="run aborted")
+                )
+            raise
+
+    # ------------------------------------------------------------------ stages
+
+    def _stage_fetch(
+        self, rid: uuid.UUID, selected: list[str] | None, fixture_loader: FixtureLoader | None
+    ) -> list[_SourceOutcome]:
+        self._set_stage(rid, "fetch", "running")
+        with self._sessions() as session:
+            enabled = {s.key: s for s in session.scalars(select(Source))}
+            boards = self._verified_boards(session)
+            plans: list[tuple[SourceAdapter, list[BoardRef]]] = []
+            outcomes: list[_SourceOutcome] = []
+            for key, adapter in self._adapters.items():
+                if selected and key not in selected:
+                    continue
+                outcome = _SourceOutcome(key, adapter.version)
+                row = enabled.get(key)
+                if row is None or not row.enabled:
+                    outcome.status, outcome.skip_reason = "skipped", "source disabled"
+                elif adapter.kind == SourceKind.ATS and not boards.get(key) and not fixture_loader:
+                    outcome.status = "skipped"
+                    outcome.skip_reason = "no verified company boards in the catalog"
+                elif fixture_loader is None and (reason := self._quota_block(session, adapter)):
+                    outcome.status, outcome.skip_reason, outcome.rate_limited = (
+                        "skipped",
+                        reason,
+                        True,
+                    )
+                else:
+                    plans.append((adapter, boards.get(key, [])))
+                outcomes.append(outcome)
+
+        by_key = {o.key: o for o in outcomes}
+        if fixture_loader is not None:
+            for adapter, _ in plans:
+                out = by_key[adapter.key]
+                out.payloads = fixture_loader(adapter.key)
+        else:
+            asyncio.run(self._fetch_all(plans, by_key))
+        self._heartbeat(rid)
+        counts = {o.key: o.status if o.status != "attempted" else len(o.payloads) for o in outcomes}
+        self._set_stage(rid, "fetch", "succeeded", {"payloads": counts})
+        return outcomes
+
+    async def _fetch_all(
+        self, plans: list[tuple[SourceAdapter, list[BoardRef]]], by_key: dict[str, _SourceOutcome]
+    ) -> None:
+        semaphore = asyncio.Semaphore(self._concurrency)
+        async with self._fetcher_factory() as fetcher:
+
+            async def one(adapter: SourceAdapter, boards: list[BoardRef]) -> None:
+                out = by_key[adapter.key]
+                async with semaphore:
+                    t0 = time.monotonic()
+                    errors: list[str] = []
+                    targets: list[list[BoardRef]] = (
+                        [[b] for b in boards] if adapter.kind == SourceKind.ATS else [[]]
+                    )
+                    for target in targets:
+                        try:
+                            out.payloads.extend(await adapter.fetch(fetcher, target))
+                            out.requests += 1
+                        except FetchError as exc:
+                            out.requests += 1
+                            if isinstance(exc, HTTPStatusError) and exc.status == 429:
+                                out.rate_limited = True
+                            label = target[0].board_token if target else adapter.key
+                            errors.append(f"{label}: {exc.kind}: {redact(str(exc))}")
+                            out.error_kind = exc.kind
+                    out.duration_ms = int((time.monotonic() - t0) * 1000)
+                    if errors:
+                        out.error_detail = "; ".join(errors)[:2000]
+                        if not out.payloads:
+                            out.status = "failed"
+
+            await asyncio.gather(*(one(a, b) for a, b in plans))
+
+    def _stage_raw_store(self, rid: uuid.UUID, outcomes: list[_SourceOutcome]) -> None:
+        self._set_stage(rid, "raw_store", "running")
+        stored = 0
+        expires = _now() + self._raw_ttl
+        with transaction(self._sessions) as session:
+            for out in outcomes:
+                for p in out.payloads:
+                    digest = hashlib.sha256(p.body).hexdigest()
+                    result = session.execute(
+                        pg_insert(RawPayloadRow)
+                        .values(
+                            id=uuid.uuid4(),
+                            source_key=p.source_key,
+                            run_id=rid,
+                            url=p.url,
+                            fetched_at=p.fetched_at,
+                            sha256=digest,
+                            content_type=p.content_type,
+                            body_gzip=gzip.compress(p.body),
+                            size=len(p.body),
+                            expires_at=expires,
+                        )
+                        .on_conflict_do_nothing(index_elements=["source_key", "sha256"])
+                    )
+                    stored += _rowcount(result)
+            # Retention: drop expired raw payloads (spec §5.3).
+            session.execute(delete(RawPayloadRow).where(RawPayloadRow.expires_at < _now()))
+        self._set_stage(rid, "raw_store", "succeeded", {"stored_new": stored})
+
+    def _stage_normalize(self, rid: uuid.UUID, outcomes: list[_SourceOutcome]) -> None:
+        self._set_stage(rid, "normalize", "running")
+        for out in outcomes:
+            adapter = self._adapters[out.key]
+            for payload in out.payloads:
+                try:
+                    parsed = adapter.parse(payload)
+                except Exception as exc:  # a bad payload must not abort the run
+                    out.rejected.append(
+                        RejectedRecord(out.key, None, f"parse error: {type(exc).__name__}")
+                    )
+                    out.error_kind = out.error_kind or "parse_error"
+                    continue
+                out.jobs.extend(parsed.jobs)
+                out.rejected.extend(parsed.rejected)
+            if out.status == "attempted":
+                out.status = "succeeded" if out.jobs else ("failed" if out.error_kind else "empty")
+        counts = {o.key: {"normalized": len(o.jobs), "rejected": len(o.rejected)} for o in outcomes}
+        self._set_stage(rid, "normalize", "succeeded", counts)
+
+    def _stage_dedupe_persist(
+        self, rid: uuid.UUID, outcomes: list[_SourceOutcome], *, is_fixture: bool
+    ) -> None:
+        self._set_stage(rid, "dedupe", "running")
+        self._set_stage(rid, "persist", "running")
+        new_jobs = updated = merged = candidates = signals = 0
+        for out in outcomes:
+            for job in out.jobs:
+                if self._cancelled(rid):
+                    break
+                with transaction(self._sessions) as session:
+                    result = _persist_job(session, rid, job, is_fixture=is_fixture)
+                new_jobs += result.is_new
+                updated += result.changed and not result.is_new
+                merged += result.merged
+                candidates += result.candidates
+                signals += result.signal
+                out.deduplicated += 0 if result.is_new else 1
+                out.retained += 1
+            self._heartbeat(rid)
+        self._set_stage(
+            rid,
+            "dedupe",
+            "succeeded",
+            {"merged_cross_source": merged, "fuzzy_candidates": candidates},
+        )
+        self._set_stage(
+            rid,
+            "persist",
+            "succeeded",
+            {"new": new_jobs, "updated": updated, "discovery_signals": signals},
+        )
+
+    # ----------------------------------------------------------------- helpers
+
+    def _finish(
+        self,
+        rid: uuid.UUID,
+        outcomes: list[_SourceOutcome],
+        started: float,
+        *,
+        cancelled: bool = False,
+    ) -> RunView:
+        with transaction(self._sessions) as session:
+            for out in outcomes:
+                session.add(
+                    RunSource(
+                        run_id=rid,
+                        source_key=out.key,
+                        adapter_version=out.adapter_version,
+                        status=out.status if out.status != "attempted" else "failed",
+                        fetched=len(out.payloads),
+                        normalized=len(out.jobs),
+                        rejected=len(out.rejected),
+                        deduplicated=out.deduplicated,
+                        retained=out.retained,
+                        duration_ms=out.duration_ms,
+                        requests=out.requests,
+                        rate_limited=out.rate_limited,
+                        error_kind=out.error_kind,
+                        error_detail=out.error_detail,
+                        skip_reason=out.skip_reason,
+                        rejection_reasons=_rejection_summary(out.rejected),
+                    )
+                )
+                source = session.get(Source, out.key)
+                if source is not None and out.status in ("succeeded", "empty"):
+                    source.last_success_at = _now()
+                    source.consecutive_failures = 0
+                    source.health = "ok" if not out.error_detail else "degraded"
+                elif source is not None and out.status == "failed":
+                    source.consecutive_failures += 1
+                    source.health = (
+                        "failing" if source.consecutive_failures >= FAILING_AFTER else "degraded"
+                    )
+            run = session.get(Run, rid)
+            if run is None:
+                raise NotFoundError("run disappeared during execution")
+            attempted = [o for o in outcomes if o.status != "skipped"]
+            failed = [o for o in attempted if o.status == "failed"]
+            degraded = [o for o in attempted if o.status != "failed" and o.error_detail]
+            if cancelled or run.cancel_requested:
+                run.status = "cancelled"
+            elif attempted and len(failed) == len(attempted):
+                run.status = "failed"
+            elif failed or degraded:
+                run.status = "partial"
+            else:
+                run.status = "succeeded"
+            run.finished_at = _now()
+            run.totals = {
+                "sources_attempted": len(attempted),
+                "sources_failed": len(failed),
+                "sources_degraded": len(degraded),
+                "sources_skipped": len(outcomes) - len(attempted),
+                "fetched_payloads": sum(len(o.payloads) for o in outcomes),
+                "normalized": sum(len(o.jobs) for o in outcomes),
+                "rejected": sum(len(o.rejected) for o in outcomes),
+                "retained": sum(o.retained for o in outcomes),
+                "duration_ms": int((time.monotonic() - started) * 1000),
+            }
+            if failed or degraded:
+                run.error_summary = "; ".join(
+                    f"{o.key}: {o.error_kind}" for o in [*failed, *degraded]
+                )[:2000]
+            session.execute(
+                update(RunStage)
+                .where(RunStage.run_id == rid, RunStage.stage == "complete")
+                .values(
+                    status="succeeded", started_at=_now(), finished_at=_now(), counts=run.totals
+                )
+            )
+        return self.get_run(str(rid))
+
+    def _verified_boards(self, session: Session) -> dict[str, list[BoardRef]]:
+        rows = session.execute(
+            select(CompanyBoard.ats, CompanyBoard.board_token, Company.id, Company.name)
+            .join(Company, Company.id == CompanyBoard.company_id)
+            .where(
+                CompanyBoard.verification_status == "verified",
+                Company.status.in_(("approved", "priority", "watch")),
+            )
+            .order_by(Company.name)
+        )
+        boards: dict[str, list[BoardRef]] = {}
+        for ats, token, company_id, name in rows:
+            boards.setdefault(ats, []).append(BoardRef(str(company_id), name, token))
+        return boards
+
+    def _quota_block(self, session: Session, adapter: SourceAdapter) -> str | None:
+        cap = adapter.rate_policy.max_fetches_per_24h
+        if cap is None:
+            return None
+        used = (
+            session.scalar(
+                select(func.count())
+                .select_from(RunSource)
+                .where(
+                    RunSource.source_key == adapter.key,
+                    RunSource.requests > 0,
+                    RunSource.started_at > _now() - timedelta(hours=24),
+                )
+            )
+            or 0
+        )
+        if used >= cap:
+            return f"daily cap reached ({used}/{cap} fetches in 24 h, source terms)"
+        return None
+
+    def _set_stage(
+        self, rid: uuid.UUID, stage: str, status: str, counts: dict[str, Any] | None = None
+    ) -> None:
+        values: dict[str, Any] = {"status": status}
+        if status == "running":
+            values["started_at"] = _now()
+        else:
+            values["finished_at"] = _now()
+        if counts is not None:
+            values["counts"] = counts
+        with transaction(self._sessions) as session:
+            session.execute(
+                update(RunStage)
+                .where(RunStage.run_id == rid, RunStage.stage == stage)
+                .values(**values)
+            )
+
+    def _heartbeat(self, rid: uuid.UUID) -> None:
+        with transaction(self._sessions) as session:
+            session.execute(update(Run).where(Run.id == rid).values(heartbeat_at=_now()))
+
+    def _cancelled(self, rid: uuid.UUID) -> bool:
+        with self._sessions() as session:
+            return bool(session.scalar(select(Run.cancel_requested).where(Run.id == rid)))
+
+    # ------------------------------------------------------------------- reads
+
+    def get_run(self, run_id: str) -> RunView:
+        with self._sessions() as session:
+            run = session.get(Run, _uuid(run_id))
+            if run is None:
+                raise NotFoundError("run not found")
+            stages = session.scalars(
+                select(RunStage).where(RunStage.run_id == run.id).order_by(RunStage.seq)
+            )
+            sources = session.scalars(
+                select(RunSource).where(RunSource.run_id == run.id).order_by(RunSource.source_key)
+            )
+            return RunView(
+                id=str(run.id),
+                status=run.status,
+                trigger=run.trigger,
+                is_fixture=run.is_fixture,
+                created_at=run.created_at,
+                started_at=run.started_at,
+                finished_at=run.finished_at,
+                totals=dict(run.totals),
+                error_summary=run.error_summary,
+                stages=[(s.stage, s.status, dict(s.counts)) for s in stages],
+                sources=[
+                    RunSourceView(
+                        s.source_key,
+                        s.status,
+                        s.fetched,
+                        s.normalized,
+                        s.rejected,
+                        s.deduplicated,
+                        s.retained,
+                        s.duration_ms,
+                        s.requests,
+                        s.error_kind,
+                        s.error_detail,
+                        s.skip_reason,
+                    )
+                    for s in sources
+                ],
+            )
+
+    def list_runs(self, limit: int = 20) -> list[RunView]:
+        limit = max(1, min(limit, 200))
+        with self._sessions() as session:
+            ids = session.scalars(select(Run.id).order_by(Run.created_at.desc()).limit(limit))
+            return [self.get_run(str(i)) for i in ids]
+
+    def list_jobs(self, limit: int = 50, *, include_fixtures: bool = False) -> list[JobView]:
+        limit = max(1, min(limit, 500))
+        with self._sessions() as session:
+            query = (
+                select(Job, Company.name)
+                .join(Company, Company.id == Job.company_id)
+                .order_by(Job.first_seen_at.desc())
+                .limit(limit)
+            )
+            if not include_fixtures:
+                query = query.where(Job.is_fixture.is_(False))
+            return [
+                JobView(
+                    str(j.id),
+                    j.title,
+                    name,
+                    list(j.locations),
+                    j.remote_type,
+                    j.posted_at,
+                    j.posted_at_kind,
+                    j.first_seen_at,
+                    list(j.sources),
+                    j.canonical_url,
+                    j.apply_url,
+                    dict(j.salary),
+                    j.is_fixture,
+                )
+                for j, name in session.execute(query)
+            ]
+
+
+# --------------------------------------------------------------------- persist
+
+
+@dataclass(slots=True)
+class _PersistResult:
+    is_new: bool = False
+    changed: bool = False
+    merged: bool = False
+    candidates: int = 0
+    signal: bool = False
+
+
+def dedupe_url(job: NormalizedJob) -> str:
+    """URL used for the cross-source canonical key.
+
+    An aggregator's apply link is used only when it is a specific job on a known ATS
+    (for example a Greenhouse job URL). Generic links such as a company homepage would
+    merge unrelated jobs, so in that case the source's own posting URL is used.
+    """
+    if job.apply_url and job.apply_url != job.url:
+        board = detect_ats(job.apply_url)
+        path_depth = len([s for s in job.apply_url.split("?")[0].split("/")[3:] if s])
+        if board is not None and path_depth >= 2:
+            return job.apply_url
+    return job.url
+
+
+def _persist_job(
+    session: Session, rid: uuid.UUID, nj: NormalizedJob, *, is_fixture: bool
+) -> _PersistResult:
+    res = _PersistResult()
+    now = _now()
+    key_url = dedupe_url(nj)
+    c_hash = url_hash(key_url)
+    content_hash = nj.content_hash()
+    fields = nj.to_fields()
+
+    identity = session.get(SourceJobIdentity, (nj.source_key, nj.source_job_id))
+    job: Job | None = session.get(Job, identity.job_id, with_for_update=True) if identity else None
+    if job is None:
+        job = session.scalar(select(Job).where(Job.canonical_url_hash == c_hash).with_for_update())
+        if job is not None:
+            res.merged = nj.source_key not in job.sources
+    company = _company_for(session, nj.company_name)
+
+    if job is None:
+        job = Job(
+            company_id=company.id,
+            title=nj.title,
+            normalized_title=normalize_title(nj.title),
+            canonical_url=canonical_url(key_url),
+            canonical_url_hash=c_hash,
+            sources=[nj.source_key],
+            is_fixture=is_fixture,
+            **_mutable_fields(nj),
+        )
+        session.add(job)
+        session.flush()
+        res.is_new = res.changed = True
+        res.candidates = _fuzzy_candidates(session, job, company.normalized_name)
+    else:
+        job.last_seen_at = now
+        if nj.source_key not in job.sources:
+            job.sources = [*job.sources, nj.source_key]
+        latest = session.scalar(
+            select(SourceObservation.content_hash)
+            .where(
+                SourceObservation.source_key == nj.source_key,
+                SourceObservation.source_job_id == nj.source_job_id,
+            )
+            .order_by(SourceObservation.last_seen_at.desc())
+            .limit(1)
+        )
+        if latest is not None and latest != content_hash and job.sources[0] == nj.source_key:
+            for name, value in _mutable_fields(nj).items():
+                setattr(job, name, value)
+            job.title, job.normalized_title = nj.title, normalize_title(nj.title)
+            res.changed = True
+        job.closed_at = None
+
+    if identity is None:
+        session.execute(
+            pg_insert(SourceJobIdentity)
+            .values(source_key=nj.source_key, source_job_id=nj.source_job_id, job_id=job.id)
+            .on_conflict_do_nothing()
+        )
+    session.execute(
+        pg_insert(SourceObservation)
+        .values(
+            id=uuid.uuid4(),
+            job_id=job.id,
+            source_key=nj.source_key,
+            source_job_id=nj.source_job_id,
+            run_id=rid,
+            url=nj.url,
+            content_hash=content_hash,
+            fields=fields,
+        )
+        .on_conflict_do_update(
+            index_elements=["source_key", "source_job_id", "content_hash"],
+            set_={"last_seen_at": now, "run_id": rid},
+        )
+    )
+    session.execute(
+        pg_insert(RunJob)
+        .values(run_id=rid, job_id=job.id, is_new=res.is_new, changed=res.changed)
+        .on_conflict_do_nothing()
+    )
+    res.signal = _discovery_signal(session, rid, nj)
+    return res
+
+
+def _mutable_fields(nj: NormalizedJob) -> dict[str, Any]:
+    fields = nj.to_fields()
+    return {
+        "apply_url": nj.apply_url,
+        "remote_type": nj.remote_type.value,
+        "allowed_regions": list(nj.allowed_regions),
+        "eligibility_evidence": {"items": fields["eligibility_evidence"]},
+        "locations": list(nj.locations),
+        "posted_at": nj.posted_at,
+        "posted_at_kind": nj.posted_at_kind.value,
+        "salary": fields["salary"],
+        "employment_type": (nj.employment_type or "")[:60] or None,
+        "department": (nj.department or "")[:200] or None,
+        "tags": list(nj.tags),
+        "description_text": nj.description_text,
+        "description_sha256": hashlib.sha256(nj.description_text.encode()).hexdigest(),
+    }
+
+
+def _company_for(session: Session, raw_name: str) -> Company:
+    """Find the company, or record it as ``suggested`` (never approved automatically)."""
+    name = " ".join(raw_name.split())[:200] or "Unknown company"
+    key = normalize_company_name(name) or "unknown company"
+    company = session.scalar(select(Company).where(Company.normalized_name == key))
+    if company is None:
+        session.execute(
+            pg_insert(Company)
+            .values(id=uuid.uuid4(), name=name, normalized_name=key, status="suggested")
+            .on_conflict_do_nothing(index_elements=["normalized_name"])
+        )
+        company = session.scalar(select(Company).where(Company.normalized_name == key))
+    if company is None:
+        raise RuntimeError("company row missing after insert")
+    return company
+
+
+def _fuzzy_candidates(session: Session, job: Job, company_key: str) -> int:
+    others = session.scalars(
+        select(Job)
+        .where(Job.company_id == job.company_id, Job.id != job.id)
+        .order_by(Job.first_seen_at.desc())
+        .limit(FUZZY_COMPARE_LIMIT)
+    )
+    mine = JobFingerprint(company_key, job.normalized_title, tuple(job.locations))
+    created = 0
+    for other in others:
+        sim = similarity(
+            mine, JobFingerprint(company_key, other.normalized_title, tuple(other.locations))
+        )
+        if not sim.is_candidate:
+            continue
+        a, b = sorted((job.id, other.id))
+        result = session.execute(
+            pg_insert(DedupeCandidate)
+            .values(
+                id=uuid.uuid4(),
+                job_a=a,
+                job_b=b,
+                similarity=round(sim.score, 2),
+                signals={"title": sim.title_score, "location_overlap": sim.location_overlap},
+            )
+            .on_conflict_do_nothing()
+        )
+        created += _rowcount(result)
+    return created
+
+
+def _discovery_signal(session: Session, rid: uuid.UUID, nj: NormalizedJob) -> bool:
+    apply = nj.apply_url or nj.url
+    board = detect_ats(apply) or (detect_ats(nj.careers_url) if nj.careers_url else None)
+    basis = "|".join(
+        [nj.source_key, normalize_company_name(nj.company_name), canonical_url(apply).split("?")[0]]
+    )
+    result = session.execute(
+        pg_insert(DiscoverySignal)
+        .values(
+            id=uuid.uuid4(),
+            signal_hash=hashlib.sha256(basis.encode()).hexdigest(),
+            source_key=nj.source_key,
+            company_name_raw=nj.company_name[:500],
+            apply_url=apply,
+            careers_url=nj.careers_url,
+            detected_ats=board.ats if board else None,
+            detected_board_token=board.board_token if board else None,
+            job_title=nj.title,
+            locations=list(nj.locations),
+            run_id=rid,
+        )
+        .on_conflict_do_nothing(index_elements=["signal_hash"])
+    )
+    return _rowcount(result) > 0
+
+
+def _rejection_summary(rejected: list[RejectedRecord]) -> dict[str, int]:
+    reasons: dict[str, int] = {}
+    for r in rejected:
+        reasons[r.reason] = reasons.get(r.reason, 0) + 1
+    return reasons
+
+
+def _rowcount(result: object) -> int:
+    return result.rowcount if isinstance(result, CursorResult) else 0
+
+
+def _uuid(value: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(value)
+    except ValueError as exc:
+        raise ValidationFailedError("invalid run id") from exc

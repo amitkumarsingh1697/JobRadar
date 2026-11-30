@@ -1,0 +1,49 @@
+{
+  "updatedAt": 1764400000,
+  "offset": 0,
+  "limit": 20,
+  "totalCount": 3,
+  "jobs": [
+    {
+      "title": "Senior Backend Engineer (Java)",
+      "excerpt": "Build Java services at scale.",
+      "companyName": "Acme",
+      "companySlug": "acme",
+      "employmentType": "Full Time",
+      "minSalary": 0,
+      "maxSalary": 0,
+      "currency": "USD",
+      "seniority": ["Senior"],
+      "locationRestrictions": ["India", "Singapore"],
+      "timezoneRestrictions": [5.5, 8],
+      "categories": ["Backend"],
+      "description": "<p>Build Java services at scale.</p>",
+      "pubDate": 1764300000,
+      "expiryDate": 1769400000,
+      "applicationLink": "https://boards.greenhouse.io/acme/jobs/1001?gh_src=himalayas",
+      "guid": "https://himalayas.app/companies/acme/jobs/senior-backend-engineer-java"
+    },
+    {
+      "title": "Principal Engineer",
+      "excerpt": "Worldwide role.",
+      "companyName": "Umbrella Corp",
+      "employmentType": "Full Time",
+      "minSalary": 180000,
+      "maxSalary": 220000,
+      "currency": "USD",
+      "salaryPeriod": "year",
+      "locationRestrictions": [],
+      "categories": ["Engineering"],
+      "description": "<p>Worldwide role.</p>",
+      "pubDate": 1764350000,
+      "applicationLink": "https://umbrella.example/careers",
+      "guid": "https://himalayas.app/companies/umbrella-corp/jobs/principal-engineer"
+    },
+    {
+      "title": "Missing apply link",
+      "companyName": "NoLink Inc",
+      "locationRestrictions": ["United States"],
+      "guid": "https://himalayas.app/companies/nolink/jobs/x"
+    }
+  ]
+}

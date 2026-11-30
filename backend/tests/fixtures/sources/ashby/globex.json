@@ -1,0 +1,41 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "6f1c2a9e-0000-4000-8000-000000000001",
+      "title": "Staff Software Engineer, Platform",
+      "department": "Engineering",
+      "team": "Platform",
+      "employmentType": "FullTime",
+      "location": "Remote",
+      "secondaryLocations": [{"location": "India"}, {"location": "Remote"}],
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "publishedAt": "2026-11-25T12:00:00.000+00:00",
+      "jobUrl": "https://jobs.ashbyhq.com/globex/6f1c2a9e-0000-4000-8000-000000000001",
+      "applyUrl": "https://jobs.ashbyhq.com/globex/6f1c2a9e-0000-4000-8000-000000000001/application",
+      "descriptionHtml": "<p>Own the platform.</p>",
+      "descriptionPlain": "Own the platform.",
+      "compensation": {
+        "compensationTierSummary": "$150K – $190K • Offers Equity",
+        "summaryComponents": [
+          {"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "USD", "minValue": 150000, "maxValue": 190000},
+          {"compensationType": "EquityPercentage", "interval": "NONE", "currencyCode": null, "minValue": 0.1, "maxValue": 0.2}
+        ]
+      }
+    },
+    {
+      "id": "6f1c2a9e-0000-4000-8000-000000000002",
+      "title": "Engineering Manager",
+      "employmentType": "FullTime",
+      "location": "Bengaluru",
+      "isListed": false,
+      "isRemote": false,
+      "workplaceType": "Hybrid",
+      "publishedAt": "2026-11-20T12:00:00.000+00:00",
+      "jobUrl": "https://jobs.ashbyhq.com/globex/6f1c2a9e-0000-4000-8000-000000000002",
+      "descriptionHtml": "<p>Lead a team.</p>"
+    }
+  ]
+}

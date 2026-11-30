@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jobradar
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: jobradar_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U jobradar"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      JR_TEST_DATABASE_URL: postgresql+psycopg://jobradar:ci-only-password@localhost:5432/jobradar_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install Python 3.12 and locked dependencies
+        run: |
+          uv python install 3.12
+          uv sync --locked
+      - name: Lint and format
+        run: |
+          uv run ruff check src tests migrations
+          uv run ruff format --check src tests migrations
+      - name: Type check (mypy strict)
+        run: uv run mypy
+      - name: Module boundaries (import-linter)
+        run: uv run lint-imports
+      - name: Tests (unit + integration on PostgreSQL 16)
+        run: uv run pytest --cov=jobradar --cov-report=term-missing
+      - name: Migration has no pending model changes
+        env:
+          JR_DATABASE_URL: ${{ env.JR_TEST_DATABASE_URL }}
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+      - name: Dependency audit
+        run: uvx pip-audit==2.10.1 --strict -r <(uv export --no-hashes --no-dev --format requirements-txt)

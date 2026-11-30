@@ -1,0 +1,70 @@
+"""Integration tests run against a real PostgreSQL (never SQLite).
+
+Set JR_TEST_DATABASE_URL, e.g. postgresql+psycopg://postgres@localhost:5432/jobradar_test.
+The database is migrated from scratch once per session and truncated before each test.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import text
+from sqlalchemy.orm import Session, sessionmaker
+
+from jobradar.infrastructure.db.session import get_engine, session_factory
+
+URL = os.environ.get("JR_TEST_DATABASE_URL")
+BACKEND = Path(__file__).resolve().parents[2]
+
+pytestmark = pytest.mark.integration
+
+
+def _alembic() -> Config:
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.attributes["database_url"] = URL
+    cfg.attributes["configure_logger"] = False
+    return cfg
+
+
+@pytest.fixture(scope="session")
+def migrated() -> str:
+    if not URL:
+        pytest.skip("JR_TEST_DATABASE_URL is not set")
+    cfg = _alembic()
+    command.downgrade(cfg, "base")
+    command.upgrade(cfg, "head")
+    return URL
+
+
+@pytest.fixture
+def sessions(migrated: str) -> Iterator[sessionmaker[Session]]:
+    engine = get_engine(migrated)
+    with engine.begin() as conn:
+        tables = (
+            conn.execute(
+                text(
+                    "SELECT tablename FROM pg_tables "
+                    "WHERE schemaname='public' AND tablename <> 'alembic_version'"
+                )
+            )
+            .scalars()
+            .all()
+        )
+        conn.execute(text("TRUNCATE " + ", ".join(f'"{t}"' for t in tables) + " CASCADE"))
+        conn.execute(
+            text(
+                "INSERT INTO company (id, name, normalized_name, status) "
+                "VALUES (gen_random_uuid(), 'CLOUDSUFI', 'cloudsufi', 'blocked')"
+            )
+        )
+    yield session_factory(migrated)
+
+
+@pytest.fixture
+def alembic_config(migrated: str) -> Config:
+    return _alembic()
