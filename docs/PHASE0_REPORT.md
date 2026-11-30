@@ -23,7 +23,7 @@ Full table in DECISIONS.md. The ones that need your approval:
 - **ADR-008:** Telegram pairing uses a code plus confirmation in the authenticated UI or CLI. (ADR-030, the token entered in Settings and stored encrypted, follows your instruction.)
 - **ADR-011:** TypeScript 5.9 and TanStack Table v8, because of verified peer-dependency limits.
 - **ADR-012:** scoring formulas and weights.
-- **ADR-016:** LLM caps of $0.50 per run and $10 per month.
+- **ADR-016:** local Ollama as the default LLM, with paid caps at $0 (your 1 Dec rule).
 - **ADR-022:** the MVP source list.
 - **ADR-023 / ADR-027:** company discovery as a new Phase 2B, and the CLI-first Telegram pairing.
 
@@ -94,12 +94,12 @@ DEPLOYMENT.md covers:
 - A preview of the Gmail set-up
 
 ## 11. Costs and cost control
-DEPLOYMENT.md §10. Expected cost is **$0–15 a month**:
-- Hosting: $0 on your own machine, or about $5–8 for a VPS (VPS prices not verified).
-- Sources: $0.
-- LLM: about $1–5 a month typical (an estimate, not a measurement), with a hard cap of $10 a month by default.
+DEPLOYMENT.md §10. Revised 1 Dec 2026 to your rule: everything runs locally and costs **$0 a month**.
+- Hosting: $0 on your own machine. No VPS.
+- Sources: $0. Paid sources stay off.
+- LLM: $0 with local Ollama. The paid cap defaults to $0. Claude Pro has no API access, so JobRadar cannot use it.
 
-Paid sources stay off until you approve them. Controls: deterministic processing first, caching, per-run and monthly caps with pre-call estimates, and an alert at 80%.
+The caps stay in the design in case you ever enable a paid provider. Controls: deterministic processing first, caching, per-run and monthly caps with pre-call estimates, and an alert at 80%.
 
 ## 12. Risks, trade-offs, unresolved decisions
 RISK_REGISTER.md has 30 risks and a component feasibility matrix. The top risks:

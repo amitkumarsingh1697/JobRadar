@@ -98,7 +98,7 @@ Each phase ends with the spec §16 report and a stop for approval.
 See DECISIONS.md "Open decisions for the owner". The most important ones:
 1. Approve the in-house PG scheduler, the pairing flow, the scoring weights, the LLM caps and the MVP source list.
 2. Which LLM provider(s) will you supply keys for? You can also say none for now.
-3. Where will JobRadar run (home machine / NAS / VPS), and is Tailscale already set up?
+3. Answered in part 1 Dec 2026: on the owner's own machine, fully local, $0. Still open: which machine, RAM, Docker, and whether Tailscale is wanted for phone access.
 4. Confirm or supply: notice period, current CTC (optional; never inferred), and whether Unity/Unreal should appear in generated resumes.
 5. Do your job-alert emails arrive in personal Gmail or a Workspace account? (Phase 6)
 6. Approve the new Phase 2B (company discovery) placement.

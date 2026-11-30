@@ -1,6 +1,6 @@
 # JobRadar — Deployment, Operations and Configuration
 
-Target: one host (home server, mini-PC, NAS or small VPS) running Docker Compose, reachable privately over Tailscale. Nothing here has been executed yet. The commands are the planned interface for Phase 4/7 and will be verified then.
+Target: the owner's own machine (fully local, $0; owner rule 1 Dec 2026) running Docker Compose, reachable privately over Tailscale. Nothing here has been executed yet. The commands are the planned interface for Phase 4/7 and will be verified then.
 
 ## 1. Host requirements (estimate, verify in Phase 7)
 - 2 vCPU, 4 GB RAM (8 GB if LibreOffice rendering or a local LLM is enabled), 20 GB disk.
@@ -86,17 +86,21 @@ Alternatives (documented, not default): WireGuard directly; Cloudflare Tunnel + 
 - JobRadar runs the consent flow from Settings → Integrations and stores the refresh token encrypted with `jr_data_key`.
 - If Personal type is unavailable, the fallback is External + Testing, which **expires every 7 days** (verified). The UI then warns and shows a re-consent reminder. This is acceptable only temporarily.
 
-## 10. Cost estimate (monthly, owner's own hardware unless noted)
+## 10. Cost (owner rule, 1 Dec 2026: fully local, $0)
 
-| Item | Low | Typical | Notes |
-|---|---|---|---|
-| Hosting | $0 (existing machine) | $5–8 (small VPS) | VPS price not verified; owner choice |
-| Tailscale | $0 | $0 | Personal plan assumed free for 1 user; not re-verified today |
-| Job sources (GO list) | $0 | $0 | All free public endpoints |
-| LLM extraction/classification | $0 (deterministic only) | ~$0.20–1 | Assumes ~200 LLM extractions/month × ~3k tokens with a $0.10–0.25/M-input model. This is an estimate to be measured. |
-| LLM materials | $0 | ~$1–4 | Assumes ~20 tailored resume + cover-letter pairs/month × ~15k tokens in / 3k out on a $2/$10 per M model (Claude Sonnet 5.5 list price) ≈ $0.09 each. Estimate. |
-| Hard cap | — | **$10/month default** | Enforced by the budget ledger; configurable |
-| Paid sources (JSearch $25/mo, SerpApi $25/mo) | not enabled | — | Owner approval needed |
-Total typical: **$0–15/month**, dominated by optional LLM use and hosting choice.
+The owner requires everything to run on their own machine at no cost. The default configuration therefore spends **$0**:
 
-Cost controls: deterministic parsing first; LLM only on eligible jobs and only for missing fields; caching by input hash; per-run and monthly caps with pre-call estimates; materials only on request or ≤N per run (default 2); a cheapest-model-first route; month-to-date spend on the dashboard; 80% alert; hard stop at 100%.
+| Item | Cost | Notes |
+|---|---|---|
+| Hosting | $0 | Owner's own machine with Docker. No VPS. |
+| Tailscale (optional, phone access) | $0 | Personal plan assumed free for 1 user; not re-verified |
+| Job and discovery sources | $0 | Only free public endpoints are enabled. Paid sources (JSearch, SerpApi) stay off. |
+| LLM | $0 | Local Ollama (OpenAI-compatible API on the host at port 11434). Paid providers are disabled; the budget ledger's monthly cap defaults to **$0**, so any paid call is refused unless the owner raises it. |
+
+Local LLM notes:
+- From inside Docker, the host's Ollama is reached at `http://host.docker.internal:11434/v1` (Docker Desktop provides this name; on Linux the compose file adds `extra_hosts: host.docker.internal:host-gateway`). `localhost` inside a container is the container itself.
+- Quality and speed depend on the owner's hardware and the model pulled. This is not measured yet; Phase 3 evaluates materials quality on ≥10 real JDs and reports failures honestly.
+- Free cloud LLM tiers are off by default. One is added only if its terms are read and say prompts are not used for training (Gemini's free tier is blocked for this reason, SECURITY.md §9).
+- Claude Pro (the owner's subscription) is a chat product without API access, so JobRadar cannot call it. The owner can still use it manually.
+
+Cost controls stay in place in case a paid provider is ever enabled: deterministic parsing first, LLM only for missing fields on eligible jobs, caching by input hash, per-run and monthly caps with pre-call estimates, 80% alert and a hard stop.

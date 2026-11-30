@@ -21,7 +21,7 @@ Format: a decision table first, then short ADRs. "Approval?" means the owner sho
 | ADR-013 | SPA served by the FastAPI container; no separate web server container | Refines spec ("web frontend" service "as needed") | One origin, no CORS, one less container | API image includes static assets | — | No |
 | ADR-014 | Polling for run progress (2–5 s); SSE deferred | — | One user; simpler | Slight latency | — | No |
 | ADR-015 | Kanban drag-and-drop deferred; status menus required | Spec says optional | Accessibility + scope | Less tactile | — | No |
-| ADR-016 | LLM: thin in-house adapter (anthropic, openai-compatible incl. Ollama, google-genai), **no LiteLLM**; LLM optional; budgets $0.50/run and $10/month defaults; models configurable in DB | Yes | Small dependency surface; full control of budget/validation | We maintain 3 adapters | PyPI versions verified; prices verified | **Yes** (caps) |
+| ADR-016 | LLM: thin in-house adapter (anthropic, openai-compatible incl. Ollama, google-genai), **no LiteLLM**; LLM optional; **default provider local Ollama; paid caps default $0** (owner rule 1 Dec 2026); models configurable in DB | Yes | Small dependency surface; full control of budget/validation | We maintain 3 adapters | PyPI versions verified; prices verified | **Yes** (caps) |
 | ADR-017 | Type checker: mypy (strict) | Spec "mypy or pyright" | Ecosystem plugin support | Slower than pyright | PyPI mypy 2.4.1 | No |
 | ADR-018 | Single DB driver psycopg 3 | — | One driver for sync/async | — | PyPI | No |
 | ADR-019 | One active pipeline run at a time (configurable) | Refines spec | Avoids source over-fetching and race conditions | Manual run while a scheduled run is active gets 409 with link | — | No |
@@ -60,7 +60,7 @@ Format: a decision table first, then short ADRs. "Approval?" means the owner sho
 1. Approve ADR-003 (in-house PG scheduler).
 2. Approve ADR-008 (pairing flow).
 3. Approve the scoring weights and maps in ADR-012, or adjust them.
-4. Approve LLM caps ($0.50/run, $10/month) and which provider(s) you will supply keys for (Anthropic / OpenAI / Gemini paid / local Ollama / none).
+4. ~~LLM caps and providers~~ Answered 1 Dec 2026: local Ollama only, $0. Still open: which Ollama models are pulled and how much RAM the machine has.
 5. Approve the MVP source list (ADR-022).
 6. Approve the company-discovery plan (ADR-023) and the new Phase 2B (ADR-027).
 7. PostgreSQL 16 (spec) or 18.

@@ -158,8 +158,8 @@ flowchart LR
 ```
 
 - Deterministic first: salary regexes, location dictionaries, YOE patterns, seniority keywords. LLM is called only for fields still `unknown` and only for jobs that passed hard filters.
-- Default routing (configurable, never hard-coded in code; stored in DB, seeded from `.env`): extraction/classification → cheapest configured model; resume/cover letter → stronger model; optional local OpenAI-compatible endpoint.
-- Budgets: per-run cap (default US$0.50) and monthly cap (default US$10). Pre-call estimate from token count × configured price; post-call actuals recorded in `llm_calls`. Prices live in `llm_models` config, editable in Preferences, with a "price last confirmed" date.
+- Default routing (configurable, never hard-coded in code; stored in DB, seeded from `.env`): all tasks → the local Ollama endpoint (OpenAI-compatible), per the owner's fully-local $0 rule. Paid providers are supported by the adapter but disabled by default.
+- Budgets: per-run and monthly caps default to **US$0** (local models cost nothing; any paid call is refused until the owner raises the cap). Pre-call estimate from token count × configured price; post-call actuals recorded in `llm_calls`. Prices live in `llm_models` config, editable in Preferences, with a "price last confirmed" date.
 - Untrusted content is passed in a delimited data block with an instruction that it is data; outputs are schema-only (no free-form instructions executed); the LLM has no tools, no network, no secrets.
 - Prompt versioning: prompts are files under `jobradar/infrastructure/llm/prompts/<task>/v<N>.md`; `prompt_version` recorded with every call and every generated artifact. Eval fixtures under `tests/fixtures/llm_eval/`.
 
