@@ -1,0 +1,31 @@
+[
+  {"last_updated": 1764400000, "legal": "API Terms of Service: Please link back (with follow, and without nofollow!) to the URL on Remote OK and mention Remote OK as a source, so we get traffic back from your site. If you do not we'll have to suspend API access."},
+  {
+    "slug": "remote-senior-java-developer-hooli-123456",
+    "id": "123456",
+    "epoch": 1764320000,
+    "date": "2026-11-28T09:46:40+00:00",
+    "company": "Hooli",
+    "position": "Senior Java Developer",
+    "tags": ["java", "spring", "backend"],
+    "description": "<p>Join Hooli.</p>",
+    "location": "Worldwide",
+    "salary_min": 0,
+    "salary_max": 0,
+    "apply_url": "https://remoteok.com/remote-jobs/remote-senior-java-developer-hooli-123456",
+    "url": "https://remoteok.com/remote-jobs/remote-senior-java-developer-hooli-123456"
+  },
+  {
+    "slug": "remote-backend-lead-pied-piper-123457",
+    "id": "123457",
+    "epoch": 1764330000,
+    "company": "Pied Piper",
+    "position": "Backend Lead",
+    "tags": ["golang"],
+    "description": "<p>Compression.</p>",
+    "location": "",
+    "salary_min": 120000,
+    "salary_max": 160000,
+    "url": "https://remoteok.com/remote-jobs/remote-backend-lead-pied-piper-123457"
+  }
+]

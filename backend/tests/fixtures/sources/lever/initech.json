@@ -1,0 +1,19 @@
+[
+  {
+    "id": "a1b2c3d4-0000-4000-8000-00000000000a",
+    "text": "Lead Java Engineer",
+    "categories": {"commitment": "Full-time", "department": "Engineering", "team": "Payments",
+                   "location": "Remote, India", "allLocations": ["Remote, India"]},
+    "country": "IN",
+    "workplaceType": "remote",
+    "createdAt": 1764230400000,
+    "descriptionPlain": "Lead the payments team.",
+    "description": "<div>Lead the payments team.</div>",
+    "lists": [{"text": "Requirements", "content": "<li>8+ years Java</li><li>AWS</li>"}],
+    "additional": "<div>Benefits.</div>",
+    "hostedUrl": "https://jobs.lever.co/initech/a1b2c3d4-0000-4000-8000-00000000000a",
+    "applyUrl": "https://jobs.lever.co/initech/a1b2c3d4-0000-4000-8000-00000000000a/apply",
+    "salaryRange": {"min": 4000000, "max": 6000000, "currency": "INR", "interval": "per-year-salary"}
+  },
+  {"id": "broken-without-url", "text": "No URL", "categories": {}}
+]

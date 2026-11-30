@@ -1,6 +1,6 @@
 # JobRadar — Technology Stack and Verified Versions
 
-Status: Phase 0 proposal, awaiting owner approval. Snapshot date: 2026-11-30.
+Status: approved 1 Dec 2026. Backend lockfile created and installed in Phase 1 (Python 3.12.13, 56 packages, `uv.lock`); added in Phase 1: typer 0.29.3 (CLI), import-linter 2.17 (boundaries), pip-audit 2.10.1 (CI). Snapshot date: 2026-11-30.
 
 ## How versions were verified
 
@@ -45,7 +45,7 @@ Pinning policy: exact pins in `uv.lock` (backend) and `pnpm-lock.yaml` (frontend
 | openpyxl | 3.1.5 | ≥3.8 | V-REG | XLSX export. Last release 2024-06; stable but slow-moving. Acceptable. |
 | feedparser | 6.0.14 | ≥3.10 | V-REG | RSS (We Work Remotely) |
 | rapidfuzz | 3.14.6 | ≥3.11 | V-REG | Fuzzy dedupe |
-| selectolax | 1.0.2 | <3.16,≥3.9 | V-REG | Fast safe HTML→text |
+| selectolax | 1.0.2 | <3.16,≥3.9 | V-REG + installed | Fast safe HTML→text. **Phase 1 finding:** 1.0 removed the Modest backend (`selectolax.parser` raises ImportError); use `selectolax.lexbor.LexborHTMLParser`. |
 | trafilatura | 2.4.0 | ≥3.10 | V-REG | Main-content extraction for manual URL intake (optional; may be dropped if selectolax suffices) |
 | defusedxml | 0.7.1 | — | V-REG | Safe XML parsing for RSS/sitemaps |
 | tldextract | 5.4.0 | ≥3.10 | V-REG | Registrable-domain extraction for company discovery; bundled PSL snapshot, live fetch disabled |
