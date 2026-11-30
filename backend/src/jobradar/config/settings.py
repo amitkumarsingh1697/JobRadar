@@ -6,6 +6,7 @@ Secrets are never given defaults and never logged. Phase 1 needs only the databa
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,6 +32,11 @@ class Settings(BaseSettings):
     fetch_max_bytes: int = 20 * 1024 * 1024
     source_concurrency: int = 4
     raw_payload_ttl_days: int = 30
+    data_dir: Path = Field(
+        default=Path("data"),
+        description="Exports and reports are written here (git-ignored, owner-only files).",
+    )
+    auto_export: bool = True
     log_level: str = "INFO"
     log_json: bool = False
 

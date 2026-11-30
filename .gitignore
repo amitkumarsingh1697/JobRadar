@@ -23,6 +23,13 @@ deploy/secrets/*
 profile/
 private/
 artifacts/
+data/
+*.xlsx
+*.csv
+!backend/tests/fixtures/**/*.csv
+prefs*.yaml
+prefs*.yml
+!docs/**/prefs*.example.yaml
 *.docx
 *.pdf
 !docs/**/*.pdf

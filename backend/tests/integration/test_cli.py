@@ -19,10 +19,13 @@ runner = CliRunner()
 
 @pytest.fixture
 def cli(
-    sessions: sessionmaker[Session], migrated: str, monkeypatch: pytest.MonkeyPatch
+    sessions: sessionmaker[Session],
+    migrated: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> Iterator[None]:
     bootstrap.services.cache_clear()
-    settings = Settings(database_url=migrated)  # type: ignore[arg-type]
+    settings = Settings(database_url=migrated, data_dir=tmp_path / "data")  # type: ignore[arg-type]
     monkeypatch.setattr(bootstrap, "services", lambda: bootstrap.build_services(settings))
     monkeypatch.setattr(
         "jobradar.interfaces.cli.main.services", lambda: bootstrap.build_services(settings)
@@ -30,8 +33,8 @@ def cli(
     yield
 
 
-def invoke(*args: str) -> str:
-    result = runner.invoke(app, list(args))
+def invoke(*args: str, input_text: str | None = None) -> str:
+    result = runner.invoke(app, list(args), input=input_text)
     assert result.exit_code == 0, result.output
     return result.output
 
@@ -47,7 +50,8 @@ def test_fixture_run_is_labelled(cli: None, fixtures_dir: Path) -> None:
     assert "lever       skipped" in out
     assert "FIXTURE" in invoke("runs", "list")
     assert invoke("jobs", "list").strip() == ""
-    assert "FIXTURE Acme" in invoke("jobs", "list", "--include-fixtures")
+    every = ("--eligibility", "eligible", "--eligibility", "uncertain", "--eligibility", "rejected")
+    assert "FIXTURE Acme" in invoke("jobs", "list", "--include-fixtures", *every)
 
 
 def test_companies_and_errors(cli: None) -> None:
@@ -67,3 +71,65 @@ def test_run_show_and_disable(cli: None, fixtures_dir: Path) -> None:
     run_id = out.split()[1].rstrip(":")
     assert "remotive" in invoke("runs", "show", run_id)
     assert "remoteok disabled." in invoke("sources", "disable", "remoteok")
+
+
+# ---------------------------------------------------------------- Phase 2 commands
+
+
+def _job_id(out: str) -> str:
+    return out.split()[1]
+
+
+def test_prefs_commands(cli: None, tmp_path: Path) -> None:
+    assert "Revision 0" in invoke("prefs", "show")
+    assert "revision 1" in invoke("prefs", "set", "freshness.flag_days", "21")
+    private = tmp_path / "prefs.yaml"
+    private.write_text("compensation:\n  floor_inr_annual: 7350000\nprofile:\n  skills: [Java]\n")
+    assert "revision 2" in invoke("prefs", "import", str(private))
+    shown = invoke("prefs", "show")
+    assert "7350000" not in shown and "1 skills" in shown  # values hidden on screen
+    out = tmp_path / "export.yaml"
+    invoke("prefs", "export", "--out", str(out))
+    assert "floor_inr_annual: 7350000" in out.read_text()
+    assert oct(out.stat().st_mode & 0o777) == "0o600"
+    assert "r2" in invoke("prefs", "history")
+    bad = runner.invoke(app, ["prefs", "set", "freshness.flag_days", "999"])
+    assert bad.exit_code == 2 and "validation_failed" in bad.output
+    missing = runner.invoke(app, ["prefs", "import", str(tmp_path / "nope.yaml")])
+    assert missing.exit_code == 2 and "Cannot read" in missing.output
+
+
+def test_intake_explain_status_export_report(cli: None, fixtures_dir: Path, tmp_path: Path) -> None:
+    added = invoke(
+        "intake",
+        "text",
+        "--title",
+        "Senior Java Engineer",
+        "--company",
+        "Acme",
+        "--location",
+        "Noida",
+        input_text="Hybrid role in Noida. 7+ years of experience with Java and Spring Boot.",
+    )
+    assert "added via pasted-text" in added
+    jid = _job_id(added)
+    explain = invoke("jobs", "explain", jid)
+    assert "Eligibility: ELIGIBLE" in explain and "location tier: 3" in explain
+    assert "Fitness:" in explain and "Priority:" in explain and "Confidence:" in explain
+    assert "applied" in invoke("jobs", "status", jid, "applied", "--note", "via referral")
+    assert "unchanged" in invoke("jobs", "status", jid, "applied")
+    assert "applied" in invoke("applications", "list")
+    assert "via referral" in invoke("applications", "show", jid)
+    bad = runner.invoke(app, ["jobs", "status", jid, "hired"])
+    assert bad.exit_code == 2 and "unknown status" in bad.output
+    assert "Acme" in invoke("jobs", "list", "--eligibility", "eligible")
+    exported = invoke("export", "--format", "csv")
+    assert "1 jobs" in exported and (tmp_path / "data" / "exports").exists()
+    run_out = invoke("run", "--fixtures", str(fixtures_dir))
+    assert "eligibility  succeeded" in run_out and "export       succeeded" in run_out
+    run_id = run_out.split()[1].rstrip(":")
+    report = invoke("runs", "report", run_id)
+    assert "## Eligibility" in report and "FIXTURE run" in report
+    refused = runner.invoke(app, ["intake", "url", "https://www.linkedin.com/jobs/view/1"])
+    assert refused.exit_code == 2 and "intake_refused" in refused.output
+    assert "Re-evaluated" in invoke("jobs", "reevaluate")
