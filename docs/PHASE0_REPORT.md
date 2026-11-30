@@ -1,6 +1,6 @@
 # JobRadar — Phase 0 Completion Report
 
-Date: 1 Dec 2026 (IST). Status: **Phase 0 complete. Waiting for explicit approval. Phase 1 has not started and no application code exists.**
+Date: 1 Dec 2026 (IST). Status: **Phase 0 approved by the owner on 1 Dec 2026 (00:39 IST). Phase 1 in progress.** Later owner requirements: fully local $0 (§11), Telegram as a first-class interface (TELEGRAM_INTERFACE.md, ADR-031), hosting on the owner's Mac kept awake (ADR-032).
 
 ## Repository inspection (updated 1 Dec 2026)
 The repository `amitkumarsingh1697/jobradar` now exists. It is public and contains one commit with only `README.md` (title and tagline). There is no code, configuration or dependency to reconcile, so nothing in this report changes. Details: PLAN.md §1.

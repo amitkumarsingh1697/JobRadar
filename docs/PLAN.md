@@ -1,6 +1,6 @@
 # JobRadar — Phase 0 Plan, MVP Scope and Implementation Order
 
-Phase 0 date: 30 Nov – 1 Dec 2026. Status: **complete, awaiting owner approval**. No application code has been written.
+Phase 0 date: 30 Nov – 1 Dec 2026. Status: **approved by the owner on 1 Dec 2026**. Phase 1 in progress.
 
 ## 1. Repository inspection result
 - **Updated 1 Dec 2026:** the owner created the repository `amitkumarsingh1697/jobradar` (GitHub, **public**, default branch `main`, created 30 Nov 2026 18:49 UTC). Inspected on a fresh clone: it holds one commit ("Initial commit") and one file, `README.md`, with the title and tagline only. There is no code, configuration, dependency manifest, CI, licence, `.gitignore` or other implementation.
@@ -24,6 +24,7 @@ Phase 0 date: 30 Nov – 1 Dec 2026. Status: **complete, awaiting owner approval
 | Deployment, config/secrets, Tailscale, backups, costs | DEPLOYMENT.md |
 | Test strategy, fixtures, CI | TEST_STRATEGY.md |
 | Telegram creation, pairing, testing, recovery | TELEGRAM_SETUP.md |
+| Telegram as a first-class interface (feature parity) | TELEGRAM_INTERFACE.md |
 | UI sitemap, navigation and user-flow diagrams | UI_SITEMAP.md |
 | Design system tokens | DESIGN_SYSTEM.md |
 | Screen specs, UI acceptance criteria, frontend module tree | SCREEN_SPECS.md |
@@ -86,7 +87,7 @@ Phase 0 date: 30 Nov – 1 Dec 2026. Status: **complete, awaiting owner approval
 | **2 — Filtering, scoring, verification** | Preferences (DB + YAML import/export), hard filters, eligibility evidence, Fitness/Priority/Confidence, verification states and rechecks, run reports, tracker + status history, XLSX/CSV, manual intake, HN/Workable/Adzuna gates | Unit/integration tests for filters, unknowns, ranking; reviewed sample of 20 jobs with explanations |
 | **2B — Company discovery v1** | COMPANY_DISCOVERY §11 | Fixture tests; first live discovery run report |
 | **3 — Career materials** | Claim profile, templates, tailoring (LLM), provenance validator, DOCX, optional LibreOffice check, caching/versioning, LLM budget ledger | Reviewed set of ≥10 JDs: traceable materials; failures reported as failures |
-| **4 — API, Telegram, scheduling** | FastAPI + auth, API contracts/OpenAPI, Celery/Redis, PG scheduler, Telegram integration with the owner's existing bot (CLI `set-token` + pairing first; encrypted token storage, hot reload, rotate/disconnect) + setup guide verified end to end, file delivery, Compose with health checks | Owner can run, track, receive, update, schedule, recover from restarts. Telegram checklist executed. |
+| **4 — API, Telegram, scheduling** | FastAPI + auth, API contracts/OpenAPI, Celery/Redis, PG scheduler, Telegram integration with the owner's existing bot (CLI `set-token` + pairing first; encrypted token storage, hot reload, rotate/disconnect) + setup guide verified end to end, **full Telegram feature parity per TELEGRAM_INTERFACE.md (capability registry, parity test, NL intents, async progress, file delivery)**, Compose with health checks | Owner can do the whole routine workflow from Telegram alone (TELEGRAM_INTERFACE §10), recover from restarts. Telegram checklist executed. |
 | **5 — Web UI** | All screens per SCREEN_SPECS, UI pairing flow, companies UI | Playwright core flows + axe, desktop and mobile |
 | **6 — Gmail** | OAuth (Personal), label/sender filters, alert parsers, reply classification, thread mapping, review workflow, weekly insights | Fixture + owner-authorized integration; read-only proven |
 | **7 — Hardening** | Backups/restore test, redaction audit, metrics, rate limits, security review, dependency review, failure handling, fresh-server and Tailscale guide verification, retention/deletion | Restore works; no known critical issues; limitations listed |

@@ -35,6 +35,8 @@ Format: a decision table first, then short ADRs. "Approval?" means the owner sho
 | ADR-027 | Phase order adjusted: Telegram pairing ships CLI-first in Phase 4; new Phase 2B for company discovery | Refines spec | Spec puts Telegram (4) before Web UI (5) | — | PLAN.md | **Yes** |
 | ADR-028 | Backups: nightly `pg_dump` + artifacts tar, encrypted with `age`, GFS retention, monthly automated restore test | Spec requires | Simple, verifiable | Off-host copy is owner's choice | — | No |
 | ADR-030 | **Telegram token entered in Settings → Integrations → Telegram**, validated with `getMe`, stored AES-256-GCM-encrypted in PG (key in a host secret file), decrypted only by the bot process, hot-reloaded without a restart; worker sends via a notification outbox; JobRadar never creates bots | Owner requirement (1 Dec 2026), replaces the earlier "token in a secret file" proposal | Matches the owner's workflow; no file editing on the host; rotation and disconnect from the UI | The token passes through the browser once (HTTPS, re-auth, write-only); DB holds ciphertext | TELEGRAM_SETUP §2 | Accepted per owner instruction |
+| ADR-031 | Telegram is a first-class interface with full feature parity to the web UI (TELEGRAM_INTERFACE.md): capability registry + CI parity test, NL intents (deterministic first, local LLM to a closed schema, echo + confirm), async tasks with edited progress messages, documents as file attachments, web link only where Telegram can't | Owner requirement 1 Dec 2026 | Owner can run JobRadar entirely from the phone | More handler work in Phase 4 and every later phase | Owner instruction | Decided by owner |
+| ADR-032 | Hosting: the owner's Mac (Apple silicon, Docker Desktop), kept plugged in with sleep disabled; Ollama runs natively on macOS (GPU), containers reach it at host.docker.internal | Owner choice 1 Dec 2026 | Local and $0 | Nothing runs while the Mac is fully off; Telegram keeps updates ≤ 24 h; schedules apply the misfire policy on wake | Owner decision card | Decided by owner |
 | ADR-029 | Paid services (JSearch, SerpApi, Sentry, any paid LLM usage above caps) disabled until approved | Spec rule 10 | Cost control | — | Pricing verified for JSearch/SerpApi | Per service |
 
 ## ADR-003 — Scheduler implementation (detail)
@@ -57,6 +59,7 @@ Format: a decision table first, then short ADRs. "Approval?" means the owner sho
 - All maps are part of `preference_revision.body` and versioned (`scoring_version`).
 
 ## Open decisions for the owner (summary)
+**Phase 0 approved by the owner on 1 Dec 2026 (00:39 IST), together with all defaults below unless marked otherwise.**
 1. Approve ADR-003 (in-house PG scheduler).
 2. Approve ADR-008 (pairing flow).
 3. Approve the scoring weights and maps in ADR-012, or adjust them.
@@ -64,4 +67,4 @@ Format: a decision table first, then short ADRs. "Approval?" means the owner sho
 5. Approve the MVP source list (ADR-022).
 6. Approve the company-discovery plan (ADR-023) and the new Phase 2B (ADR-027).
 7. PostgreSQL 16 (spec) or 18.
-8. Profile facts to confirm: notice period, current CTC (never inferred), and whether "Game development: Unity, Unreal" should appear in materials (it is in the seed profile; it may dilute senior-Java targeting).
+8. ~~Profile facts~~ Answered 1 Dec 2026. Profile content comes from the owner's resume and cover letter. Notice period, compensation target and current CTC were supplied privately; they are entered into the profile database at setup and are never committed to Git (the repository is public).

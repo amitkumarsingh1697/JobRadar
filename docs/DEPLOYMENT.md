@@ -86,6 +86,11 @@ Alternatives (documented, not default): WireGuard directly; Cloudflare Tunnel + 
 - JobRadar runs the consent flow from Settings → Integrations and stores the refresh token encrypted with `jr_data_key`.
 - If Personal type is unavailable, the fallback is External + Testing, which **expires every 7 days** (verified). The UI then warns and shows a re-consent reminder. This is acceptable only temporarily.
 
+## 9b. Availability on the owner's Mac (ADR-032)
+- Keep the Mac on power with sleep disabled: System Settings → Battery/Energy → "Prevent automatic sleeping on power adapter when the display is off" (exact label to verify in Phase 4), and Docker Desktop set to start at login. A closed lid on power without an external display may still sleep; this is verified on the owner's Mac in Phase 4.
+- While the Mac is fully off nothing runs. On wake, the scheduler applies the misfire policy (one catch-up run, not one per missed fire), and the bot reads queued Telegram updates (kept ≤ 24 h by Telegram).
+- `jobradar doctor` reports the last sleep/wake gap so missed windows are visible.
+
 ## 10. Cost (owner rule, 1 Dec 2026: fully local, $0)
 
 The owner requires everything to run on their own machine at no cost. The default configuration therefore spends **$0**:
