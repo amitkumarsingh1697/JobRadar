@@ -58,4 +58,4 @@ jobs:
           uv run alembic upgrade head
           uv run alembic check
       - name: Dependency audit
-        run: uvx pip-audit==2.10.1 --strict -r <(uv export --no-hashes --no-dev --format requirements-txt)
+        run: uvx pip-audit==2.10.1 --strict -r <(uv export --no-hashes --no-dev --no-emit-project --format requirements-txt)
