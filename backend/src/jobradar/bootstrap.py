@@ -9,11 +9,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 
+from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.catalog import CatalogService
+from jobradar.application.evaluation import EvaluationService
+from jobradar.application.exports import ExportService
+from jobradar.application.intake import IntakeService
+from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
 from jobradar.application.runs import RunService
 from jobradar.application.sources import SourceService
+from jobradar.application.tracker import TrackerService
 from jobradar.config.settings import Settings, get_settings
+from jobradar.domain.intake import MANUAL_SOURCE
 from jobradar.infrastructure.db.session import session_factory
 from jobradar.infrastructure.net.safe_fetch import HostRateLimiter, SafeFetcher
 from jobradar.infrastructure.sources.registry import all_adapters
@@ -26,6 +33,11 @@ class Services:
     catalog: CatalogService
     runs: RunService
     probe: ProbeService
+    preferences: PreferenceService
+    evaluation: EvaluationService
+    tracker: TrackerService
+    exports: ExportService
+    intake: IntakeService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -44,6 +56,10 @@ def build_services(settings: Settings | None = None) -> Services:
             rate_limiter=HostRateLimiter(min_interval_s=1.0, per_host=adapters_per_host),
         )
 
+    kinds = {key: a.kind.value for key, a in adapters.items()} | {MANUAL_SOURCE: "manual"}
+    evaluation = EvaluationService(sessions, kinds)
+    exports = ExportService(sessions, settings.data_dir)
+    system = Actor(ActorKind.SYSTEM, "pipeline")
     return Services(
         settings=settings,
         sources=SourceService(sessions, adapters),
@@ -54,8 +70,17 @@ def build_services(settings: Settings | None = None) -> Services:
             fetcher,
             concurrency=settings.source_concurrency,
             raw_ttl_days=settings.raw_payload_ttl_days,
+            evaluation=evaluation,
+            export_hook=(lambda rid: exports.export_run(system, rid))
+            if settings.auto_export
+            else None,
         ),
         probe=ProbeService(sessions, adapters, fetcher),
+        preferences=PreferenceService(sessions, on_change=evaluation.reevaluate_open),
+        evaluation=evaluation,
+        tracker=TrackerService(sessions),
+        exports=exports,
+        intake=IntakeService(sessions, fetcher, evaluation),
     )
 
 

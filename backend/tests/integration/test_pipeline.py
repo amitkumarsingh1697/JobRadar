@@ -68,8 +68,11 @@ def test_fixture_run_end_to_end(sessions: sessionmaker[Session], fixtures_dir: P
     stages = {name: status for name, status, _ in view.stages}
     for done in ("create_run", "fetch", "raw_store", "normalize", "dedupe", "persist", "complete"):
         assert stages[done] == "succeeded", done
-    for later in ("eligibility", "enrich", "score", "verify", "materials", "export", "notify"):
+    for built in ("eligibility", "score", "verify"):
+        assert stages[built] == "succeeded", built
+    for later in ("enrich", "materials", "notify"):
         assert stages[later] == "skipped", later
+    assert stages["export"] == "skipped"  # no export hook configured in this test
 
 
 def test_near_duplicates_go_to_review_never_merge(

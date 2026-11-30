@@ -1,0 +1,33 @@
+# JobRadar preferences: EXAMPLE ONLY. Copy to a private, git-ignored file
+# (for example ~/jobradar-private/prefs.yaml), fill in your own values, then:
+#   uv run jobradar prefs import ~/jobradar-private/prefs.yaml
+# Import merges onto the current revision, so a file may hold only the sections you change.
+# Never commit the filled-in copy: the repository is public.
+
+compensation:
+  floor_inr_annual: 6000000        # minimum fixed pay per year in INR (placeholder)
+  floor_usd_annual: 70000          # minimum for USD-paid roles (placeholder)
+  prefer_fixed: true
+  fx:                              # owner-maintained rates; the date is shown with every conversion
+    USD: {inr_per_unit: 84.0, as_of: 2026-11-01, source: "owner-entered"}
+
+profile:                           # what you can evidence; used for the skills/domain/leadership match
+  skills: [Java, Spring Boot, Kafka, PostgreSQL, AWS]
+  domains: [fintech, saas]         # keys from DOMAIN_TERMS: fintech, cloud_data, ai, saas, ecommerce, devtools
+  has_leadership: true
+  education: [B.Tech]
+  certifications: []
+
+experience:
+  target_years: 7
+  lower_bound: 6
+  upper_bound: 15
+  junior_max_years: 3
+
+freshness:
+  prefer_hours: 48
+  flag_days: 30
+  exclude_days: 60
+  allow_stale: false
+
+priority_weights: {fitness: 45, location: 20, compensation: 10, freshness: 10, eligibility: 10, company: 5}

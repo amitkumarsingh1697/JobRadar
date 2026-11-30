@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.actor import Actor
 from jobradar.application.catalog import CatalogService
+from jobradar.application.evaluation import EvaluationService
 from jobradar.application.probe import ProbeService
 from jobradar.application.runs import RunService
 from jobradar.application.sources import SourceService
@@ -41,6 +42,10 @@ def fake_fetcher_factory(handler: Handler) -> Callable[[], SafeFetcher]:
     return factory
 
 
+def source_kinds() -> dict[str, str]:
+    return {k: a.kind.value for k, a in all_adapters().items()} | {"manual": "manual"}
+
+
 def services(sessions: sessionmaker[Session], handler: Handler | None = None):  # type: ignore[no-untyped-def]
     adapters = all_adapters()
     factory = fake_fetcher_factory(handler or (lambda r: httpx.Response(500)))
@@ -49,7 +54,9 @@ def services(sessions: sessionmaker[Session], handler: Handler | None = None):  
     return (
         src,
         CatalogService(sessions),
-        RunService(sessions, adapters, factory),
+        RunService(
+            sessions, adapters, factory, evaluation=EvaluationService(sessions, source_kinds())
+        ),
         ProbeService(sessions, adapters, factory),
     )
 

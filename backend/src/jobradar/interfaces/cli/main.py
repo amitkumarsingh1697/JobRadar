@@ -5,6 +5,9 @@ Shell access to the host is the owner's credential, so CLI calls run as Actor(ki
 
 from __future__ import annotations
 
+import os
+import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -15,6 +18,7 @@ from alembic.config import Config
 from jobradar.application.actor import Actor
 from jobradar.application.dto import RunView
 from jobradar.application.errors import AppError
+from jobradar.application.exports import ExportFilters
 from jobradar.application.probe import write_report
 from jobradar.bootstrap import Services, services
 from jobradar.config.settings import get_settings
@@ -28,11 +32,17 @@ sources_app = typer.Typer(help="Job sources.", no_args_is_help=True)
 companies_app = typer.Typer(help="Company catalog.", no_args_is_help=True)
 runs_app = typer.Typer(help="Discovery runs.", no_args_is_help=True)
 jobs_app = typer.Typer(help="Jobs.", no_args_is_help=True)
+prefs_app = typer.Typer(help="Preferences (versioned).", no_args_is_help=True)
+apps_app = typer.Typer(help="Application tracker.", no_args_is_help=True)
+intake_app = typer.Typer(help="Add a job by hand.", no_args_is_help=True)
 app.add_typer(db_app, name="db")
 app.add_typer(sources_app, name="sources")
 app.add_typer(companies_app, name="companies")
 app.add_typer(runs_app, name="runs")
 app.add_typer(jobs_app, name="jobs")
+app.add_typer(prefs_app, name="prefs")
+app.add_typer(apps_app, name="applications")
+app.add_typer(intake_app, name="intake")
 
 ACTOR = Actor.cli()
 
@@ -231,17 +241,314 @@ def runs_cancel(run_id: str) -> None:
     typer.echo("Cancellation requested.")
 
 
+@runs_app.command("report")
+def runs_report(
+    run_id: str,
+    top: int = 25,
+    out: Annotated[Path | None, typer.Option(help="Write the Markdown report here")] = None,
+) -> None:
+    """Run report: eligibility counts, rejection reasons and the top jobs by Priority."""
+    try:
+        text = services().exports.run_report(run_id, top=top)
+    except AppError as exc:
+        _fail(exc)
+        return
+    if out is None:
+        typer.echo(text)
+    else:
+        _write_private(out, text.encode())
+        typer.echo(f"Report written to {out}")
+
+
+# ---------------------------------------------------------------- jobs
+
+
 @jobs_app.command("list")
 def jobs_list(
     limit: int = 30,
     include_fixtures: Annotated[bool, typer.Option("--include-fixtures")] = False,
+    eligibility: Annotated[
+        list[str] | None,
+        typer.Option(help="eligible, uncertain, rejected; repeatable (default: not rejected)"),
+    ] = None,
+    sort: Annotated[str, typer.Option(help="recent or priority")] = "priority",
 ) -> None:
-    for j in services().runs.list_jobs(limit, include_fixtures=include_fixtures):
-        label = "FIXTURE " if j.is_fixture else ""
-        typer.echo(
-            f"{label}{j.company[:24]:<24} {j.title[:50]:<50} {j.remote_type:<7} "
-            f"{','.join(j.sources)}"
+    try:
+        rows = services().runs.list_jobs(
+            limit,
+            include_fixtures=include_fixtures,
+            eligibility=eligibility or ["eligible", "uncertain"],
+            sort=sort,
         )
+    except AppError as exc:
+        _fail(exc)
+        return
+    for j in rows:
+        label = "FIXTURE " if j.is_fixture else ""
+        pri = "  -" if j.priority is None else f"{j.priority:3.0f}"
+        typer.echo(
+            f"{pri} {j.eligibility:<9} {label}{j.company[:22]:<22} {j.title[:48]:<48} "
+            f"{j.remote_type:<7} {j.id}"
+        )
+
+
+@jobs_app.command("explain")
+def jobs_explain(job_id: str) -> None:
+    """Why a job is eligible, uncertain or rejected, and how it was scored."""
+    try:
+        e = services().evaluation.explain(job_id)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"{e.title} — {e.company}")
+    for note in e.notes:
+        typer.secho(f"! {note}", fg=typer.colors.YELLOW)
+    typer.echo(f"Eligibility: {e.eligibility.upper()}")
+    for r in e.reasons:
+        typer.echo(f"  rejected: {r}")
+    for u in e.uncertainties:
+        typer.echo(f"  uncertain: {u}")
+    for f in e.flags:
+        typer.echo(f"  flag: {f}")
+    tier = e.location_tier or "unknown"
+    typer.echo(f"India eligibility: {e.india_eligibility} | location tier: {tier}")
+    for ev in e.india_evidence:
+        typer.echo(f'  evidence ({ev.get("source")}): "{ev.get("quote")}"')
+    exp = e.experience
+    if exp["min"] is not None:
+        typer.echo(f'Experience asked: {exp["min"]:g}+ years: "{exp["evidence"]}"')
+    fit = "unknown" if e.fitness is None else f"{e.fitness:.0f}"
+    typer.echo(f"Fitness: {fit} (coverage {e.fitness_coverage:.0%})")
+    for c in e.fitness_components:
+        score = "unknown" if c["score"] is None else f"{c['score']:.0f}"
+        typer.echo(f"  {c['name']:<11} {score:>7}  w={c['weight']:.2f}  {'; '.join(c['evidence'])}")
+    typer.echo(f"Priority: {e.priority:.0f}")
+    for name, part in e.priority_parts.items():
+        typer.echo(f"  {name:<12} {part['score']:>5.0f}  w={part['weight']:.2f}  {part['why']}")
+    typer.echo(f"Confidence: {e.confidence} ({e.confidence_value:.2f})")
+    if e.confidence_missing:
+        typer.echo(f"  missing: {', '.join(e.confidence_missing)}")
+    if e.gaps:
+        typer.echo("Gaps: " + "; ".join(e.gaps[:10]))
+    typer.echo(f"Verification: {e.verification_state}")
+    typer.echo(f"Scored with preferences r{e.prefs_revision}, scoring {e.scoring_version}")
+
+
+@jobs_app.command("status")
+def jobs_status(
+    job_id: str,
+    status: str,
+    note: Annotated[str | None, typer.Option()] = None,
+    follow_up: Annotated[
+        datetime | None, typer.Option(help="ISO time with offset, e.g. 2026-12-05T10:00+05:30")
+    ] = None,
+) -> None:
+    """Record a tracker status (JobRadar never applies for you)."""
+    try:
+        change = services().tracker.set_status(
+            ACTOR, job_id, status, note=note, follow_up_at=follow_up
+        )
+    except AppError as exc:
+        _fail(exc)
+        return
+    a = change.application
+    typer.echo(f"{a.title} — {a.company}: {a.status}" + ("" if change.changed else " (unchanged)"))
+
+
+@jobs_app.command("reevaluate")
+def jobs_reevaluate() -> None:
+    """Evaluate every open job again with the current preferences."""
+    counts = services().evaluation.reevaluate_open(ACTOR)
+    typer.echo(f"Re-evaluated: {counts}")
+
+
+# ---------------------------------------------------------------- applications
+
+
+@apps_app.command("list")
+def applications_list(status: Annotated[str | None, typer.Option()] = None) -> None:
+    try:
+        rows = services().tracker.list(status)
+    except AppError as exc:
+        _fail(exc)
+        return
+    for a in rows:
+        follow = f" follow-up {_dt(a.follow_up_at)}" if a.follow_up_at else ""
+        typer.echo(
+            f"{a.status:<13} {_dt(a.status_changed_at)} {a.company[:22]:<22} {a.title[:50]}{follow}"
+        )
+
+
+@apps_app.command("show")
+def applications_show(job_id: str) -> None:
+    try:
+        a = services().tracker.get(job_id)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"{a.title} — {a.company}: {a.status}")
+    if a.apply_url:
+        typer.echo(f"Apply: {a.apply_url}")
+    for h in a.history:
+        typer.echo(
+            f"  {_dt(h.at)} {h.from_status or '-'} → {h.to_status} ({h.actor})"
+            + (f": {h.note}" if h.note else "")
+        )
+
+
+# ---------------------------------------------------------------- preferences
+
+
+@prefs_app.command("show")
+def prefs_show() -> None:
+    """Summary of the current revision (compensation and profile values are hidden)."""
+    view = services().preferences.current()
+    p = view.prefs
+    typer.echo(f"Revision {view.revision} ({view.note or ''})")
+    typer.echo(f"Target families: {', '.join(p.roles.families)}")
+    typer.echo(
+        f"Experience: target {p.experience.target_years:g}, bounds "
+        f"{p.experience.lower_bound:g}–{p.experience.upper_bound:g}"
+    )
+    typer.echo(
+        f"Freshness: prefer ≤{p.freshness.prefer_hours} h, flag >{p.freshness.flag_days} d, "
+        f"exclude >{p.freshness.exclude_days} d"
+    )
+    typer.echo(f"Priority weights: {p.priority_weights.model_dump()}")
+    typer.echo(f"Fitness weights: {p.fitness_weights.model_dump()}")
+    typer.echo(
+        f"Profile: {len(p.profile.skills)} skills, {len(p.profile.domains)} domains "
+        f"(values hidden); FX rates: {', '.join(p.compensation.fx) or 'none'}"
+    )
+    typer.echo(
+        "Use `jobradar prefs export --out FILE` for the full file (it holds personal values)."
+    )
+
+
+@prefs_app.command("export")
+def prefs_export(out: Annotated[Path, typer.Option(help="File to write (mode 600)")]) -> None:
+    _write_private(out, services().preferences.export_yaml().encode())
+    typer.echo(f"Preferences written to {out} (owner-only permissions). Do not commit it.")
+
+
+@prefs_app.command("import")
+def prefs_import(
+    file: Path,
+    replace: Annotated[bool, typer.Option("--replace", help="Replace instead of merge")] = False,
+) -> None:
+    """Import a YAML file. By default it is merged onto the current revision."""
+    try:
+        text = file.read_text(encoding="utf-8")
+    except OSError as exc:
+        typer.secho(f"Cannot read {file}: {exc.strerror}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    try:
+        view = services().preferences.import_yaml(ACTOR, text, merge=not replace)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"Stored preferences revision {view.revision}; open jobs re-evaluated.")
+
+
+@prefs_app.command("set")
+def prefs_set(path: str, value: str) -> None:
+    """Set one value, e.g. `jobradar prefs set freshness.flag_days 21`."""
+    try:
+        view = services().preferences.set_value(ACTOR, path, value)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"Stored preferences revision {view.revision}; open jobs re-evaluated.")
+
+
+@prefs_app.command("history")
+def prefs_history(limit: int = 20) -> None:
+    for v in services().preferences.history(limit):
+        typer.echo(f"r{v.revision:<4} {_dt(v.created_at)} {v.created_by or '':<9} {v.note or ''}")
+
+
+# ---------------------------------------------------------------- export
+
+
+@app.command("export")
+def export(
+    fmt: Annotated[str, typer.Option("--format", help="xlsx or csv")] = "xlsx",
+    run_id: Annotated[str | None, typer.Option("--run")] = None,
+    eligibility: Annotated[list[str] | None, typer.Option(help="repeatable")] = None,
+    min_priority: Annotated[float | None, typer.Option()] = None,
+    include_fixtures: Annotated[bool, typer.Option("--include-fixtures")] = False,
+    limit: int = 1000,
+) -> None:
+    """Export ranked jobs (default: eligible and uncertain) to the data directory."""
+    filters = ExportFilters(
+        eligibility=tuple(eligibility) if eligibility else ("eligible", "uncertain"),
+        run_id=run_id,
+        min_priority=min_priority,
+        include_fixtures=include_fixtures,
+        limit=limit,
+    )
+    try:
+        result = services().exports.export(ACTOR, fmt, filters)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"{result.rows} jobs → {result.path} (sha256 {result.sha256[:16]}…)")
+
+
+# ---------------------------------------------------------------- intake
+
+
+@intake_app.command("url")
+def intake_url(
+    url: str, company: Annotated[str | None, typer.Option(help="Company name if unclear")] = None
+) -> None:
+    """Add one job page. Restricted sites (LinkedIn, Naukri, ...) are refused: paste text."""
+    try:
+        r = _ready().intake.from_url(ACTOR, url, company=company)
+    except AppError as exc:
+        _fail(exc)
+        return
+    _print_intake(r)
+
+
+@intake_app.command("text")
+def intake_text(
+    title: Annotated[str, typer.Option()],
+    company: Annotated[str, typer.Option()],
+    file: Annotated[Path | None, typer.Option(help="Text file; omit to read stdin")] = None,
+    url: Annotated[str | None, typer.Option()] = None,
+    location: Annotated[str | None, typer.Option()] = None,
+) -> None:
+    """Add a job from pasted posting text."""
+    try:
+        text = file.read_text(encoding="utf-8") if file else sys.stdin.read()
+    except OSError as exc:
+        typer.secho(f"Cannot read {file}: {exc.strerror}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    try:
+        r = _ready().intake.from_text(
+            ACTOR, title=title, company=company, text=text, url=url, location=location
+        )
+    except AppError as exc:
+        _fail(exc)
+        return
+    _print_intake(r)
+
+
+def _print_intake(r: object) -> None:
+    typer.echo(
+        f"Job {getattr(r, 'job_id', '')} {'added' if getattr(r, 'is_new', False) else 'updated'} "
+        f"via {getattr(r, 'method', '')}: {getattr(r, 'eligibility', '')}"
+    )
+    for w in getattr(r, "warnings", []):
+        typer.secho(f"! {w}", fg=typer.colors.YELLOW)
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    path.chmod(0o600)
 
 
 def _print_run(view: RunView) -> None:
@@ -259,8 +566,12 @@ def _print_run(view: RunView) -> None:
             f"{s.duration_ms} ms {extra}"
         )
     typer.echo("Stages:")
-    for stage, status, _counts in view.stages:
-        typer.echo(f"  {stage:<12} {status}")
+    for stage, status, counts in view.stages:
+        detail = counts.get("reason") or counts.get("note") or ""
+        if stage in ("eligibility", "verify", "export") and status == "succeeded":
+            detail = ", ".join(f"{k}={v}" for k, v in counts.items())
+        typer.echo(f"  {stage:<12} {status:<9} {detail}")
+    typer.echo(f"Report: jobradar runs report {view.id}")
 
 
 def _dt(value: object) -> str:

@@ -1,8 +1,8 @@
 """Discovery run (ARCHITECTURE.md §3, spec §5).
 
-Phase 1 executes: create_run → fetch → raw_store → normalize → dedupe → persist → complete.
-Stages that belong to later phases are recorded as ``skipped`` with the reason, so a run
-report never implies work that did not happen.
+Stages: create_run → fetch → raw_store → normalize → dedupe → persist → verify →
+eligibility → score → export → complete. Stages that belong to later phases are recorded
+as ``skipped`` with the reason, so a run report never implies work that did not happen.
 
 The run row in PostgreSQL is authoritative. One pipeline run may be active at a time
 (partial unique index). Every per-source failure is recorded; a run with some failed
@@ -30,10 +30,17 @@ from jobradar.application import audit
 from jobradar.application.actor import Actor
 from jobradar.application.dto import JobView, RunSourceView, RunView
 from jobradar.application.errors import NotFoundError, RunAlreadyActiveError, ValidationFailedError
+from jobradar.application.evaluation import EvaluationService
 from jobradar.domain.dedupe import JobFingerprint, similarity
 from jobradar.domain.jobs import NormalizedJob, RejectedRecord
 from jobradar.domain.text import normalize_company_name, normalize_title
 from jobradar.domain.urls import canonical_url, detect_ats, url_hash
+from jobradar.domain.verification import (
+    Verdict,
+    VerificationState,
+    from_absence,
+    from_listing,
+)
 from jobradar.infrastructure.db.models import (
     Company,
     CompanyBoard,
@@ -48,6 +55,7 @@ from jobradar.infrastructure.db.models import (
     Source,
     SourceJobIdentity,
     SourceObservation,
+    VerificationCheck,
 )
 from jobradar.infrastructure.db.session import transaction
 from jobradar.infrastructure.net.safe_fetch import FetchError, HTTPStatusError, SafeFetcher
@@ -60,13 +68,13 @@ STAGES: tuple[tuple[str, str | None], ...] = (
     ("raw_store", None),
     ("normalize", None),
     ("dedupe", None),
-    ("eligibility", "Phase 2"),
+    ("eligibility", None),
     ("enrich", "Phase 3"),
-    ("score", "Phase 2"),
-    ("verify", "Phase 2"),
+    ("score", None),
+    ("verify", None),
     ("persist", None),
     ("materials", "Phase 3"),
-    ("export", "Phase 2"),
+    ("export", None),
     ("notify", "Phase 4"),
     ("complete", None),
 )
@@ -74,6 +82,7 @@ FUZZY_COMPARE_LIMIT = 300
 FAILING_AFTER = 2
 
 FetcherFactory = Callable[[], SafeFetcher]
+RunHook = Callable[[str], dict[str, Any]]
 FixtureLoader = Callable[[str], list[RawPayload]]
 
 
@@ -93,6 +102,9 @@ class _SourceOutcome:
     skip_reason: str | None = None
     deduplicated: int = 0
     retained: int = 0
+    kind: str = "board"
+    job_ids: list[uuid.UUID] = field(default_factory=list)
+    ok_boards: list[BoardRef] = field(default_factory=list)
 
 
 def _now() -> datetime:
@@ -108,8 +120,12 @@ class RunService:
         *,
         concurrency: int = 4,
         raw_ttl_days: int = 30,
+        evaluation: EvaluationService | None = None,
+        export_hook: RunHook | None = None,
     ) -> None:
         self._sessions = sessions
+        self._evaluation = evaluation
+        self._export_hook = export_hook
         self._adapters = adapters
         self._fetcher_factory = fetcher_factory
         self._concurrency = max(1, concurrency)
@@ -201,6 +217,9 @@ class RunService:
             self._stage_raw_store(rid, outcomes)
             self._stage_normalize(rid, outcomes)
             self._stage_dedupe_persist(rid, outcomes, is_fixture=fixture_loader is not None)
+            self._stage_verify(rid, outcomes)
+            self._stage_evaluate(rid, outcomes)
+            self._stage_export(rid)
             for stage, later in STAGES:
                 if later:
                     self._set_stage(rid, stage, "skipped", {"reason": f"not built yet ({later})"})
@@ -237,7 +256,7 @@ class RunService:
             for key, adapter in self._adapters.items():
                 if selected and key not in selected:
                     continue
-                outcome = _SourceOutcome(key, adapter.version)
+                outcome = _SourceOutcome(key, adapter.version, kind=adapter.kind.value)
                 row = enabled.get(key)
                 if row is None or not row.enabled:
                     outcome.status, outcome.skip_reason = "skipped", "source disabled"
@@ -284,6 +303,7 @@ class RunService:
                         try:
                             out.payloads.extend(await adapter.fetch(fetcher, target))
                             out.requests += 1
+                            out.ok_boards.extend(target)
                         except FetchError as exc:
                             out.requests += 1
                             if isinstance(exc, HTTPStatusError) and exc.status == 429:
@@ -367,6 +387,8 @@ class RunService:
                 signals += result.signal
                 out.deduplicated += 0 if result.is_new else 1
                 out.retained += 1
+                if result.job_id is not None:
+                    out.job_ids.append(result.job_id)
             self._heartbeat(rid)
         self._set_stage(
             rid,
@@ -380,6 +402,108 @@ class RunService:
             "succeeded",
             {"new": new_jobs, "updated": updated, "discovery_signals": signals},
         )
+
+    def _stage_verify(self, rid: uuid.UUID, outcomes: list[_SourceOutcome]) -> None:
+        """Listing-based verification, plus ATS absence checks (spec §7)."""
+        self._set_stage(rid, "verify", "running")
+        now = _now()
+        listed: dict[uuid.UUID, Verdict] = {}
+        for out in outcomes:
+            for jid in out.job_ids:
+                verdict = from_listing(out.kind, out.key, now)
+                best = listed.get(jid)
+                if best is None or (
+                    best.state != VerificationState.VERIFIED_OPEN
+                    and verdict.state == VerificationState.VERIFIED_OPEN
+                ):
+                    listed[jid] = verdict
+        changed = closed = absent = 0
+        with transaction(self._sessions) as session:
+            for jid, verdict in listed.items():
+                job = session.get(Job, jid)
+                if job is None:
+                    continue
+                job.last_listed_at = job.verification_checked_at = now
+                if job.verification_state != verdict.state.value:
+                    changed += 1
+                    _record_check(session, job, rid, verdict, "listed")
+                    job.verification_state = verdict.state.value
+        # Absence: only for ATS boards fetched successfully and completely in this run.
+        for out in outcomes:
+            if out.kind != SourceKind.ATS.value or out.error_kind == "parse_error":
+                continue  # a parse problem could make open jobs look absent
+            for board in out.ok_boards:
+                with transaction(self._sessions) as session:
+                    missing = session.scalars(
+                        select(Job)
+                        .join(SourceJobIdentity, SourceJobIdentity.job_id == Job.id)
+                        .where(
+                            SourceJobIdentity.source_key == out.key,
+                            Job.company_id == uuid.UUID(board.company_id),
+                            Job.verification_state != "closed",
+                            Job.id.not_in(list(listed) or [uuid.uuid4()]),
+                        )
+                        .with_for_update()
+                    ).all()
+                    for job in missing:
+                        absent += 1
+                        since = job.last_listed_at or job.first_seen_at
+                        earlier = list(
+                            session.scalars(
+                                select(VerificationCheck.at).where(
+                                    VerificationCheck.job_id == job.id,
+                                    VerificationCheck.signal == "absent",
+                                    VerificationCheck.at > since,
+                                )
+                            )
+                        )
+                        verdict = from_absence([*earlier, now], None)
+                        _record_check(session, job, rid, verdict, "absent")
+                        job.verification_checked_at = now
+                        if job.verification_state != verdict.state.value:
+                            changed += 1
+                            job.verification_state = verdict.state.value
+                        if verdict.state == VerificationState.CLOSED:
+                            job.closed_at = now
+                            closed += 1
+        self._set_stage(
+            rid,
+            "verify",
+            "succeeded",
+            {
+                "listed": len(listed),
+                "absent_from_board": absent,
+                "state_changes": changed,
+                "closed": closed,
+            },
+        )
+
+    def _stage_evaluate(self, rid: uuid.UUID, outcomes: list[_SourceOutcome]) -> None:
+        if self._evaluation is None:
+            for stage in ("eligibility", "score"):
+                self._set_stage(rid, stage, "skipped", {"reason": "evaluation not configured"})
+            return
+        self._set_stage(rid, "eligibility", "running")
+        self._set_stage(rid, "score", "running")
+        ids = [jid for out in outcomes for jid in out.job_ids]
+        counts = self._evaluation.evaluate_ids(ids)
+        self._set_stage(rid, "eligibility", "succeeded", counts)
+        self._set_stage(rid, "score", "succeeded", {"scored": sum(counts.values())})
+        self._heartbeat(rid)
+
+    def _stage_export(self, rid: uuid.UUID) -> None:
+        if self._export_hook is None:
+            self._set_stage(rid, "export", "skipped", {"reason": "automatic export disabled"})
+            return
+        self._set_stage(rid, "export", "running")
+        try:
+            counts = self._export_hook(str(rid))
+        except Exception as exc:  # an export problem must not fail the run
+            self._set_stage(
+                rid, "export", "failed", {"error": redact(f"{type(exc).__name__}: {exc}")[:500]}
+            )
+            return
+        self._set_stage(rid, "export", "succeeded", counts)
 
     # ----------------------------------------------------------------- helpers
 
@@ -571,17 +695,32 @@ class RunService:
             ids = session.scalars(select(Run.id).order_by(Run.created_at.desc()).limit(limit))
             return [self.get_run(str(i)) for i in ids]
 
-    def list_jobs(self, limit: int = 50, *, include_fixtures: bool = False) -> list[JobView]:
+    def list_jobs(
+        self,
+        limit: int = 50,
+        *,
+        include_fixtures: bool = False,
+        eligibility: Sequence[str] | None = None,
+        sort: str = "recent",
+    ) -> list[JobView]:
         limit = max(1, min(limit, 500))
+        if sort not in ("recent", "priority"):
+            raise ValidationFailedError("sort must be 'recent' or 'priority'")
+        allowed = {"eligible", "uncertain", "rejected", "unevaluated"}
+        if eligibility and not set(eligibility) <= allowed:
+            raise ValidationFailedError(f"eligibility must be from: {', '.join(sorted(allowed))}")
         with self._sessions() as session:
             query = (
-                select(Job, Company.name)
-                .join(Company, Company.id == Job.company_id)
-                .order_by(Job.first_seen_at.desc())
-                .limit(limit)
+                select(Job, Company.name).join(Company, Company.id == Job.company_id).limit(limit)
             )
+            if sort == "priority":
+                query = query.order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
+            else:
+                query = query.order_by(Job.first_seen_at.desc())
             if not include_fixtures:
                 query = query.where(Job.is_fixture.is_(False))
+            if eligibility:
+                query = query.where(Job.eligibility.in_(list(eligibility)))
             return [
                 JobView(
                     str(j.id),
@@ -597,6 +736,11 @@ class RunService:
                     j.apply_url,
                     dict(j.salary),
                     j.is_fixture,
+                    j.eligibility,
+                    None if j.priority is None else float(j.priority),
+                    j.india_eligibility,
+                    j.location_tier,
+                    j.verification_state,
                 )
                 for j, name in session.execute(query)
             ]
@@ -612,6 +756,7 @@ class _PersistResult:
     merged: bool = False
     candidates: int = 0
     signal: bool = False
+    job_id: uuid.UUID | None = None
 
 
 def dedupe_url(job: NormalizedJob) -> str:
@@ -630,7 +775,7 @@ def dedupe_url(job: NormalizedJob) -> str:
 
 
 def _persist_job(
-    session: Session, rid: uuid.UUID, nj: NormalizedJob, *, is_fixture: bool
+    session: Session, rid: uuid.UUID | None, nj: NormalizedJob, *, is_fixture: bool
 ) -> _PersistResult:
     res = _PersistResult()
     now = _now()
@@ -705,11 +850,13 @@ def _persist_job(
             set_={"last_seen_at": now, "run_id": rid},
         )
     )
-    session.execute(
-        pg_insert(RunJob)
-        .values(run_id=rid, job_id=job.id, is_new=res.is_new, changed=res.changed)
-        .on_conflict_do_nothing()
-    )
+    if rid is not None:
+        session.execute(
+            pg_insert(RunJob)
+            .values(run_id=rid, job_id=job.id, is_new=res.is_new, changed=res.changed)
+            .on_conflict_do_nothing()
+        )
+    res.job_id = job.id
     res.signal = _discovery_signal(session, rid, nj)
     return res
 
@@ -781,7 +928,7 @@ def _fuzzy_candidates(session: Session, job: Job, company_key: str) -> int:
     return created
 
 
-def _discovery_signal(session: Session, rid: uuid.UUID, nj: NormalizedJob) -> bool:
+def _discovery_signal(session: Session, rid: uuid.UUID | None, nj: NormalizedJob) -> bool:
     apply = nj.apply_url or nj.url
     board = detect_ats(apply) or (detect_ats(nj.careers_url) if nj.careers_url else None)
     basis = "|".join(
@@ -805,6 +952,21 @@ def _discovery_signal(session: Session, rid: uuid.UUID, nj: NormalizedJob) -> bo
         .on_conflict_do_nothing(index_elements=["signal_hash"])
     )
     return _rowcount(result) > 0
+
+
+def _record_check(
+    session: Session, job: Job, rid: uuid.UUID, verdict: Verdict, signal: str
+) -> None:
+    session.add(
+        VerificationCheck(
+            job_id=job.id,
+            run_id=rid,
+            method=verdict.method,
+            signal=signal,
+            result_state=verdict.state.value,
+            evidence=verdict.evidence[:1000],
+        )
+    )
 
 
 def _rejection_summary(rejected: list[RejectedRecord]) -> dict[str, int]:

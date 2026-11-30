@@ -253,10 +253,43 @@ class Job(Base):
     verification_state: Mapped[str] = mapped_column(String(30), default="unverified")
     review_state: Mapped[str] = mapped_column(String(20), default="unreviewed")
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Phase 2: evaluation results (recomputed on every run / preference change).
+    last_listed_at: Mapped[datetime | None] = _ts(nullable=True)
+    seniority: Mapped[str] = mapped_column(String(10), default="unknown", server_default="unknown")
+    experience_min: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
+    experience_max: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
+    experience_evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    india_eligibility: Mapped[str] = mapped_column(
+        String(10), default="unknown", server_default="unknown"
+    )
+    location_tier: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    eligibility: Mapped[str] = mapped_column(
+        String(12), default="unevaluated", server_default="unevaluated"
+    )
+    eligibility_reasons: Mapped[dict[str, Any]] = mapped_column(
+        default=dict, server_default=text("'{}'::jsonb")
+    )
+    verification_checked_at: Mapped[datetime | None] = _ts(nullable=True)
+    current_score_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    priority: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
     __table_args__ = (
         CheckConstraint(
             "remote_type IN ('onsite','hybrid','remote','unknown')", name="remote_type"
         ),
+        CheckConstraint(
+            "eligibility IN ('unevaluated','eligible','rejected','uncertain')", name="eligibility"
+        ),
+        CheckConstraint(
+            "india_eligibility IN ('confirmed','likely','unknown','excluded')",
+            name="india_eligibility",
+        ),
+        CheckConstraint(
+            "verification_state IN ('verified_open','likely_open','unverified',"
+            "'temporarily_unavailable','restricted','closed')",
+            name="verification_state",
+        ),
+        CheckConstraint("location_tier BETWEEN 1 AND 7", name="location_tier"),
+        Index("ix_job_eligibility_priority", "eligibility", text("priority DESC NULLS LAST")),
         CheckConstraint(
             "posted_at_kind IN ('original','last_published','last_updated','unknown')",
             name="posted_at_kind",
@@ -373,3 +406,104 @@ class AuditEvent(Base):
         Index("ix_audit_event_at", "at"),
         Index("ix_audit_event_target", "target_type", "target_id"),
     )
+
+
+class PreferenceRevision(Base):
+    __tablename__ = "preference_revision"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    revision: Mapped[int] = mapped_column(Integer, unique=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    created_by: Mapped[str] = mapped_column(String(40))
+    body: Mapped[dict[str, Any]] = mapped_column()
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    __table_args__ = (
+        Index(
+            "ux_preference_revision_current",
+            "is_current",
+            unique=True,
+            postgresql_where=text("is_current"),
+        ),
+    )
+
+
+class JobScore(Base):
+    __tablename__ = "job_score"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    prefs_revision: Mapped[int] = mapped_column(Integer)
+    scoring_version: Mapped[str] = mapped_column(String(20))
+    fitness: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
+    fitness_coverage: Mapped[Decimal] = mapped_column(Numeric(4, 3))
+    low_evidence: Mapped[bool] = mapped_column(Boolean)
+    priority: Mapped[Decimal] = mapped_column(Numeric(5, 1))
+    confidence: Mapped[str] = mapped_column(String(10))
+    confidence_value: Mapped[Decimal] = mapped_column(Numeric(3, 2))
+    components: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    gaps: Mapped[list[str]] = mapped_column(default=list)
+    computed_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (UniqueConstraint("job_id", "prefs_revision", "scoring_version"),)
+
+
+class VerificationCheck(Base):
+    __tablename__ = "verification_check"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = _ts(server_default=func.now())
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("run.id", ondelete="SET NULL"), nullable=True
+    )
+    method: Mapped[str] = mapped_column(String(20))
+    signal: Mapped[str] = mapped_column(String(20))  # listed / absent / http
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result_state: Mapped[str] = mapped_column(String(30))
+    evidence: Mapped[str] = mapped_column(Text)
+    __table_args__ = (Index("ix_verification_check_job_at", "job_id", text("at DESC")),)
+
+
+class Application(Base):
+    __tablename__ = "application"
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(20))
+    status_changed_at: Mapped[datetime] = _ts(server_default=func.now())
+    applied_at: Mapped[datetime | None] = _ts(nullable=True)
+    follow_up_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('new','shortlisted','applied','assessment','interview','offer','rejected',"
+            "'skipped','withdrawn','closed','follow_up_due','no_response')",
+            name="status",
+        ),
+        Index("ix_application_status", "status"),
+        Index("ix_application_follow_up_at", "follow_up_at"),
+    )
+
+
+class ApplicationEvent(Base):
+    __tablename__ = "application_event"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    from_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    to_status: Mapped[str] = mapped_column(String(20))
+    at: Mapped[datetime] = _ts(server_default=func.now())
+    actor_kind: Mapped[str] = mapped_column(String(20))
+    actor_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    __table_args__ = (Index("ix_application_event_job_at", "job_id", "at"),)
+
+
+class ExportRecord(Base):
+    __tablename__ = "export"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("run.id", ondelete="SET NULL"), nullable=True
+    )
+    format: Mapped[str] = mapped_column(String(10))
+    rel_path: Mapped[str] = mapped_column(Text, unique=True)
+    rows: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    filters: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())

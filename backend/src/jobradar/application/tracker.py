@@ -1,0 +1,196 @@
+"""Application tracker (spec §9): status per job with an append-only history.
+
+Status changes are idempotent: an interface passes an idempotency key (for example a
+Telegram callback token or an HTTP Idempotency-Key header), and the same key never
+applies twice. Setting the status a job already has is a no-op and adds no event.
+JobRadar never applies on the owner's behalf: ``applied`` is something the owner records.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from jobradar.application import audit
+from jobradar.application.actor import Actor
+from jobradar.application.errors import NotFoundError, ValidationFailedError
+from jobradar.domain.tracker import AppStatus
+from jobradar.infrastructure.db.models import Application, ApplicationEvent, Company, Job
+from jobradar.infrastructure.db.session import transaction
+
+MAX_NOTE = 2000
+
+
+@dataclass(frozen=True, slots=True)
+class StatusEventView:
+    at: datetime
+    from_status: str | None
+    to_status: str
+    actor: str
+    note: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationView:
+    job_id: str
+    title: str
+    company: str
+    status: str
+    status_changed_at: datetime
+    applied_at: datetime | None
+    follow_up_at: datetime | None
+    apply_url: str | None
+    history: list[StatusEventView]
+
+
+@dataclass(frozen=True, slots=True)
+class StatusChange:
+    application: ApplicationView
+    changed: bool
+    duplicate_request: bool
+
+
+class TrackerService:
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        self._sessions = sessions
+
+    def set_status(
+        self,
+        actor: Actor,
+        job_id: str,
+        status: str,
+        *,
+        note: str | None = None,
+        follow_up_at: datetime | None = None,
+        idempotency_key: str | None = None,
+    ) -> StatusChange:
+        try:
+            new = AppStatus(status.strip().lower())
+        except ValueError as exc:
+            allowed = ", ".join(s.value for s in AppStatus)
+            raise ValidationFailedError(f"unknown status; use one of: {allowed}") from exc
+        if note is not None and len(note) > MAX_NOTE:
+            raise ValidationFailedError(f"note is longer than {MAX_NOTE} characters")
+        if follow_up_at is not None and follow_up_at.tzinfo is None:
+            raise ValidationFailedError("follow-up time must include a timezone")
+        key = (idempotency_key or f"auto:{uuid.uuid4()}").strip()
+        if not key or len(key) > 200:
+            raise ValidationFailedError("idempotency key must be 1–200 characters")
+        jid = _uuid(job_id)
+        now = datetime.now(UTC)
+        with transaction(self._sessions) as session:
+            job = session.get(Job, jid)
+            if job is None:
+                raise NotFoundError("job not found")
+            if session.scalar(
+                select(ApplicationEvent.id).where(ApplicationEvent.idempotency_key == key)
+            ):
+                return StatusChange(_view(session, jid), changed=False, duplicate_request=True)
+            app = session.get(Application, jid, with_for_update=True)
+            previous = app.status if app else None
+            if app is not None and app.status == new.value and follow_up_at is None and not note:
+                return StatusChange(_view(session, jid), changed=False, duplicate_request=False)
+            if app is None:
+                app = Application(job_id=jid, status=new.value, status_changed_at=now)
+                session.add(app)
+            elif app.status != new.value:
+                app.status = new.value
+                app.status_changed_at = now
+            if new == AppStatus.APPLIED and app.applied_at is None:
+                app.applied_at = now
+            if follow_up_at is not None:
+                app.follow_up_at = follow_up_at
+            session.add(
+                ApplicationEvent(
+                    job_id=jid,
+                    from_status=previous,
+                    to_status=new.value,
+                    at=now,
+                    actor_kind=actor.kind.value,
+                    actor_ref=actor.ref,
+                    idempotency_key=key,
+                    note=(note or None),
+                )
+            )
+            session.flush()
+            audit.record(
+                session,
+                actor,
+                "application.status_changed",
+                "job",
+                str(jid),
+                from_status=previous,
+                to_status=new.value,
+            )
+            return StatusChange(_view(session, jid), changed=True, duplicate_request=False)
+
+    def get(self, job_id: str) -> ApplicationView:
+        with self._sessions() as session:
+            return _view(session, _uuid(job_id))
+
+    def list(self, status: str | None = None, limit: int = 100) -> list[ApplicationView]:
+        limit = max(1, min(limit, 500))
+        if status is not None:
+            try:
+                AppStatus(status)
+            except ValueError as exc:
+                raise ValidationFailedError("unknown status") from exc
+        with self._sessions() as session:
+            q = (
+                select(Application.job_id)
+                .order_by(Application.status_changed_at.desc())
+                .limit(limit)
+            )
+            if status is not None:
+                q = q.where(Application.status == status)
+            return [_view(session, jid) for jid in session.scalars(q)]
+
+
+def _view(session: Session, jid: uuid.UUID) -> ApplicationView:
+    row = session.execute(
+        select(Job, Company.name).join(Company, Company.id == Job.company_id).where(Job.id == jid)
+    ).first()
+    if row is None:
+        raise NotFoundError("job not found")
+    job, company = row
+    app = session.get(Application, jid)
+    events = session.scalars(
+        select(ApplicationEvent).where(ApplicationEvent.job_id == jid).order_by(ApplicationEvent.at)
+    )
+    history = [
+        StatusEventView(e.at, e.from_status, e.to_status, e.actor_kind, e.note) for e in events
+    ]
+    if app is None:
+        return ApplicationView(
+            str(jid),
+            job.title,
+            company,
+            AppStatus.NEW.value,
+            job.first_seen_at,
+            None,
+            None,
+            job.apply_url,
+            history,
+        )
+    return ApplicationView(
+        str(jid),
+        job.title,
+        company,
+        app.status,
+        app.status_changed_at,
+        app.applied_at,
+        app.follow_up_at,
+        job.apply_url,
+        history,
+    )
+
+
+def _uuid(value: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(value)
+    except ValueError as exc:
+        raise ValidationFailedError("invalid job id") from exc

@@ -9,7 +9,7 @@ remote-job feeds, your own alert emails and manual input), and never applies on 
 > and store jobs from 7 sources. The scheduler, API, Telegram bot and web UI arrive in
 > later phases (see `docs/PLAN.md`).
 
-## Quick start (Phase 1, development)
+## Quick start (development)
 
 Requirements: Python 3.12, [uv](https://docs.astral.sh/uv/), PostgreSQL 16.
 
@@ -27,7 +27,22 @@ uv run jobradar run --fixtures tests/fixtures/sources
 uv run jobradar companies add "Stripe" --ats greenhouse --board stripe
 uv run jobradar companies verify
 uv run jobradar run
-uv run jobradar jobs list
+uv run jobradar jobs list                       # ranked by Priority; rejected jobs hidden
+uv run jobradar jobs explain <job-id>           # why: eligibility evidence, Fitness, Priority, Confidence
+uv run jobradar runs report <run-id>
+```
+
+Preferences, tracking, exports and manual intake (Phase 2):
+
+```bash
+# Personal values live in a private file outside the repo (see docs/examples/prefs.example.yaml)
+uv run jobradar prefs import ~/jobradar-private/prefs.yaml
+uv run jobradar prefs set freshness.flag_days 21
+uv run jobradar jobs status <job-id> applied --note "referral"
+uv run jobradar applications list
+uv run jobradar export --format xlsx            # written to data/exports (mode 600)
+uv run jobradar intake url https://careers.example.com/jobs/123
+uv run jobradar intake text --title "Java Lead" --company "Acme" < posting.txt
 ```
 
 Live probe of every source (writes a timestamped report to `probe-reports/`):
@@ -55,5 +70,5 @@ compensation details or probe reports with live data. `.gitignore` blocks the co
 
 ## Documentation
 
-Start with `docs/PHASE0_REPORT.md` (design) and `docs/PHASE1_REPORT.md` (what Phase 1 built
-and what is verified).
+Start with `docs/PHASE0_REPORT.md` (design), then `docs/PHASE1_REPORT.md` and
+`docs/PHASE2_REPORT.md` (what each phase built and what is verified).

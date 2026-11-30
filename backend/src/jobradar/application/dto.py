@@ -87,3 +87,8 @@ class JobView:
     apply_url: str | None
     salary: dict[str, Any]
     is_fixture: bool
+    eligibility: str = "unevaluated"
+    priority: float | None = None
+    india_eligibility: str = "unknown"
+    location_tier: int | None = None
+    verification_state: str = "unverified"

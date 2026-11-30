@@ -1,0 +1,243 @@
+"""Owner preferences (spec §2, ADR-012). Stored as versioned revisions in the database;
+YAML is only an import/export format.
+
+The defaults below are generic and come from the specification. Personal values
+(compensation target, the owner's skills) are **not** in code: the repository is public.
+They are entered at setup with ``jobradar prefs import`` from a git-ignored file, or edited
+later in the UI / Telegram.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+Weight = Annotated[float, Field(ge=0, le=100)]
+Score = Annotated[float, Field(ge=0, le=100)]
+
+SCORING_VERSION = "2.0.0"
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class RoleTargets(_Strict):
+    # Each family: title keywords; a title matches a family when all words of any phrase occur.
+    families: dict[str, list[str]] = {
+        "java_lead": ["java lead", "lead java", "java tech lead", "lead backend", "backend lead"],
+        "java_senior": [
+            "senior java",
+            "java senior",
+            "senior backend",
+            "senior software engineer",
+            "senior software development engineer",
+            "java developer",
+            "java engineer",
+            "backend engineer",
+            "software engineer java",
+        ],
+        "full_stack": ["full stack", "fullstack"],
+        "tech_lead": [
+            "tech lead",
+            "technical lead",
+            "lead engineer",
+            "lead software engineer",
+            "associate technical lead",
+        ],
+        "staff": ["staff engineer", "staff software engineer", "principal engineer"],
+        "manager": ["engineering manager", "software development manager", "manager engineering"],
+        "ai": [
+            "ai engineer",
+            "llm engineer",
+            "machine learning engineer",
+            "agentic",
+            "genai",
+            "applied ai",
+        ],
+    }
+    excluded_families: dict[str, list[str]] = {
+        "junior": [
+            "intern",
+            "internship",
+            "trainee",
+            "junior",
+            "graduate",
+            "fresher",
+            "apprentice",
+            "entry level",
+            "campus",
+        ],
+        "non_engineering": [
+            "recruiter",
+            "talent acquisition",
+            "sales",
+            "account executive",
+            "marketing",
+            "customer success",
+            "designer",
+            "hr ",
+            "accountant",
+            "data entry",
+            "copywriter",
+            "content writer",
+        ],
+    }
+
+
+class LocationTiers(_Strict):
+    noida: list[str] = ["noida", "greater noida"]
+    gurugram: list[str] = ["gurugram", "gurgaon"]
+    ncr: list[str] = ["delhi", "new delhi", "ncr", "faridabad", "ghaziabad"]
+    india: list[str] = [
+        "india",
+        "bengaluru",
+        "bangalore",
+        "hyderabad",
+        "pune",
+        "mumbai",
+        "chennai",
+        "kolkata",
+        "ahmedabad",
+        "kochi",
+        "jaipur",
+        "chandigarh",
+        "indore",
+        "coimbatore",
+        "trivandrum",
+        "thiruvananthapuram",
+        "mohali",
+        "bhubaneswar",
+        "nagpur",
+        "vadodara",
+        "mysore",
+    ]
+    tier_scores: dict[str, Score] = {
+        "1": 100,
+        "2": 85,
+        "3": 75,
+        "4": 70,
+        "5": 60,
+        "6": 45,
+        "7": 35,
+        "unknown": 40,
+    }
+
+
+class FxRate(_Strict):
+    """Currency → INR. Owner-maintained; the date is shown next to every converted value."""
+
+    inr_per_unit: Annotated[float, Field(gt=0)]
+    as_of: date
+    source: str = "owner-entered"
+
+
+class Compensation(_Strict):
+    floor_inr_annual: Annotated[float, Field(gt=0)] = 6_000_000  # spec default ₹60 LPA
+    floor_usd_annual: Annotated[float, Field(gt=0)] = 70_000  # spec default US$70k
+    prefer_fixed: bool = True
+    fx: dict[str, FxRate] = {}
+    below_floor_score: Score = 20
+    unknown_score: Score = 50
+    at_floor_score: Score = 70
+    top_multiplier: Annotated[float, Field(gt=1)] = 1.3
+
+    @field_validator("fx")
+    @classmethod
+    def _upper_codes(cls, value: dict[str, FxRate]) -> dict[str, FxRate]:
+        for code in value:
+            if len(code) != 3 or not code.isalpha() or not code.isupper():
+                raise ValueError(f"currency code {code!r} must be 3 upper-case letters")
+        return value
+
+
+class Experience(_Strict):
+    target_years: Annotated[float, Field(ge=0, le=50)] = 7
+    lower_bound: Annotated[float, Field(ge=0, le=50)] = 6
+    upper_bound: Annotated[float, Field(ge=0, le=50)] = 15
+    junior_max_years: Annotated[float, Field(ge=0, le=10)] = 3
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Experience:
+        if not self.lower_bound <= self.target_years <= self.upper_bound:
+            raise ValueError("experience bounds must satisfy lower ≤ target ≤ upper")
+        return self
+
+
+class Freshness(_Strict):
+    prefer_hours: Annotated[int, Field(ge=1, le=720)] = 48
+    flag_days: Annotated[int, Field(ge=1, le=365)] = 30
+    exclude_days: Annotated[int, Field(ge=1, le=365)] = 60
+    allow_stale: bool = False
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Freshness:
+        if not self.prefer_hours / 24 < self.flag_days < self.exclude_days:
+            raise ValueError("freshness must satisfy prefer < flag < exclude")
+        return self
+
+
+class FitnessWeights(_Strict):
+    skills: Weight = 30
+    experience: Weight = 15
+    role: Weight = 15
+    domain: Weight = 10
+    projects: Weight = 15
+    leadership: Weight = 10
+    education: Weight = 5
+
+    @model_validator(mode="after")
+    def _non_zero(self) -> FitnessWeights:
+        if sum(self.model_dump().values()) <= 0:
+            raise ValueError("fitness weights must not all be zero")
+        return self
+
+    def normalized(self) -> dict[str, float]:
+        raw = self.model_dump()
+        total = sum(raw.values())
+        return {k: v / total for k, v in raw.items()}
+
+
+class PriorityWeights(_Strict):
+    fitness: Weight = 45
+    location: Weight = 20
+    compensation: Weight = 10
+    freshness: Weight = 10
+    eligibility: Weight = 10
+    company: Weight = 5
+
+    @model_validator(mode="after")
+    def _non_zero(self) -> PriorityWeights:
+        if sum(self.model_dump().values()) <= 0:
+            raise ValueError("priority weights must not all be zero")
+        return self
+
+    def normalized(self) -> dict[str, float]:
+        raw = self.model_dump()
+        total = sum(raw.values())
+        return {k: v / total for k, v in raw.items()}
+
+
+class ProfileSignals(_Strict):
+    """What the owner can evidence. Seeded privately; empty in the public repo."""
+
+    skills: list[str] = []
+    domains: list[str] = []
+    has_leadership: bool = False
+    education: list[str] = []
+    certifications: list[str] = []
+
+
+class Preferences(_Strict):
+    schema_version: int = 1
+    roles: RoleTargets = RoleTargets()
+    locations: LocationTiers = LocationTiers()
+    compensation: Compensation = Compensation()
+    experience: Experience = Experience()
+    freshness: Freshness = Freshness()
+    fitness_weights: FitnessWeights = FitnessWeights()
+    priority_weights: PriorityWeights = PriorityWeights()
+    profile: ProfileSignals = ProfileSignals()
+    low_evidence_coverage: Annotated[float, Field(ge=0, le=1)] = 0.6
