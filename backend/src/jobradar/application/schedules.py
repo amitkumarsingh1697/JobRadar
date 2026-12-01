@@ -23,7 +23,7 @@ from croniter import croniter
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from jobradar.application import audit
+from jobradar.application import audit, refs
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.infrastructure.db.models import Schedule, ScheduleEvent
@@ -107,6 +107,9 @@ class ScheduleService:
     def get(self, schedule_id: str) -> ScheduleView:
         with self._sessions() as session:
             return _view(_load(session, schedule_id))
+
+    def resolve(self, ref: str) -> str:
+        return refs.resolve(self._sessions, Schedule, ref, "schedule")
 
     def events(self, schedule_id: str, limit: int = 20) -> list[ScheduleEventView]:
         limit = max(1, min(limit, 200))

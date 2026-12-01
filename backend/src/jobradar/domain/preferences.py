@@ -363,6 +363,15 @@ class Discovery(_Strict):
         return self
 
 
+class Alerts(_Strict):
+    """Telegram alerts after each run (TELEGRAM_INTERFACE.md §2, rows 5.1-5.4)."""
+
+    enabled: bool = True
+    min_priority: Annotated[float, Field(ge=0, le=100)] = 70.0
+    max_per_run: Annotated[int, Field(ge=0, le=50)] = 10
+    run_summaries: bool = True
+
+
 class Preferences(_Strict):
     schema_version: int = 1
     roles: RoleTargets = RoleTargets()
@@ -374,4 +383,5 @@ class Preferences(_Strict):
     priority_weights: PriorityWeights = PriorityWeights()
     profile: ProfileSignals = ProfileSignals()
     discovery: Discovery = Discovery()
+    alerts: Alerts = Alerts()
     low_evidence_coverage: Annotated[float, Field(ge=0, le=1)] = 0.6

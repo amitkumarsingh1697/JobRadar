@@ -921,3 +921,98 @@ class ScheduleEvent(Base):
         ),
         Index("ix_schedule_event_schedule_at", "schedule_id", "at"),
     )
+
+
+# ------------------------------------------------------------------ Phase 4: Telegram
+
+
+class TelegramBot(Base):
+    """The owner's single BotFather bot (id = 1). The token is stored only encrypted."""
+
+    __tablename__ = "telegram_bot"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bot_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    bot_username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    token_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    token_nonce: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    key_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    fingerprint: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="not_configured")
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    config_version: Mapped[int] = mapped_column(Integer, default=0)
+    connected_at: Mapped[datetime | None] = _ts(nullable=True)
+    heartbeat_at: Mapped[datetime | None] = _ts(nullable=True)
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_bot"),
+        CheckConstraint(
+            "status IN ('not_configured','connecting','connected','invalid_token',"
+            "'unreachable','conflict','disconnected')",
+            name="status",
+        ),
+    )
+
+
+class TelegramPairing(Base):
+    """A single-use pairing code (only its SHA-256 is stored)."""
+
+    __tablename__ = "telegram_pairing"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    code_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="issued")
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    expires_at: Mapped[datetime] = _ts()
+    claimed_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    claimed_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    claimed_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    check_phrase: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    claimed_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('issued','claimed','confirmed','rejected','revoked','expired')",
+            name="status",
+        ),
+    )
+
+
+class TelegramLink(Base):
+    """The one authorized Telegram account (numeric user id; usernames are never trusted)."""
+
+    __tablename__ = "telegram_link"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[int] = mapped_column(BigInteger)
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    bot_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    linked_at: Mapped[datetime] = _ts(server_default=func.now())
+    unlinked_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_seen_at: Mapped[datetime | None] = _ts(nullable=True)
+    delivery: Mapped[str] = mapped_column(String(20), default="ok")
+    __table_args__ = (
+        Index(
+            "ux_telegram_link_active",
+            text("(1)"),
+            unique=True,
+            postgresql_where=text("unlinked_at IS NULL"),
+        ),
+    )
+
+
+class Notification(Base):
+    """Outbox for messages to the owner. ``dedupe_key`` makes every alert send once."""
+
+    __tablename__ = "notification"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    kind: Mapped[str] = mapped_column(String(30))
+    dedupe_key: Mapped[str] = mapped_column(String(200), unique=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    not_before: Mapped[datetime | None] = _ts(nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    sent_at: Mapped[datetime | None] = _ts(nullable=True)
+    error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','sent','failed','expired')", name="status"),
+        Index("ix_notification_pending", "status", "created_at"),
+    )

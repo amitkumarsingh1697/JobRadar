@@ -37,7 +37,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from jobradar.application import audit
+from jobradar.application import audit, refs
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.company_registry import (
     OWNER_ACTORS,
@@ -1464,6 +1464,9 @@ class DiscoveryService:
             except ValidationFailedError:
                 counts["invalid"] += 1
         return dict(counts)
+
+    def resolve_company(self, ref: str) -> str:
+        return refs.resolve(self._sessions, Company, ref, "company")
 
     def list_companies(
         self, status: str | None = "suggested", limit: int = 50, min_relevance: float | None = None

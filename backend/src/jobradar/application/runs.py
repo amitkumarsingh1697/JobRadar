@@ -26,7 +26,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from jobradar.application import audit
+from jobradar.application import audit, refs
 from jobradar.application.actor import Actor
 from jobradar.application.company_registry import company_for
 from jobradar.application.dto import JobView, RunSourceView, RunView
@@ -695,6 +695,12 @@ class RunService:
                     for s in sources
                 ],
             )
+
+    def resolve_job(self, ref: str) -> str:
+        return refs.resolve(self._sessions, Job, ref, "job")
+
+    def resolve_run(self, ref: str) -> str:
+        return refs.resolve(self._sessions, Run, ref, "run")
 
     def next_queued(self) -> str | None:
         """The oldest queued live pipeline run (fixture runs are executed by their caller)."""

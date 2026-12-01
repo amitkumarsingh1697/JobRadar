@@ -82,6 +82,28 @@ weekdays_9am, weekly_sunday_7am, or any 5-field cron (at most every 30 minutes).
 was asleep through a slot, the schedule runs once when it wakes. Only one scheduler is
 active at a time, and runs left running by a crash are marked failed at the next start.
 
+## Telegram (your own bot)
+
+JobRadar never creates bots. Create one yourself in Telegram: open **@BotFather**, send
+`/newbot`, pick a name and a username ending in `bot`, and keep the token private. Then on
+the machine that runs JobRadar:
+
+```bash
+uv run jobradar secrets init        # once: the key that encrypts stored secrets (data/secrets/)
+uv run jobradar telegram set-token  # paste the token (hidden); checked with Telegram, stored encrypted
+uv run jobradar telegram pair       # open the link on your phone, tap Start, confirm here
+uv run jobradar telegram test       # a test message
+uv run jobradar telegram status | disconnect | unlink
+uv run jobradar telegram set-token --rotate   # after /revoke in BotFather (same bot only)
+```
+
+The bot runs inside `jobradar api` and answers only your linked Telegram account, in a
+private chat. Send `/help` for the commands: `/status`, `/run`, `/top`, `/jobs`, `/job`, `/why`,
+status changes such as `/applied <id>`, `/materials <id>` (files sent as DOCX), `/schedules`,
+`/companies`, `/approve`, `/addcompany <url>`, `/discover`, `/prefs`, `/sheet`. After each run
+you get a summary and alerts for new jobs at priority 70+ (change it with
+`/prefs set alerts.min_priority 80`).
+
 The web server listens on 127.0.0.1 only (change the port with `JR_API_PORT`). Sign-in uses
 an HttpOnly, SameSite=Strict session cookie; every write needs a CSRF token and a same-origin
 request; failed sign-ins are rate limited. The password can only be set from the host shell.

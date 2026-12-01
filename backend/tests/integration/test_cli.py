@@ -216,3 +216,17 @@ def test_launchd_plist_runs_the_server_from_the_backend_folder(tmp_path: Path) -
     assert plist["StandardOutPath"] == str(tmp_path / "data" / "server.log")
     env = plist["EnvironmentVariables"]
     assert isinstance(env, dict) and "JR_DATABASE_URL" not in env  # secrets stay in .env
+
+
+def test_secrets_and_telegram_commands(cli: None, tmp_path: Path) -> None:
+    out = invoke("secrets", "init")
+    assert "Created" in out and str(tmp_path) in out
+    assert "already exists" in invoke("secrets", "init")
+    assert "not_configured" in invoke("telegram", "status")
+    bad = runner.invoke(app, ["telegram", "set-token"], input="not-a-token\n")
+    assert bad.exit_code != 0 and "BotFather" in bad.output
+    assert "not-a-token" not in bad.output.replace("Bot token from @BotFather: \n", "")
+    assert "Nobody was linked" in invoke("telegram", "unlink")
+    test = runner.invoke(app, ["telegram", "test"])
+    assert test.exit_code == 1 and "pair" in test.output
+    assert "Bot:" in invoke("telegram", "disconnect")

@@ -289,3 +289,69 @@ def test_head_on_the_page(owner: TestClient) -> None:
     r = owner.head("/")
     assert r.status_code == 200
     assert r.headers["x-frame-options"] == "DENY"
+
+
+# ------------------------------------------------------------------ telegram
+
+
+@pytest.fixture
+def tg_owner(app_svc: Services, sessions: sessionmaker[Session]) -> Iterator[TestClient]:
+    from jobradar.application.telegram import TelegramService
+    from tests.integration.test_telegram import KEY, Bots
+
+    services = dataclasses.replace(
+        app_svc,
+        telegram=TelegramService(sessions, lambda: KEY, Bots()),  # type: ignore[arg-type]
+    )
+    with TestClient(create_app(services), base_url=ORIGIN) as c:
+        _login(c, services)
+        yield c
+
+
+def test_telegram_token_needs_the_password_and_is_never_returned(tg_owner: TestClient) -> None:
+    from tests.integration.test_api import PASSWORD
+    from tests.integration.test_telegram import TOKEN
+
+    st = tg_owner.get(f"{API}/integrations/telegram").json()
+    assert st["telegram"]["status"] == "not_configured"
+    wrong = _post(tg_owner, "/integrations/telegram/token", {"token": TOKEN, "password": "nope"})
+    assert wrong.status_code == 403 and wrong.json()["error"]["code"] == "password_incorrect"
+    assert TOKEN not in wrong.text
+    bad = _post(tg_owner, "/integrations/telegram/token", {"token": "x", "password": PASSWORD})
+    assert bad.status_code == 422 and "x" not in bad.json()["error"]["message"].split()
+    ok = _post(tg_owner, "/integrations/telegram/token", {"token": TOKEN, "password": PASSWORD})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["telegram"]["bot_username"] == "amit_jobradar_bot"
+    for r in (ok, tg_owner.get(f"{API}/integrations/telegram")):
+        assert TOKEN not in r.text and "AAEhBP0av" not in r.text
+    assert "AAEhBP0av" not in tg_owner.get(f"{API}/openapi.json").text
+
+
+def test_telegram_pairing_over_the_api(tg_owner: TestClient) -> None:
+    from tests.integration.test_api import PASSWORD
+    from tests.integration.test_telegram import TOKEN
+
+    _post(tg_owner, "/integrations/telegram/token", {"token": TOKEN, "password": PASSWORD})
+    assert _post(tg_owner, "/integrations/telegram/pairing", {"password": "no"}).status_code == 403
+    r = _post(tg_owner, "/integrations/telegram/pairing", {"password": PASSWORD})
+    assert r.status_code == 200 and r.json()["pairing"]["link"].startswith("https://t.me/")
+    assert (
+        _post(tg_owner, f"/integrations/telegram/pairing/{uuid.uuid4()}/confirm").status_code == 404
+    )
+    assert _post(tg_owner, "/integrations/telegram/test").status_code == 409
+    assert _post(tg_owner, "/integrations/telegram/unlink").json() == {"unlinked": False}
+    gone = tg_owner.delete(f"{API}/integrations/telegram", headers=_headers(tg_owner))
+    assert gone.json()["telegram"]["status"] == "disconnected"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/integrations/telegram/token",
+        "/integrations/telegram/pairing",
+        "/integrations/telegram/test",
+    ],
+)
+def test_telegram_endpoints_are_private(app_svc: Services, path: str) -> None:
+    with TestClient(create_app(app_svc), base_url=ORIGIN) as c:
+        assert c.post(API + path, json={}, headers=_headers(c)).status_code == 401
