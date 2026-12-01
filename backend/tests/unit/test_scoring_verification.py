@@ -364,3 +364,10 @@ def test_confirmed_india_clearly_outranks_likely() -> None:
     confirmed = priority(*args, IndiaEligibility.CONFIRMED, None, Preferences())
     likely = priority(*args, IndiaEligibility.LIKELY, None, Preferences())
     assert confirmed.priority - likely.priority >= 4.5
+
+
+def test_k8s_counts_as_kubernetes_once() -> None:
+    prefs = Preferences.model_validate({"profile": {"skills": ["Kubernetes"]}})
+    result = fitness("Senior Software Engineer", "K8s and Kubernetes.", _NO_YEARS, prefs)
+    skills = next(c for c in result.components if c.name == "skills")
+    assert skills.score == 1.0 and skills.evidence == ["matched: kubernetes"]

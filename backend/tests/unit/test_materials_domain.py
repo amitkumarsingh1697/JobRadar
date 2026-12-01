@@ -16,6 +16,7 @@ from jobradar.domain.materials import (
     build_cover_letter,
     build_resume,
     plain_text,
+    repeats,
     sentences,
 )
 from jobradar.domain.provenance import Context, Sentence, check_sentence, keyword_coverage
@@ -247,3 +248,117 @@ def test_cover_letter_uses_tailored_paragraphs() -> None:
     assert all(h is None for h, s in doc.paragraphs if s.claims == ("cl.team",)) or not any(
         s.claims == ("cl.team",) for _h, s in doc.paragraphs
     )
+
+
+# ------------------------------------------------------------------ evaluation fixes
+
+
+def test_keyword_coverage_treats_spellings_as_one_term_and_reads_the_whole_profile() -> None:
+    cov = keyword_coverage(
+        "Postgres, k8s, Kafka and Terraform.",
+        "Services on PostgreSQL.",
+        PROFILE.evidence_text(),
+    )
+    # postgres == postgresql (covered); Kubernetes is a skill; Kafka and Terraform are not
+    # anywhere in the profile.
+    assert cov == {
+        "covered": ["postgresql"],
+        "in_profile_not_used": ["kubernetes"],
+        "not_in_profile": ["kafka", "terraform"],
+    }
+
+
+def test_profile_evidence_includes_claims_tags_and_project_stacks() -> None:
+    evidence = " ".join(PROFILE.evidence_text())
+    assert "Elasticsearch" in evidence  # only in a claim and its tags, not in skills
+    assert "Java 21" in evidence  # project stack
+
+
+def test_alias_spelling_in_a_sentence_is_supported_by_the_canonical_skill() -> None:
+    assert _check("Built a Java 17 payments service on Postgres.", "exp.initech.payments").ok
+
+
+def test_cover_letter_linking_words_count_as_grounded() -> None:
+    report = _check(
+        "I would bring this experience to the team: I built a Java 17 payments service "
+        "on Spring Boot and PostgreSQL.",
+        "exp.initech.payments",
+    )
+    assert report.ok, report.problems
+    # Linking words never excuse an invented fact.
+    invented = _check(
+        "I would bring this experience to the team after leading 40 engineers.",
+        "exp.initech.payments",
+    )
+    assert {p.code for p in invented.problems} >= {"unsupported_number"}
+
+
+def test_short_resume_always_keeps_skill_groups_marked_keep() -> None:
+    data = _data()
+    data["skills"][3]["keep"] = True  # Cloud
+    profile = parse_profile(data)
+    groups = [name for name, _items in build_resume(profile, "resume_us", JAVA_JOB).skills]
+    assert len(groups) == LAYOUTS["resume_us"].skill_groups
+    assert "Cloud" in groups and "Data" in groups  # kept + most relevant
+    unmarked = [name for name, _ in build_resume(PROFILE, "resume_us", JAVA_JOB).skills]
+    assert "Cloud" not in unmarked
+
+
+def test_keep_flag_must_be_a_boolean() -> None:
+    data = _data()
+    data["skills"][0]["keep"] = "sometimes"
+    with pytest.raises(ProfileError):
+        parse_profile(data)
+
+
+def test_summary_drops_a_sentence_a_bullet_already_states() -> None:
+    data = _data()
+    data["summary"].append(
+        {"id": "sum.payments", "text": "Built a Java 17 payments service on Spring Boot."}
+    )
+    profile = parse_profile(data)
+    doc = build_resume(profile, "resume_us", JAVA_JOB)  # 2 summary slots for 3 sentences
+    ids = [s.claims[0] for s in doc.summary]
+    assert ids == ["sum.overview", "sum.lead"]  # sum.payments repeats the first bullet
+    # With room for every sentence, nothing is dropped.
+    roomy = build_resume(profile, "resume_in", JAVA_JOB)
+    assert [s.claims[0] for s in roomy.summary] == ["sum.overview", "sum.lead", "sum.payments"]
+
+
+def test_summary_is_never_shorter_than_its_slots_allow() -> None:
+    data = _data()
+    data["summary"] = [
+        {"id": "sum.a", "text": "Built a Java 17 payments service on Spring Boot and PostgreSQL."},
+        {"id": "sum.b", "text": "Cut p95 API latency by 40% with Redis caching."},
+    ]
+    doc = build_resume(parse_profile(data), "resume_us", JAVA_JOB)
+    assert [s.claims[0] for s in doc.summary] == ["sum.a", "sum.b"]  # both repeat bullets
+
+
+@pytest.mark.parametrize(
+    ("sentence", "other", "expected"),
+    [
+        ("Leads a team of 6 engineers.", "Lead 6 engineers and plan sprints.", True),
+        ("Leads a team of 6 engineers.", "Lead 9 engineers and plan sprints.", False),
+        ("Built search in Python.", "Cut latency with Redis caching.", False),
+        ("", "anything", False),
+    ],
+)
+def test_repeats(sentence: str, other: str, expected: bool) -> None:
+    assert repeats(sentence, other) is expected
+
+
+def test_cover_letter_headings_render_on_their_own_line(tmp_path: Path) -> None:
+    from docx import Document
+
+    from jobradar.infrastructure.docs.render import render
+
+    doc = build_cover_letter(PROFILE, JAVA_JOB)
+    headings = [h for h, _s in doc.paragraphs if h]
+    assert headings
+    path = tmp_path / "cover.docx"
+    render(doc, path)
+    texts = [p.text for p in Document(str(path)).paragraphs]
+    for heading in headings:
+        assert heading in texts  # a paragraph of its own, not "Heading. Text..."
+        assert not any(t.startswith(f"{heading}.") for t in texts)

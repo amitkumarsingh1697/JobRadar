@@ -248,6 +248,36 @@ def test_tailored_resume_keeps_valid_sentences_and_rejects_the_rest(
     assert "untrusted data" in sent and "[exp.initech.payments]" in sent
 
 
+def test_positional_bullet_ids_are_matched_to_the_claim_they_restate(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    answer = {
+        "summary": [],
+        "bullets": [
+            # A small model returned a position instead of the id; the text clearly
+            # restates exp.initech.latency.
+            {
+                "claim": "3",
+                "text": "Cut p95 API latency by 40% through Redis caching and query tuning.",
+            },
+            # Too vague to tell which claim it restates: rejected, never guessed.
+            {"claim": "1", "text": "Built services."},
+            # Matched, but the fact check still runs against the matched claim.
+            {"claim": "2", "text": "Built search features in Python and Elasticsearch in 2001."},
+        ],
+    }
+    svc = ready(sessions, tmp_path, llm=FakeLlm(answer))
+    m = svc.generate(ACTOR, add_job(sessions), "resume_in")
+    rejected = {r["where"]: r["why"] for r in m.validation["rejected"]}
+    assert m.validation["llm"]["accepted"] == 1
+    assert rejected["bullet.1"] == ["unknown bullet claim"]
+    assert any("unsupported_number: 2001" in w for w in rejected["bullet.exp.hooli.search"])
+    with sessions() as s:
+        material = s.scalar(select(Material))
+        assert material is not None
+        assert "through Redis caching" in json.dumps(material.content)
+
+
 def test_llm_answers_are_cached(sessions: sessionmaker[Session], tmp_path: Path) -> None:
     llm = FakeLlm(RESUME_ANSWER)
     svc = ready(sessions, tmp_path, llm=llm)

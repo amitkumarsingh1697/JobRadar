@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 Weight = Annotated[float, Field(ge=0, le=100)]
 Score = Annotated[float, Field(ge=0, le=100)]
 
-SCORING_VERSION = "2.2.0"
+SCORING_VERSION = "2.3.0"
 
 
 class _Strict(BaseModel):
@@ -116,6 +116,18 @@ class RoleTargets(_Strict):
             "data entry",
             "copywriter",
             "content writer",
+        ],
+        # Contract work training or rating AI models: not a software engineering job.
+        "ai_training": [
+            "ai trainer",
+            "ai tutor",
+            "ai workflow evaluator",
+            "ai data trainer",
+            "annotator",
+            "data annotation",
+            "data labeling",
+            "data labelling",
+            "rater",
         ],
     }
 

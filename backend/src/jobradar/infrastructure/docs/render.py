@@ -139,10 +139,14 @@ def _cover(document: DocxDocument, doc: CoverLetterDoc) -> None:
     document.add_paragraph()
     document.add_paragraph(doc.greeting)
     for heading, sentence in doc.paragraphs:
+        if heading:
+            # A heading sits on its own line, kept with the paragraph it introduces.
+            h = document.add_paragraph()
+            h.paragraph_format.space_after = Pt(0)
+            h.paragraph_format.keep_with_next = True
+            h.add_run(heading).bold = True
         p = document.add_paragraph()
         p.paragraph_format.space_after = Pt(6)
-        if heading:
-            p.add_run(f"{heading}. ").bold = True
         p.add_run(sentence.text)
     document.add_paragraph(doc.signoff)
     document.add_paragraph(str(doc.contact.get("name") or ""))

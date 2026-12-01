@@ -22,10 +22,23 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from jobradar.domain.claims import Claim, Profile
-from jobradar.domain.scoring import TECH_TERMS
+from jobradar.domain.scoring import TECH_TERMS, TERM_ALIASES
 from jobradar.domain.text import fold
 
 GROUNDING_MIN = 0.5
+# Linking words a cover letter or summary needs that carry no fact of their own. They count
+# as grounded; facts (numbers, employers, technologies) are still checked separately.
+_PROSE_TEXT = """
+    role team teams work worked working bring brings help helps helped build built
+    building join joining apply applying position opportunity experience experienced
+    engineering engineer engineers software system systems product products platform
+    platforms company companies years year ready want excited eager keen look looking
+    forward contribute contributing deliver delivered delivering focus focused
+    strong solid hands-on practical approach skills skill ability able background
+    track record proven like similar same kind way ways problems problem solve solving
+    end owner ownership own owned day first next new well good better best fit
+    """
+_PROSE = frozenset(_PROSE_TEXT.split())
 MAX_SENTENCE = 450
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 _WORD = re.compile(r"[a-z][a-z0-9+#.\-]*[a-z0-9+#]|[a-z]")
@@ -249,13 +262,13 @@ def check_sentence(
 
     skills = fold(" ".join(profile.skill_items()))
     for term in _tech_terms(folded):
-        if not any(_contains(t, term) for t in (source, skills, named)):
+        if not any(_contains(_canon(t), term) for t in (source, skills, named)):
             problems.append(Problem("unsupported_technology", term))
 
     grounding = None
     if sentence.origin != "approved" and cited:
         words = [w for w in _words(text) if w not in _STOP and len(w) > 2]
-        allowed = set(_words(source)) | context.words() | set(_words(skills))
+        allowed = set(_words(source)) | context.words() | set(_words(skills)) | _PROSE
         if words:
             grounding = sum(1 for w in words if _grounded(w, allowed)) / len(words)
             if grounding < GROUNDING_MIN:
@@ -277,16 +290,17 @@ def check_all(
 
 
 def keyword_coverage(
-    job_text: str, material_text: str, skills: Sequence[str]
+    job_text: str, material_text: str, profile_text: Sequence[str]
 ) -> dict[str, list[str]]:
     """Diagnostic only: JD technologies the material mentions, and those it does not.
 
-    It never adds terms; the owner sees which gaps are real (not in the profile) and which
-    are only unmentioned (in the profile but not selected).
+    It never adds terms; the owner sees which gaps are real (not anywhere in the profile:
+    skills, claims, tags or project stacks) and which are only unmentioned (in the profile
+    but not selected). Spellings of one technology ("postgres", "postgresql") count once.
     """
     jd = set(_tech_terms(fold(job_text)))
     mat = set(_tech_terms(fold(material_text)))
-    profile_terms = fold(" ".join(skills))
+    profile_terms = _canon(fold(" ".join(profile_text)))
     return {
         "covered": sorted(jd & mat),
         "in_profile_not_used": sorted(t for t in jd - mat if _contains(profile_terms, t)),
@@ -309,8 +323,16 @@ def _source_text(cited: Sequence[Claim], profile: Profile) -> str:
     return fold(" ".join(parts))
 
 
+def _canon(folded: str) -> str:
+    """Rewrite alias spellings to their canonical term ("postgres" -> "postgresql")."""
+    for alias, canonical in TERM_ALIASES.items():
+        folded = re.sub(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", canonical, folded)
+    return folded
+
+
 def _tech_terms(folded: str) -> list[str]:
-    found = [term for term in TECH_TERMS if _contains(folded, term)]
+    folded = _canon(folded)
+    found = [term for term in TECH_TERMS if term not in TERM_ALIASES and _contains(folded, term)]
     # A longer term ("spring boot") covers the shorter one inside it ("spring").
     return [t for t in found if not any(t != o and _contains(o, t) for o in found)]
 
