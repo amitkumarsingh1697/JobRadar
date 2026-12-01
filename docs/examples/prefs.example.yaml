@@ -13,6 +13,7 @@ compensation:
 
 profile:                           # what you can evidence; used for the skills/domain/leadership match
   skills: [Java, Spring Boot, Kafka, PostgreSQL, AWS]
+  core_skills: [Java, Spring Boot]   # the stack you want to work in; half of the skills score
   domains: [fintech, saas]         # keys from DOMAIN_TERMS: fintech, cloud_data, ai, saas, ecommerce, devtools
   has_leadership: true
   education: [B.Tech]
