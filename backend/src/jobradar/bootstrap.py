@@ -15,6 +15,7 @@ from jobradar.application.discovery import DiscoveryService
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
 from jobradar.application.intake import IntakeService
+from jobradar.application.materials import MaterialsService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
 from jobradar.application.runs import RunService
@@ -23,6 +24,7 @@ from jobradar.application.tracker import TrackerService
 from jobradar.config.settings import Settings, get_settings
 from jobradar.domain.intake import MANUAL_SOURCE
 from jobradar.infrastructure.db.session import session_factory
+from jobradar.infrastructure.llm.client import OllamaClient
 from jobradar.infrastructure.net.safe_fetch import HostRateLimiter, SafeFetcher
 from jobradar.infrastructure.sources.registry import all_adapters
 
@@ -40,6 +42,7 @@ class Services:
     exports: ExportService
     intake: IntakeService
     discovery: DiscoveryService
+    materials: MaterialsService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -63,6 +66,16 @@ def build_services(settings: Settings | None = None) -> Services:
     exports = ExportService(sessions, settings.data_dir)
     system = Actor(ActorKind.SYSTEM, "pipeline")
     preferences = PreferenceService(sessions, on_change=evaluation.reevaluate_open)
+
+    def llm() -> OllamaClient:
+        extra = frozenset(h.strip().lower() for h in settings.llm_allowed_hosts.split(",") if h)
+        return OllamaClient(
+            settings.llm_base_url,
+            settings.llm_model,
+            timeout_s=settings.llm_timeout_s,
+            allowed_hosts=extra,
+        )
+
     return Services(
         settings=settings,
         sources=SourceService(sessions, adapters),
@@ -90,6 +103,9 @@ def build_services(settings: Settings | None = None) -> Services:
             fetcher,
             user_agent=settings.user_agent,
             preferences=preferences,
+        ),
+        materials=MaterialsService(
+            sessions, settings.data_dir, llm if settings.llm_enabled else None
         ),
     )
 

@@ -150,3 +150,27 @@ def test_discover_commands(cli: None) -> None:
     assert result.exit_code == 2 and "reason must be one of" in result.output
     assert "No possible duplicates" in invoke("discover", "merges")
     assert "harvest" in invoke("discover", "runs")
+
+
+def test_profile_and_materials_commands(
+    cli: None, tmp_path: Path, sessions: sessionmaker[Session]
+) -> None:
+    from tests.integration.test_materials import PROFILE, add_job
+
+    file = tmp_path / "profile.yaml"
+    file.write_text(PROFILE)
+    out = invoke("profile", "import", str(file))
+    assert "Stored profile revision 1 as a draft" in out and "jobradar profile approve 1" in out
+    assert "No change" in invoke("profile", "import", str(file))
+    assert "Profile revision 1 is approved" in invoke("profile", "approve", "1")
+    show = invoke("profile", "show")
+    assert "approved" in show and "asha@example.org" not in show and "+91" not in show
+    job = add_job(sessions)
+    out = invoke("materials", "generate", job, "--no-llm")
+    assert out.count("VALID") == 3 and "JD keywords covered" in out
+    assert "(cached)" in invoke("materials", "generate", job, "--no-llm", "--kind", "resume_us")
+    assert len(invoke("materials", "list").strip().splitlines()) == 3
+    bad = runner.invoke(app, ["materials", "generate", job, "--kind", "poem"])
+    assert bad.exit_code == 2 and "kind must be" in bad.output
+    out = invoke("materials", "eval", "--top", "1", "--no-llm", "--kind", "cover_letter")
+    assert "Totals: " in out and "valid=1" in out

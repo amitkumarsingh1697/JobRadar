@@ -1,0 +1,92 @@
+# Example claim profile (a fictional person). Copy to data/profile/profile.yaml, replace
+# every value with your own, and keep the real file out of Git (data/ is git-ignored).
+contact:
+  name: Asha Example
+  headline: Senior Backend Engineer | Platforms
+  location: Pune, India
+  phone: "+91-90000-00000"
+  email: asha@example.org
+  links:
+    GitHub: https://github.com/example
+
+summary:
+  - id: sum.overview
+    text: "Backend engineer with 8+ years building payment systems for Globex (via Initech)."
+  - id: sum.lead
+    text: "Leads a team of 6 building Java 17 services on AWS."
+
+skills:
+  - group: Languages
+    items: ["Java (11, 17)", Python, SQL]
+  - group: Backend
+    items: [Spring Boot, Hibernate, REST APIs, Microservices]
+  - group: Data
+    items: [PostgreSQL, Redis]
+  - group: Cloud
+    items: [AWS, Docker, Kubernetes]
+
+roles:
+  - id: initech
+    employer: Initech
+    client: Globex
+    location: Pune, India
+    titles:
+      - {title: Lead Engineer, start: 2022-01}
+      - {title: Senior Engineer, start: 2019-06, end: 2021-12}
+    claims:
+      - id: exp.initech.payments
+        text: "Built a Java 17 payments service on Spring Boot and PostgreSQL handling 2 million transactions a day."
+        tags: [Java, Spring Boot, PostgreSQL, payments]
+      - id: exp.initech.lead
+        text: "Lead 6 engineers: plan sprints, review code and hired 4 people in 2023."
+        tags: [leadership]
+      - id: exp.initech.latency
+        text: "Cut p95 API latency by 40% by adding Redis caching and query tuning."
+        alt: ["Cut p95 latency 40% with Redis caching."]
+        tags: [Redis, performance]
+  - id: hooli
+    employer: Hooli
+    location: Bengaluru, India
+    titles:
+      - {title: Software Engineer, start: 2016-07, end: 2019-05}
+    claims:
+      - id: exp.hooli.search
+        text: "Built search features in Python and Elasticsearch for an internal catalog."
+        tags: [Python, Elasticsearch]
+      - id: exp.hooli.tests
+        text: "Raised unit test coverage from 20% to 70% on the catalog service."
+
+projects:
+  - id: ledger
+    name: Ledger Lab
+    tagline: a double-entry ledger toolkit
+    stack: Java 21 · Spring Boot · PostgreSQL
+    claims:
+      - id: prj.ledger.core
+        text: "Double-entry ledger with idempotent postings and 300 tests."
+
+certifications:
+  - id: cert.aws
+    text: "AWS Certified Developer – Associate"
+
+education:
+  - id: edu.be
+    text: "B.E., Computer Engineering — Example University, 2012 – 2016"
+
+cover_letter:
+  - id: cl.hook
+    role: opening
+    text: "I build payment backends that stay correct under load."
+  - id: cl.payments
+    role: evidence
+    heading: Payments at scale
+    text: "My Java services at Initech process 2 million transactions a day for Globex."
+    tags: [Java, payments]
+  - id: cl.team
+    role: evidence
+    heading: Teams
+    text: "I lead 6 engineers and hired 4 people in 2023."
+    tags: [leadership]
+  - id: cl.close
+    role: closing
+    text: "I'd value 20 minutes to talk."

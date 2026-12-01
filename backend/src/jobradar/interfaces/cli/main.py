@@ -9,7 +9,7 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from alembic import command
@@ -48,6 +48,13 @@ app.add_typer(prefs_app, name="prefs")
 app.add_typer(apps_app, name="applications")
 app.add_typer(intake_app, name="intake")
 app.add_typer(discover_app, name="discover")
+profile_app = typer.Typer(
+    help="Your claim profile: the only facts resumes and cover letters may state.",
+    no_args_is_help=True,
+)
+materials_app = typer.Typer(help="Tailored resumes and cover letters.", no_args_is_help=True)
+app.add_typer(profile_app, name="profile")
+app.add_typer(materials_app, name="materials")
 
 ACTOR = Actor.cli()
 
@@ -820,3 +827,185 @@ def discover_runs(limit: Annotated[int, typer.Option(min=1, max=100)] = 5) -> No
         for stage, status, counts, error in run.stages:
             if stage != "complete":
                 typer.echo(f"  {stage:<9} {status:<9} {counts}{'  ' + error if error else ''}")
+
+
+# ---------------------------------------------------------------- profile
+
+
+@profile_app.command("import")
+def profile_import(file: Path) -> None:
+    """Import your private profile YAML as a new draft revision (approve it to use it)."""
+    try:
+        text = file.read_text(encoding="utf-8")
+    except OSError as exc:
+        typer.secho(f"Cannot read {file}: {exc.strerror}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    try:
+        view = services().materials.import_profile(ACTOR, text)
+    except AppError as exc:
+        _fail(exc)
+        return
+    if view.unchanged:
+        typer.echo(f"No change: the file matches profile revision {view.revision} ({view.status}).")
+        return
+    counts = ", ".join(f"{k} {v}" for k, v in sorted(view.counts.items()))
+    typer.echo(f"Stored profile revision {view.revision} as a draft: {counts}.")
+    typer.echo(f"Review it, then run: jobradar profile approve {view.revision}")
+
+
+@profile_app.command("approve")
+def profile_approve(revision: int) -> None:
+    """Approve a profile revision. Only the approved revision feeds materials."""
+    try:
+        view = services().materials.approve_profile(ACTOR, revision)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"Profile revision {view.revision} is approved.")
+
+
+@profile_app.command("show")
+def profile_show() -> None:
+    """Profile revisions with claim counts (no contact details are printed)."""
+    rows = services().materials.profiles()
+    if not rows:
+        typer.echo("No profile yet. Run: jobradar profile import FILE")
+        return
+    for v in rows:
+        counts = ", ".join(f"{k} {n}" for k, n in sorted(v.counts.items()))
+        typer.echo(f"rev {v.revision:<3} {v.status:<10} {counts}")
+        if v.status == "approved":
+            typer.echo(f"        sections: {', '.join(v.sections)}")
+
+
+# ---------------------------------------------------------------- materials
+
+
+def _print_material(m: Any) -> None:
+    pages = (
+        f"{m.page_count} page(s), target {m.page_limit}"
+        if m.render_checked
+        else "pages not checked (LibreOffice not found)"
+    )
+    cached = " (cached)" if m.cached else ""
+    typer.echo(
+        f"{m.kind:<12} {m.status.upper():<8} {m.mode:<8} {pages}{cached}\n"
+        f"             {m.company} | {m.job_title}\n             id {m.id}"
+    )
+    if m.path:
+        typer.echo(f"             file: {get_settings().data_dir / m.path}")
+    report = m.validation
+    llm = report.get("llm") or {}
+    if llm:
+        if llm.get("error"):
+            typer.echo(
+                f"             model: {llm.get('model')} failed ({llm['error']}); "
+                "approved wording used"
+            )
+        else:
+            typer.echo(
+                f"             model: {llm.get('model')} kept {llm.get('accepted', 0)}, "
+                f"rejected {llm.get('rejected', 0)} sentence(s)"
+            )
+    for r in report.get("rejected", [])[:5]:
+        typer.echo(f"             rejected {r['where']}: {'; '.join(r['why'])[:160]}")
+    for p in report.get("problems", [])[:5]:
+        typer.echo(f"             problem {p['where']}: {'; '.join(p['problems'])[:160]}")
+    if report.get("page_warning"):
+        typer.echo(f"             warning: {report['page_warning']}")
+    cov = m.keyword_coverage
+    if cov:
+        typer.echo(
+            f"             JD keywords covered: {', '.join(cov.get('covered', [])) or '-'}; "
+            f"in profile, not used: {', '.join(cov.get('in_profile_not_used', [])) or '-'}; "
+            f"not in profile: {', '.join(cov.get('not_in_profile', [])) or '-'}"
+        )
+
+
+@materials_app.command("generate")
+def materials_generate(
+    job_id: str,
+    kind: Annotated[str, typer.Option(help="resume_in, resume_us, cover_letter or all")] = "all",
+    no_llm: Annotated[
+        bool, typer.Option("--no-llm", help="Use only your approved wording")
+    ] = False,
+    force: Annotated[bool, typer.Option("--force", help="Generate again even if cached")] = False,
+) -> None:
+    """Generate materials for one job. Every sentence is checked against your claims."""
+    kinds = ["resume_in", "resume_us", "cover_letter"] if kind == "all" else [kind]
+    svc = services().materials
+    for k in kinds:
+        try:
+            _print_material(svc.generate(ACTOR, job_id, k, tailor=not no_llm, force=force))
+        except AppError as exc:
+            _fail(exc)
+            return
+
+
+@materials_app.command("eval")
+def materials_eval(
+    top: Annotated[int, typer.Option(min=1, max=50, help="How many jobs")] = 10,
+    no_llm: Annotated[bool, typer.Option("--no-llm")] = False,
+    kind: Annotated[str, typer.Option(help="resume_in, resume_us, cover_letter or all")] = "all",
+) -> None:
+    """Generate materials for the top eligible jobs (one per company) and summarize."""
+    svc = services().materials
+    kinds = ["resume_in", "resume_us", "cover_letter"] if kind == "all" else [kind]
+    totals: dict[str, int] = {}
+    for job_id in svc.top_jobs(top):
+        for k in kinds:
+            try:
+                m = svc.generate(ACTOR, job_id, k, tailor=not no_llm)
+            except AppError as exc:
+                _fail(exc)
+                return
+            _print_material(m)
+            totals[m.status] = totals.get(m.status, 0) + 1
+            llm = m.validation.get("llm") or {}
+            totals["model_sentences_kept"] = totals.get("model_sentences_kept", 0) + int(
+                llm.get("accepted", 0) or 0
+            )
+            totals["model_sentences_rejected"] = totals.get("model_sentences_rejected", 0) + int(
+                llm.get("rejected", 0) or 0
+            )
+            totals["model_failures"] = totals.get("model_failures", 0) + (
+                1 if llm.get("error") else 0
+            )
+    typer.echo("Totals: " + ", ".join(f"{k}={v}" for k, v in sorted(totals.items())))
+
+
+@materials_app.command("list")
+def materials_list(
+    job: Annotated[str | None, typer.Option(help="Only this job id")] = None,
+    limit: int = 30,
+) -> None:
+    try:
+        rows = services().materials.list_materials(job, limit)
+    except AppError as exc:
+        _fail(exc)
+        return
+    for m in rows:
+        typer.echo(
+            f"{m.id}  {m.kind:<12} {m.status:<8} {m.mode:<8} "
+            f"{m.company[:20]:<20} {m.job_title[:40]}"
+        )
+
+
+@materials_app.command("show")
+def materials_show(material_id: str) -> None:
+    try:
+        _print_material(services().materials.show(material_id))
+    except AppError as exc:
+        _fail(exc)
+
+
+@materials_app.command("llm")
+def materials_llm() -> None:
+    """Check the local model server (no profile data is sent)."""
+    model, available, error = services().materials.llm_status()
+    if error:
+        typer.secho(f"Model server: {error}", fg=typer.colors.YELLOW)
+        raise typer.Exit(code=1)
+    found = model in available or any(a.startswith(f"{model}:") for a in available)
+    typer.echo(f"Configured model: {model} ({'available' if found else 'NOT pulled'})")
+    typer.echo(f"Models on the server: {', '.join(available) or 'none'}")

@@ -712,3 +712,142 @@ class ExportRecord(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     filters: Mapped[dict[str, Any]] = mapped_column(default=dict)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
+
+
+# ---------------------------------------------------------------- Phase 3: materials
+
+
+class ProfileRevision(Base):
+    """One imported version of the owner's claim profile. Only an approved one is used."""
+
+    __tablename__ = "profile_revision"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    revision: Mapped[int] = mapped_column(Integer, unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    data: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    approved_at: Mapped[datetime | None] = _ts(nullable=True)
+    actor_kind: Mapped[str] = mapped_column(String(20))
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','approved','superseded')", name="status"),
+        Index(
+            "ux_profile_revision_single_approved",
+            text("(1)"),
+            unique=True,
+            postgresql_where=text("status = 'approved'"),
+        ),
+    )
+
+
+class ClaimRow(Base):
+    __tablename__ = "claim"
+    profile_revision_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("profile_revision.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    section: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    employer: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    client: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    heading: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    text_canonical: Mapped[str] = mapped_column(Text)
+    approved_wording: Mapped[list[str]] = mapped_column(default=list)
+    tags: Mapped[list[str]] = mapped_column(default=list)
+    position: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('summary','experience','project','cover','skills','cert','education')",
+            name="kind",
+        ),
+    )
+
+
+class Artifact(Base):
+    __tablename__ = "artifact"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    kind: Mapped[str] = mapped_column(String(10))
+    rel_path: Mapped[str] = mapped_column(Text, unique=True)  # server-generated, never user input
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    expires_at: Mapped[datetime | None] = _ts(nullable=True)
+    deleted_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (CheckConstraint("kind IN ('docx','pdf','xlsx','csv')", name="kind"),)
+
+
+class Material(Base):
+    __tablename__ = "material"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))
+    profile_revision_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("profile_revision.id", ondelete="RESTRICT")
+    )
+    template_version: Mapped[str] = mapped_column(String(20))
+    mode: Mapped[str] = mapped_column(String(20))
+    prompt_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    cache_key: Mapped[str] = mapped_column(String(64), unique=True)
+    status: Mapped[str] = mapped_column(String(20))
+    content: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    validation_report: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    keyword_coverage: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    render_checked: Mapped[bool] = mapped_column(Boolean, default=False)
+    artifact_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("artifact.id", ondelete="SET NULL"), nullable=True
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("kind IN ('resume_in','resume_us','cover_letter')", name="kind"),
+        CheckConstraint("mode IN ('approved','tailored')", name="mode"),
+        CheckConstraint("status IN ('valid','invalid','failed')", name="status"),
+        Index("ix_material_job_id", "job_id"),
+    )
+
+
+class MaterialClaimRef(Base):
+    __tablename__ = "material_claim_ref"
+    material_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("material.id", ondelete="CASCADE"), primary_key=True
+    )
+    claim_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    span_ref: Mapped[str] = mapped_column(String(40), primary_key=True)
+    profile_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class LlmCall(Base):
+    __tablename__ = "llm_call"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    task: Mapped[str] = mapped_column(String(40))
+    provider: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(100))
+    prompt_version: Mapped[str] = mapped_column(String(40))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    cache_hit: Mapped[bool] = mapped_column(Boolean, default=False)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(10, 4), default=Decimal(0))
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(20))
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint(
+            "outcome IN ('ok','invalid','timeout','error','budget_blocked')", name="outcome"
+        ),
+        Index("ix_llm_call_at", "at"),
+    )
+
+
+class LlmCache(Base):
+    __tablename__ = "llm_cache"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(100))
+    prompt_version: Mapped[str] = mapped_column(String(40))
+    output: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    expires_at: Mapped[datetime] = _ts()
