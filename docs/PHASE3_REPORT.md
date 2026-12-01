@@ -46,7 +46,9 @@ Fixes made between runs:
 - **PR #12:**
   - A cover letter keeps at most 1 model paragraph, and the owner's own evidence paragraphs fill the other slots.
   - For manager, lead and head titles, claims tagged leadership, hiring or mentoring rank like a matching technology.
-  - The model no longer receives summary claims for a cover letter, so it can't repeat the opening's "7+ years".
+  - The model no longer receives summary claims for a cover letter, so it can't repeat the opening's "7+ years".- **PR #13:**
+  - On the Mac, the model wrote its citations into a paragraph ("…, claims [exp.capgemini.deals]") and repeated the owner's own Morgan Stanley paragraph. The checker now rejects claim ids and citation markers in generated text.
+  - Cover letters now use the owner's own paragraphs, ranked for the job, by default. Model paragraphs are optional (`JR_LLM_COVER_LETTERS=true`). Across three runs they added repetition and stretched links more often than they added value. Resume tailoring stays on.
 
 ## Known limits
 

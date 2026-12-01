@@ -59,6 +59,8 @@ uv run jobradar profile approve 1               # only the approved revision fee
 uv run jobradar materials llm                   # is the local model (Ollama) reachable?
 uv run jobradar materials generate <job-id>     # India 2-page + US 1-page resume + cover letter (DOCX)
 uv run jobradar materials generate <job-id> --no-llm   # your approved wording only, no model
+# Cover letters use your own paragraphs (ranked for the job). Set JR_LLM_COVER_LETTERS=true
+# to let the local model write one extra paragraph as well.
 uv run jobradar materials eval --top 10         # top eligible jobs, one per company, with a summary
 ```
 

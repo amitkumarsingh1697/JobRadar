@@ -85,9 +85,14 @@ def service(
     tmp_path: Path,
     llm: FakeLlm | None = None,
     pages: Callable[[Path], int | None] = lambda _p: None,
+    tailor_cover_letters: bool = True,
 ) -> MaterialsService:
     return MaterialsService(
-        sessions, tmp_path / "data", (lambda: llm) if llm else None, pages=pages
+        sessions,
+        tmp_path / "data",
+        (lambda: llm) if llm else None,
+        pages=pages,
+        tailor_cover_letters=tailor_cover_letters,
     )
 
 
@@ -317,6 +322,36 @@ def test_tailored_cover_letter(sessions: sessionmaker[Session], tmp_path: Path) 
     m = svc.generate(ACTOR, add_job(sessions, company="Globex Pay"), "cover_letter")
     assert m.status == "valid" and m.validation["llm"]["accepted"] == 1
     assert m.validation["rejected"][0]["why"] == ["no_citation: cites no claim"]
+
+
+def test_cover_letters_use_the_owners_paragraphs_unless_enabled(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    llm = FakeLlm({"cover": []})
+    svc = ready(sessions, tmp_path, llm=llm, tailor_cover_letters=False)
+    job = add_job(sessions)
+    letter = svc.generate(ACTOR, job, "cover_letter")
+    assert letter.mode == "approved" and not llm.calls
+    resume = svc.generate(ACTOR, job, "resume_in")  # resumes are still tailored
+    assert resume.mode == "tailored" and len(llm.calls) == 1
+
+
+def test_citations_written_into_the_text_are_rejected(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    answer = {
+        "cover": [
+            {
+                "text": "My Java services at Initech process 2 million transactions a day "
+                "for Globex, claims [cl.payments].",
+                "claims": ["cl.payments"],
+            }
+        ]
+    }
+    svc = ready(sessions, tmp_path, llm=FakeLlm(answer))
+    m = svc.generate(ACTOR, add_job(sessions), "cover_letter")
+    assert m.validation["llm"]["accepted"] == 0
+    assert any("citation_in_text" in w for w in m.validation["rejected"][0]["why"])
 
 
 def test_generate_validates_input(sessions: sessionmaker[Session], tmp_path: Path) -> None:

@@ -168,8 +168,13 @@ class MaterialsService:
         llm_factory: Callable[[], LlmPort] | None = None,
         *,
         pages: Callable[[Path], int | None] = page_count,
+        tailor_cover_letters: bool = False,
     ) -> None:
         self._sessions = sessions
+        # Off by default: in live evaluation the owner's own cover-letter paragraphs read
+        # better than an 8B model's, which repeated them or stretched the links between
+        # facts. Resume tailoring stays on.
+        self._tailor_cover_letters = tailor_cover_letters
         self._data_dir = data_dir
         self._llm_factory = llm_factory
         self._pages = pages
@@ -273,6 +278,8 @@ class MaterialsService:
         job_uuid = _uuid(job_id)
         job_id = str(job_uuid)
         job = self._job_context(job_id)
+        if kind == "cover_letter" and not self._tailor_cover_letters:
+            tailor = False
         llm = self._llm_factory() if (tailor and self._llm_factory) else None
         task = "cover_letter" if kind == "cover_letter" else "tailor_resume"
         prompt_version = load_prompt(task)[0] if llm else None

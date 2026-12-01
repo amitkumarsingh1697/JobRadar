@@ -391,3 +391,28 @@ def test_cover_letter_model_never_gets_summary_claims() -> None:
 
     kinds = {c.kind for c in _claims_for(PROFILE, "cover_letter", JAVA_JOB)}
     assert "summary" not in kinds and "cover" in kinds
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Built a Java 17 payments service, claims [exp.initech.payments].",
+        "Built a Java 17 payments service (exp.initech.payments).",
+        "Built a Java 17 payments service [1].",
+        "Built a Java 17 payments service. Claims: payments.",
+    ],
+)
+def test_citation_markers_in_generated_text_are_rejected(text: str) -> None:
+    codes = {p.code for p in _check(text, "exp.initech.payments").problems}
+    assert "citation_in_text" in codes
+
+
+def test_owner_wording_may_contain_brackets() -> None:
+    data = _data()
+    data["summary"][0]["text"] = (
+        "Backend engineer [payments] with 8+ years for Globex (via Initech)."
+    )
+    profile = parse_profile(data)
+    claim = profile.claims["sum.overview"]
+    report = check_sentence(Sentence(claim.text, (claim.id,), "approved"), profile)
+    assert report.ok, report.problems
