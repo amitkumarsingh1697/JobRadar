@@ -55,6 +55,35 @@ def name_key(name: str) -> str:
     return _SPACES.sub(" ", text).strip()
 
 
+_TOKEN_SAFE = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}$")
+
+
+def board_token_guesses(name: str, limit: int = 3) -> list[str]:
+    """Likely public ATS board tokens for a company name, most likely first.
+
+    "Grafana Labs" -> ["grafanalabs", "grafana-labs", "grafana"]. A guess is only a
+    hint: the caller must corroborate any board it finds before trusting it.
+    """
+    words = [w for w in fold_ascii(name_key(name)).split() if w]
+    if not words:
+        return []
+    guesses = ["".join(words), "-".join(words)]
+    if len(words) > 1 and len(words[0]) >= 4:
+        guesses.append(words[0])
+    out: list[str] = []
+    for guess in guesses:
+        if len(guess) >= 3 and _TOKEN_SAFE.match(guess) and guess not in out:
+            out.append(guess)
+    return out[: max(0, limit)]
+
+
+def fold_ascii(text: str) -> str:
+    """Drop accents and anything that is not a-z, 0-9 or a space."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    plain = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return _SPACES.sub(" ", re.sub(r"[^a-z0-9 ]+", " ", plain)).strip()
+
+
 # Domains that host many companies (ATS, job boards, link shorteners, social and
 # restricted sites). They can never be a company's own domain.
 NON_COMPANY_DOMAINS = frozenset(

@@ -12,6 +12,7 @@ from jobradar.domain.companies import (
     IndiaLevel,
     IndiaVerdict,
     RoleObs,
+    board_token_guesses,
     classify,
     company_domain_from,
     hiring_trend,
@@ -359,3 +360,20 @@ def test_hiring_trend_needs_four_snapshots() -> None:
     assert hiring_trend(weekly, NOW) is None
     weekly = [(NOW - timedelta(weeks=w), 20 - w) for w in range(13)]
     assert hiring_trend(weekly, NOW) == {"latest": 20, "change_4w": 4, "change_12w": 12}
+
+
+@pytest.mark.parametrize(
+    ("name", "guesses"),
+    [
+        ("Grafana Labs", ["grafanalabs", "grafana-labs", "grafana"]),
+        ("Customer.io", ["customerio", "customer-io", "customer"]),
+        ("Airbnb, Inc.", ["airbnb"]),
+        ("Zürich Tech GmbH", ["zurichtech", "zurich-tech", "zurich"]),
+        ("AB", []),  # too short to be a safe guess
+        ("株式会社", []),  # nothing ASCII to guess from
+        ("", []),
+        ("Acme <script>", ["acmescript", "acme-script", "acme"]),
+    ],
+)
+def test_board_token_guesses(name: str, guesses: list[str]) -> None:
+    assert board_token_guesses(name) == guesses

@@ -58,6 +58,7 @@ from jobradar.domain.companies import (
     IndiaLevel,
     PageFacts,
     RoleObs,
+    board_token_guesses,
     classify,
     company_domain_from,
     hiring_trend,
@@ -79,7 +80,7 @@ from jobradar.domain.intake import restricted_domain
 from jobradar.domain.jobs import NormalizedJob
 from jobradar.domain.preferences import Preferences
 from jobradar.domain.scoring import TECH_TERMS, normalize_pay
-from jobradar.domain.text import fold, normalize_company_name
+from jobradar.domain.text import fold, normalize_company_name, normalize_title
 from jobradar.domain.urls import detect_ats
 from jobradar.infrastructure.db.models import (
     Company,
@@ -109,8 +110,9 @@ from jobradar.infrastructure.net.safe_fetch import (
 from jobradar.infrastructure.sources.base import BoardRef, SourceAdapter
 from jobradar.observability.logging import redact
 
-STAGES = ("harvest", "probe", "website", "wikidata", "score", "complete")
+STAGES = ("harvest", "lookup", "probe", "website", "wikidata", "score", "complete")
 PROBE_ATS = ("greenhouse", "ashby", "lever", "workable")
+LOOKUP_ATS = ("greenhouse", "ashby", "lever")
 PROBED_STATUSES = ("suggested", "discovered_low", "watch", "dormant")
 SCORED_STATUSES = (
     "suggested",
@@ -267,6 +269,7 @@ class DiscoveryService:
         websites: bool | None = None,
         wikidata: bool | None = None,
         max_probes: int | None = None,
+        board_lookup: bool = True,
     ) -> DiscoveryRunView:
         prefs_view = self._preferences.current()
         prefs = prefs_view.prefs
@@ -275,6 +278,7 @@ class DiscoveryService:
             "websites": settings.websites if websites is None else websites,
             "wikidata": settings.wikidata if wikidata is None else wikidata,
             "max_probes": settings.max_probes_per_run if max_probes is None else max_probes,
+            "board_lookup": board_lookup,
         }
         if not 0 <= int(params["max_probes"]) <= 2000:
             raise ValidationFailedError("max_probes must be between 0 and 2000")
@@ -305,6 +309,7 @@ class DiscoveryService:
         failed: list[str] = []
         plan: list[tuple[str, Callable[[], dict[str, Any]], bool]] = [
             ("harvest", lambda: self._harvest(state), True),
+            ("lookup", lambda: self._lookup(state), bool(params["board_lookup"])),
             ("probe", lambda: self._probe(state, int(params["max_probes"])), True),
             ("website", lambda: self._websites(state), bool(params["websites"])),
             ("wikidata", lambda: self._wikidata(state), bool(params["wikidata"])),
@@ -577,6 +582,11 @@ class DiscoveryService:
                     Company.status.in_(PROBED_STATUSES),
                     CompanyBoard.ats.in_(PROBE_ATS),
                     CompanyBoard.verification_status != "unsupported",
+                    # A board the lookup stage just fetched is not fetched twice.
+                    or_(
+                        CompanyBoard.last_probe_at.is_(None),
+                        CompanyBoard.last_probe_at < state.started,
+                    ),
                     or_(
                         CompanyBoard.last_probe_at.is_(None),
                         Company.next_check_at.is_(None),
@@ -681,6 +691,148 @@ class DiscoveryService:
         except (ValueError, KeyError, TypeError) as exc:
             return None, f"parse error: {type(exc).__name__}"
         return jobs
+
+    # ---------------------------------------------------------------- board lookup
+
+    def _lookup(self, state: _RunState) -> dict[str, Any]:
+        """Find the public ATS board of companies that came only through job boards.
+
+        Job boards hide the employer's website, so these companies have no board, no
+        domain and nothing to verify. The stage guesses board tokens from the name and
+        accepts a board only when one of its open roles has exactly the title of a role
+        already seen for that company. A name guess alone never attaches a board.
+        """
+        settings = state.prefs.discovery
+        budget = settings.max_board_lookups_per_run
+        if budget <= 0:
+            return {"companies": 0, "reason": "lookup budget is 0"}
+        retry_after = state.started - timedelta(days=settings.board_lookup_retry_days)
+        with self._sessions() as session:
+            has_board = select(CompanyBoard.id).where(CompanyBoard.company_id == Company.id)
+            looked_up = select(CompanyFact.id).where(
+                CompanyFact.company_id == Company.id,
+                CompanyFact.field == "board_lookup",
+                CompanyFact.superseded_at.is_(None),
+                CompanyFact.observed_at >= retry_after,
+            )
+            rows = session.execute(
+                select(Company.id, Company.name)
+                .where(
+                    Company.status.in_(PROBED_STATUSES),
+                    ~has_board.exists(),
+                    ~looked_up.exists(),
+                )
+                .order_by(
+                    (Company.status == "suggested").desc(),
+                    Company.relevance.desc().nulls_last(),
+                    Company.first_discovered_at.desc().nulls_last(),
+                )
+                .limit(budget)
+            ).all()
+            targets: list[tuple[uuid.UUID, str, list[str], set[str]]] = []
+            for row in rows:
+                guesses = board_token_guesses(row.name)
+                titles = _known_titles(session, row.id)
+                targets.append((row.id, row.name, guesses, titles))
+        results = asyncio.run(self._lookup_boards(targets)) if targets else []
+        counts: dict[str, int] = defaultdict(int)
+        with transaction(self._sessions) as session:
+            for (company_id, _name, guesses, titles), (tried, hit) in zip(
+                targets, results, strict=True
+            ):
+                company = session.get(Company, company_id)
+                if company is None:
+                    continue
+                counts["companies"] += 1
+                counts["requests"] += len(tried)
+                found: str | None = None
+                if not guesses or not titles:
+                    counts["skipped_no_clue" if titles else "skipped_no_titles"] += 1
+                elif hit is None:
+                    counts["not_found"] += 1
+                else:
+                    ats, token, jobs, matched = hit
+                    if not matched:
+                        counts["rejected_no_title_match"] += 1
+                    elif _add_board(session, company, ats, token, True, "name_guess") == 0:
+                        counts["merge_candidates"] += 1  # the board belongs to another company
+                    else:
+                        board = session.scalar(
+                            select(CompanyBoard).where(
+                                CompanyBoard.ats == ats, CompanyBoard.board_token == token
+                            )
+                        )
+                        if board is not None:
+                            board.verification_status = "verified"
+                            board.verified_at = now()
+                            board.last_probe_at = now()
+                            board.last_probe_http = 200
+                            board.last_job_count = len(jobs)
+                        roles = [_role_from_job(j, state.prefs) for j in jobs]
+                        state.probed_roles[company_id] = roles
+                        state.touched.add(company_id)
+                        _store_roles(session, company_id, roles)
+                        session.execute(
+                            pg_insert(CompanySnapshot)
+                            .values(
+                                company_id=company_id,
+                                taken_at=state.started,
+                                source="ats_lookup",
+                                run_id=state.run_id,
+                                **_asdict(snapshot_counts(roles, state.prefs)),
+                            )
+                            .on_conflict_do_nothing()
+                        )
+                        _refresh_ats_status(session, company)
+                        found = f"{ats}:{token}"
+                        counts["found"] += 1
+                        counts[f"found_{ats}"] += 1
+                _fact(
+                    session,
+                    company_id,
+                    "board_lookup",
+                    {"tried": tried[:20], "found": found},
+                    "board_lookup",
+                    None,
+                    f"title match: {hit[3]}" if hit and hit[3] and found else None,
+                    "high" if found else "low",
+                )
+        return dict(counts)
+
+    async def _lookup_boards(
+        self, targets: Sequence[tuple[uuid.UUID, str, list[str], set[str]]]
+    ) -> list[tuple[list[str], tuple[str, str, list[NormalizedJob], str | None] | None]]:
+        async with self._fetcher_factory() as fetcher:
+
+            async def one(
+                company_id: uuid.UUID, name: str, guesses: list[str], titles: set[str]
+            ) -> tuple[list[str], tuple[str, str, list[NormalizedJob], str | None] | None]:
+                tried: list[str] = []
+                fallback: tuple[str, str, list[NormalizedJob], str | None] | None = None
+                if not titles:
+                    return tried, None
+                for token in guesses:
+                    ref = BoardRef(str(company_id), name, token)
+                    tried += [f"{ats}:{token}" for ats in LOOKUP_ATS]
+                    outcomes = await asyncio.gather(
+                        *(self._probe_board(fetcher, ats, ref) for ats in LOOKUP_ATS)
+                    )
+                    for ats, outcome in zip(LOOKUP_ATS, outcomes, strict=True):
+                        if not isinstance(outcome, list) or not outcome:
+                            continue
+                        matched = next(
+                            (j.title for j in outcome if normalize_title(j.title) in titles),
+                            None,
+                        )
+                        if matched:
+                            return tried, (ats, token, outcome, matched)
+                        fallback = fallback or (ats, token, outcome, None)
+                return tried, fallback
+
+            results = []
+            for target in targets:  # one company at a time keeps each ATS host polite
+                results.append(await one(*target))
+            return results
 
     # ---------------------------------------------------------------- website
 
@@ -1739,6 +1891,20 @@ def _fact(
         )
     )
     session.flush()
+
+
+def _known_titles(session: Session, company_id: uuid.UUID) -> set[str]:
+    """Normalized titles already seen for a company in job runs and hiring signals."""
+    titles = set(
+        session.scalars(select(Job.normalized_title).where(Job.company_id == company_id).limit(500))
+    )
+    for title in session.scalars(
+        select(DiscoverySignal.job_title)
+        .where(DiscoverySignal.resolved_company_id == company_id)
+        .limit(500)
+    ):
+        titles.add(normalize_title(title))
+    return {t for t in titles if t}
 
 
 def _store_roles(session: Session, company_id: uuid.UUID, roles: Sequence[RoleObs]) -> None:

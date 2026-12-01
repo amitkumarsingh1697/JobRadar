@@ -595,6 +595,9 @@ def discover_run(
     no_websites: Annotated[bool, typer.Option("--no-websites", help="Skip website checks")] = False,
     no_wikidata: Annotated[bool, typer.Option("--no-wikidata", help="Skip Wikidata")] = False,
     max_probes: Annotated[int | None, typer.Option(help="ATS probe budget (0-2000)")] = None,
+    no_lookup: Annotated[
+        bool, typer.Option("--no-lookup", help="Skip the ATS board lookup by company name")
+    ] = False,
 ) -> None:
     """Run company discovery now. Nothing is approved automatically."""
     try:
@@ -603,6 +606,7 @@ def discover_run(
             websites=False if no_websites else None,
             wikidata=False if no_wikidata else None,
             max_probes=max_probes,
+            board_lookup=not no_lookup,
         )
     except AppError as exc:
         _fail(exc)

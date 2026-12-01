@@ -1,6 +1,6 @@
 # Phase 2B report: company discovery
 
-Status: built and tested in CI with mocked HTTP. **The live run on the owner's Mac is still pending.** Its results will be added below. Nothing in this report is live data yet.
+Status: built, tested in CI with mocked HTTP, and run live on the owner's Mac on 2026-12-01 (results below). A follow-up adds the board lookup stage, whose live counts come from the next run.
 
 ## What was built
 
@@ -9,6 +9,7 @@ Status: built and tested in CI with mocked HTTP. **The live run on the owner's M
 | Discovery run | A separate run (`kind=company_discovery`) with its own stages: harvest, probe, website, wikidata, score. Only one run can be active at a time. A failed stage is recorded with a redacted error, and the later stages still run. | `application/discovery.py` |
 | Harvest | Turns new hiring signals from job runs into companies. Matching tries, in order: the same ATS board, the same domain, then the same name or alias. Conflicting evidence never merges automatically; it becomes a merge candidate. A fuzzy name match (score ≥ 92) needs a second clue: the same domain label, the same HQ country or a similar board on the same ATS. Two unrelated names on one apply domain mean a shared host, not the same company. Each signal is processed once, so re-runs are idempotent. | `_harvest`, `_resolve` |
 | Identity | The registrable domain (eTLD+1) comes from tldextract's bundled list, with no network access. ATS, job-board, social, shortener and restricted domains can never become a company domain. Names are compared with legal suffixes stripped. | `domain/companies.py` |
+| Board lookup (follow-up) | Companies that came only through job boards (Himalayas, RemoteOK, We Work Remotely) have no website, domain or ATS board, because those boards hide the employer's links. This stage guesses up to 3 board tokens from the name ("Grafana Labs" gives `grafanalabs`, `grafana-labs`, `grafana`) and tries Greenhouse, Ashby and Lever. A board is accepted only when one of its open roles has exactly the title of a role already seen for that company. A board that another company owns becomes a merge candidate. Each company is tried once per 30 days, 40 companies per run by default. Turn it off with `--no-lookup` or a budget of 0. | `_lookup` |
 | ATS probe | Fetches the official public endpoints of Greenhouse, Ashby, Lever and Workable for discovered companies. It stores open-role snapshots (counts only), verifies boards and sets the ATS status. Workday, SmartRecruiters and similar ATSs are recorded as "detected, unsupported". A 503 or a timeout never counts as "no roles", and a 404 marks the board failed. The default budget is 300 probes per run. A company is re-checked weekly, unless it is new. | `_probe` |
 | Websites | Reads the homepage and at most one careers page, through SafeFetcher with robots.txt respected (RFC 9309: a 5xx or 429 means "disallowed"). It verifies the official site when the page title or schema.org Organization names the company, and finds the careers link on the same domain, ATS links and embeds, the HQ country from schema.org, and a category from keyword rules. Restricted sites are refused before and after redirects. The default budget is 200 companies per run. | `_websites`, `infrastructure/enrich/robots.py` |
 | Wikidata | Searches by name, but accepts an entity only when its official website (P856) has the same registrable domain as a domain already held for the company. It stores the QID, HQ, industry and parent, each with a quote. On a 429 it stops for the rest of the run, as Wikidata asks. | `_wikidata`, `infrastructure/enrich/wikidata.py` |
@@ -31,9 +32,26 @@ Migration `0003` adds these tables: `company_alias`, `company_domain`, `company_
 
 New preferences section `discovery`: thresholds, per-run budgets, website/Wikidata switches, category scores, relevance weights and suppression windows. All are validated.
 
+## Live run on the Mac (2026-12-01)
+
+Main at fc543fd with migration 0003 applied; 457 tests passed on the Mac.
+
+| Step | Result |
+|---|---|
+| Job run | Succeeded, 2,637 jobs kept. Hacker News and Workable were skipped (off until their live gates pass). |
+| Harvest | 1,837 signals: 1,165 matched an existing board, 672 matched a name, 0 new companies. |
+| Probe | 0 boards due (all were checked by the job run). |
+| Website / Wikidata | 1 company checked, 1 Wikidata match. Almost no company had a known domain. |
+| Score | 281 scored, 12 moved to the review queue. |
+| Status counts | approved 3, blocked 1, discovered_low 266, suggested 12. Merge candidates: 0. |
+| Hacker News gate | PASS: 118 jobs parsed from the latest thread; 117 posts rejected (no "Company \| Role \| Location" first line, or no engineering role in it). |
+| Workable gate | Not run: no Workable board token was known to test with. Stays off. |
+
+Review queue: Airbnb, Celonis, Customer.io, Grafana Labs (70.0); BeyondTrust, CircleCI (67.6); Affirm, Discord, Gemini, Maven Clinic, Pinterest, Reddit (63.3). All 12 had `remote_worldwide_structured` India evidence, no ATS board, no verified website and credibility 0. The board lookup stage was added to close that gap.
+
 ## Tests
 
-457 tests pass (366 before, 91 new), and coverage is 93 %. ruff, mypy (strict) and the import-linter contracts are clean.
+470 tests pass (366 before Phase 2B, 104 new), and coverage is 94 %. ruff, mypy (strict) and the import-linter contracts are clean.
 
 New negative and edge cases:
 
@@ -51,13 +69,14 @@ New negative and edge cases:
 - A system actor cannot approve or merge.
 - An SQL-like company id is refused.
 - Rejected companies stay suppressed.
+- Board lookup: a board whose roles share no title with the company is refused; a board owned by another company becomes a merge candidate; a company is not looked up again within 30 days; the stage can be switched off; the board fetched by the lookup is not fetched again by the probe in the same run.
 - A CSV formula as a company name is stored as text.
 
 ## Not done, and why
 
 | Item | Status |
 |---|---|
-| Live discovery run with real counts per source | Pending on the owner's Mac (this container has no outbound access to job sites). |
+| Live counts for the board lookup stage | Come from the next `jobradar discover run` on the Mac. |
 | Workable and HN live gates | Probe on the Mac: `jobradar probe --source hackernews` and `--board workable:<company>`. They are enabled only after a pass. |
 | Weekly schedule (Sunday 10:00 IST) and Telegram digest | Phase 4 (scheduler and Telegram). Run `jobradar discover run` by hand until then. |
 | Companies UI (§8) | Phase 5. |
