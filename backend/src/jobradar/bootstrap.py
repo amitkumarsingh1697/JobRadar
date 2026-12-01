@@ -9,12 +9,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
+
+import httpx
 
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.auth import AuthService
 from jobradar.application.backups import BackupService
 from jobradar.application.catalog import CatalogService
 from jobradar.application.discovery import DiscoveryService
+from jobradar.application.doctor import DoctorService
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
 from jobradar.application.gmail import GmailService
@@ -23,6 +27,7 @@ from jobradar.application.materials import MaterialsService
 from jobradar.application.notifications import NotificationService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
+from jobradar.application.retention import RetentionService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import ScheduleService
 from jobradar.application.sources import SourceService
@@ -63,6 +68,8 @@ class Services:
     notifications: NotificationService
     gmail: GmailService
     backups: BackupService
+    doctor: DoctorService
+    retention: RetentionService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -142,6 +149,30 @@ def build_services(settings: Settings | None = None) -> Services:
     def bot(token: str) -> BotApi:
         return BotApi(token, base_url=settings.telegram_api_base)
 
+    telegram = TelegramService(sessions, data_key, bot)
+    retention = RetentionService(sessions)
+
+    def server_up() -> bool:
+        host = settings.api_host if settings.api_host not in ("0.0.0.0", "::") else "127.0.0.1"  # noqa: S104
+        try:
+            response = httpx.get(f"http://{host}:{settings.api_port}/healthz", timeout=3)
+        except httpx.HTTPError:
+            return False
+        return response.status_code == 200
+
+    doctor = DoctorService(
+        sessions,
+        settings.data_dir,
+        expected_head=_expected_head,
+        data_key=data_key,
+        server_up=server_up,
+        schedules=schedules,
+        telegram=telegram,
+        gmail=gmail,
+        backups=backups,
+        llm=llm if settings.llm_enabled else None,
+    )
+
     return Services(
         settings=settings,
         sources=SourceService(sessions, adapters),
@@ -168,12 +199,26 @@ def build_services(settings: Settings | None = None) -> Services:
             on_mail_synced=notifications.mail_synced,
             backups=backups,
             alert=notifications.text,
+            retention=retention,
         ),
-        telegram=TelegramService(sessions, data_key, bot),
+        telegram=telegram,
         notifications=notifications,
         gmail=gmail,
         backups=backups,
+        doctor=doctor,
+        retention=retention,
     )
+
+
+def _expected_head() -> str | None:
+    """The newest migration in the source tree (None when run outside a checkout)."""
+    from alembic.config import Config  # noqa: PLC0415
+    from alembic.script import ScriptDirectory  # noqa: PLC0415
+
+    ini = Path(__file__).resolve().parents[2] / "alembic.ini"
+    if not ini.is_file():
+        return None
+    return ScriptDirectory.from_config(Config(str(ini))).get_current_head()
 
 
 @lru_cache(maxsize=1)

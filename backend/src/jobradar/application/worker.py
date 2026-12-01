@@ -32,6 +32,7 @@ from jobradar.application.discovery import DiscoveryService
 from jobradar.application.errors import AppError, NotFoundError, RunAlreadyActiveError
 from jobradar.application.gmail import GmailService, SyncResult
 from jobradar.application.materials import MaterialsService
+from jobradar.application.retention import RetentionService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import DueSchedule, ScheduleService
 from jobradar.observability.logging import redact
@@ -68,9 +69,11 @@ class Worker:
         on_mail_synced: Callable[[SyncResult], object] | None = None,
         backups: BackupService | None = None,
         alert: Callable[[str, str], object] | None = None,
+        retention: RetentionService | None = None,
     ) -> None:
         self._backups = backups
         self._alert = alert
+        self._retention = retention
         self._on_run_finished = on_run_finished
         self._gmail = gmail
         self._on_mail_synced = on_mail_synced
@@ -197,9 +200,16 @@ class Worker:
     def _backup(self, due: DueSchedule, detail: str | None) -> None:
         if self._backups is None:
             return
+        purged = ""
+        if self._retention is not None:  # housekeeping first, so the backup is lean
+            try:
+                removed = sum(self._retention.purge().values())
+                purged = f", {removed} expired rows purged" if removed else ""
+            except Exception as exc:
+                log.warning("worker.retention_failed", error=_safe(exc))
         try:
             made = self._backups.create(SCHEDULER)
-            note = f"{made.name}, {made.size_bytes // 1024} KB"
+            note = f"{made.name}, {made.size_bytes // 1024} KB{purged}"
             if due.params.get("verify", True):
                 check = self._backups.verify(SCHEDULER, made.name)
                 if check.ok:
@@ -401,8 +411,8 @@ class Worker:
 
 
 def _safe(exc: BaseException) -> str:
-    if isinstance(exc, AppError):
-        return str(exc)[:500]
+    if isinstance(exc, AppError):  # our own wording, but it can quote tool output
+        return redact(str(exc))[:500]
     return redact(f"{type(exc).__name__}: {exc}")[:500]
 
 

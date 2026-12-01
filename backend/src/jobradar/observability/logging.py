@@ -17,9 +17,16 @@ import structlog
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Telegram bot token, bare or inside https://api.telegram.org/bot<token>/...
     (re.compile(r"(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}"), "[REDACTED_BOT_TOKEN]"),
+    # Google OAuth: access tokens, refresh tokens, client secrets, authorization codes
+    (re.compile(r"\bya29\.[A-Za-z0-9._-]{10,}"), "[REDACTED_GOOGLE_TOKEN]"),
+    (re.compile(r"(?<![\w/])1//[A-Za-z0-9._-]{10,}"), "[REDACTED_GOOGLE_TOKEN]"),
+    (re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{10,}"), "[REDACTED_CLIENT_SECRET]"),
+    (re.compile(r"\b4/0[A-Za-z0-9._-]{10,}"), "[REDACTED_AUTH_CODE]"),
     (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1[REDACTED]"),
     (
-        re.compile(r"(?i)\b(api[_-]?key|app[_-]?key|token|secret|password|passwd)=([^&\s]+)"),
+        re.compile(
+            r"(?i)\b([a-z_]*(?:api[_-]?key|app[_-]?key|token|secret|password|passwd)|code)=([^&\s]+)"
+        ),
         r"\1=[REDACTED]",
     ),
     (re.compile(r"(?i)(://[^:/@\s]+:)[^@/\s]+@"), r"\1[REDACTED]@"),
@@ -28,7 +35,10 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?<!\d)\+?\d[\d\s-]{9,14}\d(?!\d)"), "[REDACTED_PHONE]"),
 ]
 
-_SENSITIVE_KEYS = {"password", "token", "secret", "api_key", "authorization", "cookie"}
+_SENSITIVE_KEYS = {
+    "password", "token", "secret", "api_key", "authorization", "cookie", "access_token",
+    "refresh_token", "client_secret", "data_key", "bot_token", "code_verifier",
+}  # fmt: skip
 
 
 def redact(text: str) -> str:

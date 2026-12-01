@@ -50,3 +50,30 @@ def test_stdlib_filter_redacts_httpx_style_messages() -> None:
     )
     _RedactingFilter().filter(record)
     assert "ABCDEFGHIJ" not in record.getMessage()
+
+
+@pytest.mark.parametrize(
+    ("text", "secret"),
+    [
+        ("Authorization failed for ya29.a0AfB_byC-synthetic-access", "a0AfB_byC"),
+        ("refresh 1//0gSynthetic-refresh_token-value", "0gSynthetic"),
+        ("client GOCSPX-synthetic-secret-000 rejected", "synthetic-secret"),
+        ("callback /?state=s&code=4/0AeanS-synthetic-code&scope=x", "AeanS"),
+        ("POST body access_token=abc123def456&x=1", "abc123def456"),
+        ("refresh_token=zzz-yyy-xxx", "zzz-yyy"),
+        ("pg_restore: connection to postgresql://jr:hunter2@db/jobradar failed", "hunter2"),
+    ],
+)
+def test_google_oauth_secrets_are_redacted(text: str, secret: str) -> None:
+    assert secret not in redact(text)
+
+
+def test_sensitive_oauth_keys_are_masked_whole() -> None:
+    event = {"event": "x", "refresh_token": "anything", "client_secret": "s", "data_key": "k"}
+    out = redaction_processor(None, "info", event)
+    assert {out["refresh_token"], out["client_secret"], out["data_key"]} == {"[REDACTED]"}
+
+
+def test_ordinary_text_is_left_alone() -> None:
+    text = "Run 4/12 finished: 1//2 sources ok, error code 502"
+    assert redact(text) == text

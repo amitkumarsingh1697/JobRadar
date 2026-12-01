@@ -159,6 +159,21 @@ and copy `data/backups/` to another disk now and then: a backup on the same disk
 survive a disk failure. On a Mac without the PostgreSQL client tools, backups run
 `pg_dump` inside the `jobradar-postgres` container (`JR_DB_CONTAINER`).
 
+## Health check and housekeeping
+
+```bash
+uv run jobradar doctor   # database, data key, server, schedules, backups, Telegram, Gmail, Ollama, disk
+uv run jobradar purge    # delete expired transient data now (also runs before each nightly backup)
+```
+
+`doctor` only reads. It prints one line per check (OK, WARN, FAIL or `--` for "not set up")
+with a hint for anything that needs attention, and exits with code 1 when something is
+broken. `purge` removes only data that is temporary by design: raw source payloads and
+cached model answers after they expire, email excerpts after 30 days, finished Telegram
+messages after 30 days, pairing codes after 7 days, schedule history after 90 days and
+expired web sessions. Your jobs, applications, materials, profile, preferences, exports
+and the audit trail are never touched.
+
 ## Development
 
 ```bash
