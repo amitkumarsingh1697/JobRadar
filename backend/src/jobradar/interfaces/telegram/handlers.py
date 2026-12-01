@@ -262,7 +262,7 @@ class Dispatcher:
 
     def _status(self, ctx: _Ctx, args: str) -> None:
         runs = self.s.runs.list_runs(1)
-        top = self.s.runs.list_jobs(3, eligibility=["eligible"], sort="priority")
+        top = self.s.runs.list_jobs(3, eligibility=["eligible"], sort="priority", group=True)
         apps = self.s.tracker.list(None, limit=500)
         counts: dict[str, int] = {}
         for a in apps:
@@ -318,7 +318,7 @@ class Dispatcher:
 
     def _top(self, ctx: _Ctx, args: str) -> None:
         n = _int(args, default=5, low=1, high=20)
-        jobs = self.s.runs.list_jobs(n, eligibility=["eligible"], sort="priority")
+        jobs = self.s.runs.list_jobs(n, eligibility=["eligible"], sort="priority", group=True)
         if not jobs:
             ctx.say("No eligible jobs yet.")
             return
@@ -328,7 +328,9 @@ class Dispatcher:
 
     def _jobs(self, ctx: _Ctx, args: str) -> None:
         needle = args.casefold()[:100]
-        rows = self.s.runs.list_jobs(200, eligibility=["eligible", "uncertain"], sort="priority")
+        rows = self.s.runs.list_jobs(
+            200, eligibility=["eligible", "uncertain"], sort="priority", group=True
+        )
         if needle:
             rows = [j for j in rows if needle in f"{j.title} {j.company}".casefold()]
         if not rows:
@@ -336,6 +338,7 @@ class Dispatcher:
             return
         lines = [
             f"{_score(j.priority)} {j.title} · {j.company} · {j.eligibility} #{short(j.id)}"
+            + (f" (+{len(j.similar_ids)} similar)" if j.similar_ids else "")
             for j in rows[:15]
         ]
         more = f"\n…and {len(rows) - 15} more. Narrow it: /jobs <words>" if len(rows) > 15 else ""

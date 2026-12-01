@@ -75,6 +75,16 @@ _TITLE_REGION = re.compile(
 # A region as the title's last part: "Engineer - Canada", "Engineer (Germany)",
 # "Engineer, UK". Postings use this for a country-specific opening.
 _TITLE_TRAILING_REGION = re.compile(rf"[\-–,(|/]\s*(?P<c>{_REGION_WORDS})\s*\)?\s*$")
+# The job's own location line in the description: "Headquarters: Remote, USA",
+# "Location: Remote - Canada", "This position is US - Remote Eligible",
+# "remote within the United States".
+_DESC_REGION = re.compile(
+    rf"\b(headquarters|location|work location|job location)\s*:\s*remote\s*[,\-–(]\s*"
+    rf"(?P<a>{_REGION_WORDS})(?![a-z])|"
+    rf"(?<![a-z])(?P<b>{_REGION_WORDS})\s*[\-–]?\s*remote eligible\b|"
+    rf"\bremote\s+(within|in)\s+(the\s+)?(?P<c>{_REGION_WORDS})(?![a-z])",
+    re.IGNORECASE,
+)
 _INDIA_TEXT = re.compile(r"\b(india|indian)\b")
 _REMOTE_INDIA_DESC = re.compile(
     r"(remote[^.\n]{0,40}\bindia\b|\bindia\b[^.\n]{0,40}remote|work from anywhere in india|"
@@ -143,7 +153,31 @@ def india_eligibility(
         )
         return IndiaEligibility.CONFIRMED, evidence
 
-    # 4. A non-India location with explicit restriction words excludes India.
+    # 4. Remote, but only in one named region: every location is "Remote, USA"-style, or
+    #    the description's own location line says so.
+    restricted = [
+        raw
+        for raw, loc in zip(facts.locations, locations, strict=False)
+        if "remote" in loc and _title_region(raw, loc)
+    ]
+    if (
+        restricted
+        and len(restricted) == len(locations)
+        and not any(_WORLDWIDE.search(loc) or _ASIA.search(loc) for loc in locations)
+    ):
+        evidence.append(Evidence(", ".join(restricted), "location"))
+        return IndiaEligibility.EXCLUDED, evidence
+    if not mentions_india(desc):
+        for m in _DESC_REGION.finditer(facts.description):
+            region = m.group("a") or m.group("b") or m.group("c") or ""
+            if region.lower() == "us" and not re.fullmatch(r"U\.?S\.?", region):
+                continue  # the word "us", not the country
+            evidence.append(
+                Evidence(_snippet(facts.description, m.start(), m.end()), "description")
+            )
+            return IndiaEligibility.EXCLUDED, evidence
+
+    # 5. A non-India location with explicit restriction words excludes India.
     if locations and facts.remote_type in ("onsite", "hybrid"):
         evidence.append(Evidence(", ".join(facts.locations), "location"))
         return IndiaEligibility.EXCLUDED, evidence

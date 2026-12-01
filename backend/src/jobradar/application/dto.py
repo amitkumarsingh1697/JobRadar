@@ -94,3 +94,5 @@ class JobView:
     india_eligibility: str = "unknown"
     location_tier: int | None = None
     verification_state: str = "unverified"
+    # Other open postings with the same company and title (grouped listings only).
+    similar_ids: list[str] = field(default_factory=list)
