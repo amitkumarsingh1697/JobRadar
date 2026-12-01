@@ -16,7 +16,7 @@ from jobradar.domain.claims import Claim, Profile, format_month
 from jobradar.domain.provenance import Sentence, tech_terms
 from jobradar.domain.text import fold
 
-TEMPLATE_VERSION = "1.0.0"
+TEMPLATE_VERSION = "1.1.0"
 MATERIAL_KINDS = ("resume_in", "resume_us", "cover_letter")
 _CONTENT_WORD = re.compile(r"[a-z][a-z0-9+#.]{3,}")
 
@@ -108,10 +108,18 @@ class Tailoring:
 # ------------------------------------------------------------------ relevance
 
 
+_LEAD_TITLE = re.compile(r"\b(manager|head|director|lead|vp|chief)\b")
+# For a people-leading title, claims tagged with these count like a matching technology.
+LEADERSHIP_TAGS = ("leadership", "hiring", "mentoring", "management")
+
+
 def job_terms(job: JobContext) -> tuple[set[str], set[str]]:
     """(technologies, content words) of the job, used to rank claims."""
     text = f"{job.title}\n{job.text}"
-    return set(tech_terms(text)), set(_CONTENT_WORD.findall(fold(text)))
+    terms = set(tech_terms(text))
+    if _LEAD_TITLE.search(fold(job.title)):
+        terms |= set(LEADERSHIP_TAGS)
+    return terms, set(_CONTENT_WORD.findall(fold(text)))
 
 
 def claim_relevance(claim: Claim, terms: set[str], words: set[str]) -> float:
@@ -299,7 +307,7 @@ def _approved(claim: Claim, layout: Layout) -> Sentence:
 
 
 COVER_EVIDENCE = 3  # evidence paragraphs in a cover letter
-COVER_TAILORED_MAX = 2  # of which at most this many are model-written
+COVER_TAILORED_MAX = 1  # of which at most this many are model-written
 
 
 def build_cover_letter(

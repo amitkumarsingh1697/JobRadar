@@ -16,6 +16,7 @@ from jobradar.domain.materials import (
     build_cover_letter,
     build_resume,
     plain_text,
+    rank,
     repeats,
     sentences,
 )
@@ -259,7 +260,7 @@ def test_cover_letter_caps_and_dedupes_model_paragraphs() -> None:
     c = Sentence("I cut p95 latency by 40% with Redis.", ("exp.initech.latency",), "llm")
     doc = build_cover_letter(PROFILE, JAVA_JOB, Tailoring(cover=[a, again, b, c]))
     llm = [s for _h, s in doc.paragraphs if s.origin == "llm"]
-    assert llm == [a, b]  # the repeat is dropped and at most 2 model paragraphs are kept
+    assert llm == [a]  # the repeat is dropped and at most 1 model paragraph is kept
     assert ("cl.team",) in [s.claims for _h, s in doc.paragraphs]
 
 
@@ -375,3 +376,18 @@ def test_cover_letter_headings_render_on_their_own_line(tmp_path: Path) -> None:
     for heading in headings:
         assert heading in texts  # a paragraph of its own, not "Heading. Text..."
         assert not any(t.startswith(f"{heading}.") for t in texts)
+
+
+def test_people_leading_titles_rank_leadership_claims_first() -> None:
+    manager = JobContext("Engineering Manager", "Acme", "Lead a team building payment systems.")
+    ic = JobContext("Backend Engineer", "Acme", "Build payment systems.")
+    evidence = [PROFILE.claims["cl.payments"], PROFILE.claims["cl.team"]]
+    assert rank(evidence, manager)[0].id == "cl.team"
+    assert rank(evidence, ic)[0].id == "cl.payments"
+
+
+def test_cover_letter_model_never_gets_summary_claims() -> None:
+    from jobradar.application.materials import _claims_for
+
+    kinds = {c.kind for c in _claims_for(PROFILE, "cover_letter", JAVA_JOB)}
+    assert "summary" not in kinds and "cover" in kinds
