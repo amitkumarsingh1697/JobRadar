@@ -148,3 +148,8 @@ def test_migration_round_trip(alembic_config, sessions: sessionmaker[Session]) -
             s.scalar(text("SELECT status FROM company WHERE normalized_name='cloudsufi'"))
             == "blocked"
         )
+        defaults = s.execute(text("SELECT name, kind, cron, enabled FROM schedule ORDER BY name"))
+        assert [tuple(r) for r in defaults] == [
+            ("Company discovery", "company_discovery", "0 7 * * 0", True),
+            ("Job search", "pipeline", "0 */6 * * *", True),
+        ]

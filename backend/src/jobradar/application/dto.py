@@ -70,6 +70,8 @@ class RunView:
     error_summary: str | None
     stages: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
     sources: list[RunSourceView] = field(default_factory=list)
+    kind: str = "pipeline"
+    schedule_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

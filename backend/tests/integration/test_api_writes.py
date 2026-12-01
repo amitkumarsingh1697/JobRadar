@@ -1,0 +1,291 @@
+"""Web API write endpoints: runs, background tasks, schedules, preferences, companies."""
+
+from __future__ import annotations
+
+import dataclasses
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from jobradar.application.worker import Worker, wait_for
+from jobradar.bootstrap import Services
+from jobradar.infrastructure.db.models import AuditEvent
+from jobradar.interfaces.api.app import create_app
+from tests.integration.test_api import ORIGIN, _headers, _job, _login, svc  # noqa: F401
+from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
+
+pytestmark = pytest.mark.integration
+API = "/api/v1"
+
+
+@pytest.fixture
+def runs() -> FakeRuns:
+    return FakeRuns()
+
+
+@pytest.fixture
+def app_svc(svc: Services, sessions: sessionmaker[Session], runs: FakeRuns) -> Iterator[Services]:  # noqa: F811
+    worker = Worker(sessions, runs, FakeDiscovery(), FakeMaterials(), svc.schedules)  # type: ignore[arg-type]
+    yield dataclasses.replace(svc, worker=worker)
+    worker.stop(wait=True)
+
+
+@pytest.fixture
+def owner(app_svc: Services) -> Iterator[TestClient]:
+    with TestClient(create_app(app_svc), base_url=ORIGIN) as c:
+        _login(c, app_svc)
+        yield c
+
+
+def _post(c: TestClient, path: str, body: Any = None) -> Any:
+    return c.post(API + path, json=body, headers=_headers(c))
+
+
+# ------------------------------------------------------------------ guards
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("post", "/runs"),
+        ("post", f"/runs/{uuid.uuid4()}/cancel"),
+        ("post", "/discovery/runs"),
+        ("post", f"/jobs/{uuid.uuid4()}/materials"),
+        ("post", "/schedules"),
+        ("post", "/schedules/preview"),
+        ("patch", f"/schedules/{uuid.uuid4()}"),
+        ("delete", f"/schedules/{uuid.uuid4()}"),
+        ("patch", "/preferences"),
+        ("post", "/companies"),
+        ("post", f"/companies/{uuid.uuid4()}/decision"),
+    ],
+)
+def test_writes_need_csrf_and_a_session(app_svc: Services, method: str, path: str) -> None:
+    with TestClient(create_app(app_svc), base_url=ORIGIN) as c:
+        assert getattr(c, method)(API + path).status_code == 403  # no CSRF token
+        r = c.request(method.upper(), API + path, json={}, headers=_headers(c))
+        assert r.status_code == 401  # CSRF fine, but nobody is signed in
+
+
+@pytest.mark.parametrize(
+    "path", ["/schedules", f"/schedules/{uuid.uuid4()}", "/preferences", f"/tasks/{'a' * 32}"]
+)
+def test_reads_need_a_session(app_svc: Services, path: str) -> None:
+    with TestClient(create_app(app_svc), base_url=ORIGIN) as c:
+        assert c.get(API + path).status_code == 401
+
+
+# -------------------------------------------------------------------- runs
+
+
+def test_start_run_now(owner: TestClient, runs: FakeRuns, app_svc: Services) -> None:
+    r = _post(owner, "/runs", {"sources": ["greenhouse"]})
+    assert r.status_code == 202 and r.json()["status"] == "queued"
+    assert runs.started == [("manual_web", None)]
+    assert _post(owner, "/runs").status_code == 202  # no body is fine
+    runs.busy = True
+    r = _post(owner, "/runs")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "run_already_active"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"sources": ["Bad Source"]}, {"sources": "greenhouse"}, {"extra": 1}, {"sources": ["a"] * 51}],
+)
+def test_start_run_validates(owner: TestClient, body: Any) -> None:
+    assert _post(owner, "/runs", body).status_code == 422
+
+
+def test_cancel_unknown_run(owner: TestClient) -> None:
+    assert _post(owner, f"/runs/{uuid.uuid4()}/cancel").status_code == 404
+    assert _post(owner, "/runs/not-a-uuid/cancel").status_code == 422
+
+
+def test_cancel_a_queued_run(owner: TestClient, app_svc: Services) -> None:
+    rid = app_svc.runs.start_run(dataclasses.replace(_cli()), "cli")
+    r = _post(owner, f"/runs/{rid}/cancel")
+    assert r.status_code == 200 and r.json()["run"]["status"] == "cancelled"
+
+
+def _cli() -> Any:
+    from jobradar.application.actor import Actor
+
+    return Actor.cli()
+
+
+# ------------------------------------------------------------------- tasks
+
+
+def test_generate_materials_returns_a_task(owner: TestClient, app_svc: Services) -> None:
+    job_id = _job(app_svc)
+    r = _post(owner, f"/jobs/{job_id}/materials", {"kind": "resume_in"})
+    assert r.status_code == 202
+    task = r.json()["task"]
+    assert task["status"] in ("queued", "running", "succeeded")
+    wait_for(app_svc.worker, task["id"], 5)
+    got = owner.get(f"{API}/tasks/{task['id']}").json()["task"]
+    assert got["status"] == "succeeded" and got["result"]["material_id"] == "m1"
+
+
+@pytest.mark.parametrize(
+    "body", [{"kind": "resume"}, {"kind": "resume_in; drop"}, {}, {"kind": "resume_in", "x": 1}]
+)
+def test_generate_validates(owner: TestClient, body: Any) -> None:
+    assert _post(owner, f"/jobs/{uuid.uuid4()}/materials", body).status_code == 422
+
+
+@pytest.mark.parametrize(("task_id", "status"), [("a" * 32, 404), ("../etc", 404), ("Z" * 32, 422)])
+def test_unknown_or_bad_task(owner: TestClient, task_id: str, status: int) -> None:
+    assert owner.get(f"{API}/tasks/{task_id}").status_code == status
+
+
+def test_discovery_now(owner: TestClient) -> None:
+    r = _post(owner, "/discovery/runs")
+    assert r.status_code == 202 and r.json()["task"]["kind"] == "company_discovery"
+
+
+# --------------------------------------------------------------- schedules
+
+
+def test_schedule_lifecycle(owner: TestClient, sessions: sessionmaker[Session]) -> None:
+    r = _post(owner, "/schedules", {"name": "Morning", "kind": "pipeline", "cron": "daily_9am"})
+    assert r.status_code == 201, r.text
+    sid = r.json()["schedule"]["id"]
+    listing = owner.get(f"{API}/schedules").json()
+    assert [s["id"] for s in listing["items"]] == [sid]
+    assert "every_6_hours" in listing["presets"]
+
+    r = owner.patch(f"{API}/schedules/{sid}", json={"cron": "0 18 * * *"}, headers=_headers(owner))
+    assert r.json()["schedule"]["cron"] == "0 18 * * *"
+    assert _post(owner, f"/schedules/{sid}/pause").json()["schedule"]["enabled"] is False
+    assert _post(owner, f"/schedules/{sid}/resume").json()["schedule"]["enabled"] is True
+    detail = owner.get(f"{API}/schedules/{sid}").json()
+    assert [e["kind"] for e in detail["events"]] == ["resumed", "paused"]
+    assert owner.delete(f"{API}/schedules/{sid}", headers=_headers(owner)).json() == {
+        "deleted": True
+    }
+    assert owner.get(f"{API}/schedules/{sid}").status_code == 404
+    with sessions() as db:
+        audited = list(
+            db.scalars(select(AuditEvent.actor_kind).where(AuditEvent.action.like("schedule.%")))
+        )
+    assert audited and set(audited) == {"web"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"name": "x", "kind": "pipeline", "cron": "* * * * *"},
+        {"name": "x", "kind": "pipeline", "cron": "not cron"},
+        {"name": "x", "kind": "pipeline", "cron": "hourly", "timezone": "Nowhere/City"},
+        {"name": "x", "kind": "evil", "cron": "hourly"},
+        {"name": "<b>x</b>", "kind": "pipeline", "cron": "hourly"},
+        {"name": "x", "kind": "pipeline", "cron": "hourly", "params": {"sql": "1;--"}},
+        {"name": "x", "kind": "pipeline", "cron": "hourly", "unexpected": True},
+        {"kind": "pipeline", "cron": "hourly"},
+    ],
+)
+def test_schedule_validation(owner: TestClient, body: Any) -> None:
+    r = _post(owner, "/schedules", body)
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "validation_failed"
+
+
+def test_schedule_preview(owner: TestClient) -> None:
+    r = _post(owner, "/schedules/preview", {"cron": "twice_daily"})
+    assert r.status_code == 200 and len(r.json()["next"]) == 5
+    assert _post(owner, "/schedules/preview", {"cron": "*/1 * * * *"}).status_code == 422
+
+
+def test_unknown_schedule_actions_are_404(owner: TestClient) -> None:
+    sid = uuid.uuid4()
+    assert _post(owner, f"/schedules/{sid}/pause").status_code == 404
+    r = owner.patch(f"{API}/schedules/{sid}", json={"name": "y"}, headers=_headers(owner))
+    assert r.status_code == 404
+
+
+# ------------------------------------------------------------- preferences
+
+
+def test_preferences_read_and_set(owner: TestClient) -> None:
+    before = owner.get(f"{API}/preferences").json()
+    assert "preferences" in before and isinstance(before["revision"], int)
+    r = owner.patch(
+        f"{API}/preferences",
+        json={"path": "freshness.flag_days", "value": "21"},
+        headers=_headers(owner),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["preferences"]["freshness"]["flag_days"] == 21
+    assert r.json()["revision"] == before["revision"] + 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"path": "freshness.flag_days", "value": "not a number"},
+        {"path": "no.such.path", "value": "1"},
+        {"path": "freshness.flag_days'; DROP TABLE job;--", "value": "1"},
+        {"path": "FRESHNESS.flag_days", "value": "1"},
+        {"path": "freshness.flag_days", "value": "x" * 2001},
+    ],
+)
+def test_preference_validation(owner: TestClient, body: Any) -> None:
+    r = owner.patch(f"{API}/preferences", json=body, headers=_headers(owner))
+    assert r.status_code == 422
+
+
+# --------------------------------------------------------------- companies
+
+
+def test_company_decision(owner: TestClient, app_svc: Services) -> None:
+    from jobradar.application.company_registry import company_for
+    from jobradar.infrastructure.db.session import transaction
+
+    with transaction(app_svc.discovery._sessions) as db:
+        cid = str(company_for(db, "Acme Robotics", "manual").id)
+    r = _post(owner, f"/companies/{cid}/decision?idempotency_key=k1", {"status": "approved"})
+    assert r.status_code == 200, r.text
+    assert r.json()["result"]["company"]["status"] == "approved"
+    again = _post(owner, f"/companies/{cid}/decision?idempotency_key=k1", {"status": "approved"})
+    assert again.json()["result"]["applied"] is False
+    detail = owner.get(f"{API}/companies/{cid}").json()["company"]
+    assert detail["company"]["name"] == "Acme Robotics"
+    bad = _post(owner, f"/companies/{cid}/decision", {"status": "rejected", "reason": "meh"})
+    assert bad.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"status": "deleted"}, {"status": "approved", "note": "x" * 1001}, {}, {"status": "APPROVED"}],
+)
+def test_company_decision_validation(owner: TestClient, body: Any) -> None:
+    assert _post(owner, f"/companies/{uuid.uuid4()}/decision", body).status_code == 422
+
+
+def test_company_decision_unknown_company(owner: TestClient) -> None:
+    r = _post(owner, f"/companies/{uuid.uuid4()}/decision", {"status": "approved"})
+    assert r.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://127.0.0.1:5544/", "file:///etc/passwd", "javascript:alert(1)", "http://10.0.0.1/x"],
+)
+def test_add_company_refuses_unsafe_urls(owner: TestClient, url: str) -> None:
+    r = _post(owner, "/companies", {"url": url})
+    assert r.status_code == 422, r.text
+
+
+# ------------------------------------------------------------------- page
+
+
+def test_head_on_the_page(owner: TestClient) -> None:
+    r = owner.head("/")
+    assert r.status_code == 200
+    assert r.headers["x-frame-options"] == "DENY"

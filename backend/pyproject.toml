@@ -23,6 +23,7 @@ dependencies = [
   "python-docx==1.2.0",
   "fastapi==0.165.0",
   "uvicorn==0.55.0",
+  "croniter==6.2.4",
 ]
 
 [project.scripts]
@@ -67,7 +68,7 @@ mypy_path = "src"
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["feedparser", "feedparser.*", "defusedxml", "defusedxml.*", "tldextract", "tldextract.*"]
+module = ["croniter", "croniter.*", "feedparser", "feedparser.*", "defusedxml", "defusedxml.*", "tldextract", "tldextract.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

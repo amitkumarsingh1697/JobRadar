@@ -20,8 +20,10 @@ from jobradar.application.materials import MaterialsService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
 from jobradar.application.runs import RunService
+from jobradar.application.schedules import ScheduleService
 from jobradar.application.sources import SourceService
 from jobradar.application.tracker import TrackerService
+from jobradar.application.worker import Worker
 from jobradar.config.settings import Settings, get_settings
 from jobradar.domain.intake import MANUAL_SOURCE
 from jobradar.infrastructure.db.session import session_factory
@@ -45,6 +47,8 @@ class Services:
     discovery: DiscoveryService
     materials: MaterialsService
     auth: AuthService
+    schedules: ScheduleService
+    worker: Worker  # started only by the server process (`jobradar api`)
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -78,41 +82,45 @@ def build_services(settings: Settings | None = None) -> Services:
             allowed_hosts=extra,
         )
 
+    runs = RunService(
+        sessions,
+        adapters,
+        fetcher,
+        concurrency=settings.source_concurrency,
+        raw_ttl_days=settings.raw_payload_ttl_days,
+        evaluation=evaluation,
+        export_hook=(lambda rid: exports.export_run(system, rid)) if settings.auto_export else None,
+    )
+    discovery = DiscoveryService(
+        sessions,
+        adapters,
+        fetcher,
+        user_agent=settings.user_agent,
+        preferences=preferences,
+    )
+    materials = MaterialsService(
+        sessions,
+        settings.data_dir,
+        llm if settings.llm_enabled else None,
+        tailor_cover_letters=settings.llm_cover_letters,
+    )
+    schedules = ScheduleService(sessions)
     return Services(
         settings=settings,
         sources=SourceService(sessions, adapters),
         catalog=CatalogService(sessions),
-        runs=RunService(
-            sessions,
-            adapters,
-            fetcher,
-            concurrency=settings.source_concurrency,
-            raw_ttl_days=settings.raw_payload_ttl_days,
-            evaluation=evaluation,
-            export_hook=(lambda rid: exports.export_run(system, rid))
-            if settings.auto_export
-            else None,
-        ),
+        runs=runs,
         probe=ProbeService(sessions, adapters, fetcher),
         preferences=preferences,
         evaluation=evaluation,
         tracker=TrackerService(sessions),
         exports=exports,
         intake=IntakeService(sessions, fetcher, evaluation),
-        discovery=DiscoveryService(
-            sessions,
-            adapters,
-            fetcher,
-            user_agent=settings.user_agent,
-            preferences=preferences,
-        ),
-        materials=MaterialsService(
-            sessions,
-            settings.data_dir,
-            llm if settings.llm_enabled else None,
-            tailor_cover_letters=settings.llm_cover_letters,
-        ),
+        discovery=discovery,
+        materials=materials,
         auth=AuthService(sessions),
+        schedules=schedules,
+        worker=Worker(sessions, runs, discovery, materials, schedules),
     )
 
 

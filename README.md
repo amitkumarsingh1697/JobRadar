@@ -65,9 +65,22 @@ uv run jobradar materials eval --top 10         # top eligible jobs, one per com
 
 # Web (Phase 4): http://127.0.0.1:8765, this machine only
 uv run jobradar auth set-password               # once; asks for a username and a 12+ char password
-uv run jobradar api                             # serves the API (/api/v1) and the owner page
+uv run jobradar api                             # serves the API (/api/v1), the owner page and the scheduler
 uv run jobradar auth sign-out-all               # end every browser session
+uv run jobradar service install                 # macOS: start at login, restart if it stops
+uv run jobradar service status | uninstall
+
+# Schedules (Asia/Kolkata by default; run by the server while it is up)
+uv run jobradar schedules list                  # defaults: job search every 6 h, company discovery Sun 7 AM
+uv run jobradar schedules add "Evening search" "0 19 * * *"
+uv run jobradar schedules pause|resume|delete <id>
+uv run jobradar schedules preview every_6_hours # next 5 times
 ```
+
+Presets: hourly, every_3_hours, every_6_hours, every_12_hours, daily_9am, twice_daily,
+weekdays_9am, weekly_sunday_7am, or any 5-field cron (at most every 30 minutes). If the Mac
+was asleep through a slot, the schedule runs once when it wakes. Only one scheduler is
+active at a time, and runs left running by a crash are marked failed at the next start.
 
 The web server listens on 127.0.0.1 only (change the port with `JR_API_PORT`). Sign-in uses
 an HttpOnly, SameSite=Strict session cookie; every write needs a CSRF token and a same-origin

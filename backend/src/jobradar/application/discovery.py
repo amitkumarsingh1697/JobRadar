@@ -241,6 +241,13 @@ class _RunState:
     probed_roles: dict[uuid.UUID, list[RoleObs]] = field(default_factory=dict)
 
 
+TRIGGER_FOR = {
+    ActorKind.CLI: "cli",
+    ActorKind.WEB: "manual_web",
+    ActorKind.TELEGRAM: "manual_telegram",
+    ActorKind.SCHEDULER: "schedule",
+}
+
 # ------------------------------------------------------------------ service
 
 
@@ -270,6 +277,7 @@ class DiscoveryService:
         wikidata: bool | None = None,
         max_probes: int | None = None,
         board_lookup: bool = True,
+        schedule_id: str | None = None,
     ) -> DiscoveryRunView:
         prefs_view = self._preferences.current()
         prefs = prefs_view.prefs
@@ -289,7 +297,8 @@ class DiscoveryService:
                     Run(
                         id=state.run_id,
                         kind="company_discovery",
-                        trigger="cli" if actor.kind == ActorKind.CLI else "schedule",
+                        trigger=TRIGGER_FOR.get(actor.kind, "schedule"),
+                        schedule_id=_uuid(schedule_id) if schedule_id else None,
                         actor_kind=actor.kind.value,
                         params=params,
                         status="running",
@@ -304,6 +313,8 @@ class DiscoveryService:
                     session, actor, "discovery.run_started", "run", str(state.run_id), **params
                 )
         except IntegrityError as exc:
+            if "ux_runs_active_per_schedule" in str(exc.orig):
+                raise RunAlreadyActiveError("this schedule already has an active run") from exc
             raise RunAlreadyActiveError("a company discovery run is already active") from exc
 
         failed: list[str] = []
