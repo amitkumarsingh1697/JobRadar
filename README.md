@@ -45,7 +45,7 @@ uv run jobradar intake url https://careers.example.com/jobs/123
 uv run jobradar intake text --title "Java Lead" --company "Acme" < posting.txt
 
 # Company discovery (Phase 2B): find, verify and score companies; you approve
-uv run jobradar discover run                    # harvest signals, probe ATS boards, websites, Wikidata, score
+uv run jobradar discover run                    # harvest signals, look up ATS boards, probe them, websites, Wikidata, score
 uv run jobradar discover list                   # review queue, by relevance (nothing is auto-approved)
 uv run jobradar discover show <company-id>      # facts with sources and quotes, relevance breakdown
 uv run jobradar discover approve <company-id> --as priority

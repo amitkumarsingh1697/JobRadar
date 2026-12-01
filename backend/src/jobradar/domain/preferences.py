@@ -275,6 +275,8 @@ class Discovery(_Strict):
     max_website_fetches_per_run: Annotated[int, Field(ge=0, le=2000)] = 200
     max_wikidata_lookups_per_run: Annotated[int, Field(ge=0, le=2000)] = 200
     max_signals_per_run: Annotated[int, Field(ge=1, le=100_000)] = 20_000
+    max_board_lookups_per_run: Annotated[int, Field(ge=0, le=500)] = 40
+    board_lookup_retry_days: Annotated[int, Field(ge=1, le=3650)] = 30
     websites: bool = True
     wikidata: bool = True
     category_scores: dict[str, Score] = {

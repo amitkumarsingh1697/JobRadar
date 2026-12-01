@@ -637,3 +637,95 @@ def test_fuzzy_name_needs_corroboration(sessions: sessionmaker[Session]) -> None
     (candidate,) = d.merge_candidates()
     assert {candidate.a[1], candidate.b[1]} == {"Acme Robotics", "Acme Robotics Group"}
     assert candidate.signals["same_domain_label"] == "acmerobotics"
+
+
+# ------------------------------------------------------------------ board lookup
+
+
+def _lookup_counts(run: object) -> dict[str, object]:
+    return dict((s[0], s[2]) for s in run.stages)["lookup"]  # type: ignore[attr-defined]
+
+
+def test_lookup_finds_board_by_name_and_verifies_it_by_title(
+    sessions: sessionmaker[Session],
+) -> None:
+    router = Router({"boards-api.greenhouse.io/v1/boards/grafanalabs": js(STRONG)})
+    d = build(sessions, router)
+    PreferenceService(sessions).import_yaml(ACTOR, SKILLS)
+    signal(sessions, "Grafana Labs")  # a job-board signal: no ATS, no domain
+    run = d.run(ACTOR, **no_net())
+    assert run.status == "succeeded"
+    lookup = _lookup_counts(run)
+    assert lookup["found"] == 1 and lookup["found_greenhouse"] == 1
+    grafana = company(sessions, "Grafana Labs")
+    assert grafana.ats_status == "detected_supported_verified"
+    assert grafana.matching_vacancies == 3 and grafana.status == "suggested"
+    with sessions() as s:
+        board = s.scalar(select(CompanyBoard).where(CompanyBoard.company_id == grafana.id))
+        assert board is not None and board.board_token == "grafanalabs"
+        assert board.verification_status == "verified" and board.detected_via == "name_guess"
+        snap = s.scalar(select(CompanySnapshot).where(CompanySnapshot.company_id == grafana.id))
+        assert snap is not None and snap.source == "ats_lookup"
+        fact = s.scalar(
+            select(CompanyFact).where(
+                CompanyFact.company_id == grafana.id, CompanyFact.field == "board_lookup"
+            )
+        )
+        assert fact is not None and fact.value["found"] == "greenhouse:grafanalabs"
+        assert fact.quote == "title match: Senior Java Engineer"
+    # The board was fetched once; the probe stage does not fetch it again in the same run.
+    assert sum(c.startswith("boards-api.greenhouse.io") for c in router.calls) == 1
+
+
+def test_lookup_rejects_a_board_without_a_matching_title(sessions: sessionmaker[Session]) -> None:
+    other = gh_board(("Pastry Chef", "Paris, France"))
+    router = Router({"boards-api.greenhouse.io/v1/boards/acme": js(other)})
+    d = build(sessions, router)
+    signal(sessions, "Acme")
+    run = d.run(ACTOR, **no_net())
+    assert _lookup_counts(run)["rejected_no_title_match"] == 1
+    acme = company(sessions, "Acme")
+    with sessions() as s:
+        assert s.scalar(select(func.count()).select_from(CompanyBoard)) == 0
+        fact = s.scalar(select(CompanyFact).where(CompanyFact.field == "board_lookup"))
+        assert fact is not None and fact.company_id == acme.id and fact.value["found"] is None
+        assert "greenhouse:acme" in fact.value["tried"] and "lever:acme" in fact.value["tried"]
+
+
+def test_lookup_is_not_retried_within_the_window(sessions: sessionmaker[Session]) -> None:
+    router = Router({})
+    d = build(sessions, router)
+    signal(sessions, "Nowhere Corp")
+    first = d.run(ACTOR, **no_net())
+    assert _lookup_counts(first)["not_found"] == 1
+    assert len(router.calls) == 3  # "Corp" is a legal suffix: one token, three ATSs
+    router.calls.clear()
+    second = d.run(ACTOR, **no_net())
+    assert _lookup_counts(second).get("companies", 0) == 0 and not router.calls
+
+
+def test_lookup_board_owned_by_another_company_is_a_merge_candidate(
+    sessions: sessionmaker[Session],
+) -> None:
+    router = Router({"boards-api.greenhouse.io/v1/boards/globex": js(STRONG)})
+    d = build(sessions, router)
+    _seed_board(sessions, "Globex Holdings", "globex")
+    signal(sessions, "Globex")
+    run = d.run(ACTOR, **no_net())
+    assert _lookup_counts(run)["merge_candidates"] == 1
+    globex = company(sessions, "Globex")
+    with sessions() as s:
+        assert s.scalar(select(CompanyBoard).where(CompanyBoard.company_id == globex.id)) is None
+        assert s.scalar(select(func.count()).select_from(CompanyMergeCandidate)) == 1
+
+
+def test_lookup_can_be_switched_off(sessions: sessionmaker[Session]) -> None:
+    router = Router({"boards-api.greenhouse.io": js(STRONG)})
+    d = build(sessions, router)
+    signal(sessions, "Grafana Labs")
+    run = d.run(ACTOR, **no_net(board_lookup=False))
+    assert dict((s[0], s[1]) for s in run.stages)["lookup"] == "skipped"
+    PreferenceService(sessions).import_yaml(ACTOR, "discovery:\n  max_board_lookups_per_run: 0\n")
+    run = d.run(ACTOR, **no_net())
+    assert _lookup_counts(run)["reason"] == "lookup budget is 0"
+    assert not router.calls
