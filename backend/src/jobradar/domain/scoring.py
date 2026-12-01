@@ -419,7 +419,9 @@ def freshness_score(
 
 ELIGIBILITY_CERTAINTY = {
     IndiaEligibility.CONFIRMED: 100.0,
-    IndiaEligibility.LIKELY: 70.0,
+    # "Likely" usually rests on an aggregator's "worldwide" label, which live runs showed
+    # is often wrong; explicit India evidence should clearly outrank it.
+    IndiaEligibility.LIKELY: 55.0,
     IndiaEligibility.UNKNOWN: 30.0,
     IndiaEligibility.EXCLUDED: 0.0,
 }
