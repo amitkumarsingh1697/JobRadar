@@ -41,6 +41,10 @@ jobs:
         run: |
           uv python install 3.12
           uv sync --locked
+      - name: PostgreSQL 16 client (matches the server, for backup tests)
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Lint and format
         run: |
           uv run ruff check src tests migrations

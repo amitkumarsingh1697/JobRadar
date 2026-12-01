@@ -30,6 +30,7 @@ class Target:
     user: str
     password: str | None
     database: str
+    server_major: int | None = None  # the server's major version, when known
 
     @classmethod
     def from_url(cls, url: str) -> Target:
@@ -45,7 +46,10 @@ class Target:
     def with_database(self, name: str) -> Target:
         if not _NAME.match(name):
             raise PgToolError("bad database name")
-        return Target(self.host, self.port, self.user, self.password, name)
+        return Target(self.host, self.port, self.user, self.password, name, self.server_major)
+
+    def on_server(self, major: int | None) -> Target:
+        return Target(self.host, self.port, self.user, self.password, self.database, major)
 
 
 class PgTools:
@@ -54,19 +58,48 @@ class PgTools:
             raise PgToolError("bad container name")
         self._container = container
         self._timeout = timeout_s
+        self._local_major: int | None = None
 
-    def mode(self) -> str:
-        if shutil.which("pg_dump") and shutil.which("pg_restore"):
+    def local_major(self) -> int | None:
+        """Major version of the local pg_dump (None when unknown)."""
+        if self._local_major is None:
+            try:
+                out = subprocess.run(
+                    ["pg_dump", "--version"],  # noqa: S607 (same lookup as the dump itself)
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                ).stdout.decode("ascii", "replace")
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            match = re.search(r"(\d+)(?:\.\d+)?", out)
+            self._local_major = int(match.group(1)) if match else None
+        return self._local_major
+
+    def mode(self, server_major: int | None = None) -> str:
+        """local, docker or missing. A local client of another major version than the
+        server is skipped in favour of the container: pg_dump 17 writes settings that a
+        PostgreSQL 16 server rejects on restore."""
+        local = bool(shutil.which("pg_dump") and shutil.which("pg_restore"))
+        docker = bool(self._container and shutil.which("docker"))
+        client = self.local_major() if local and server_major else None
+        if local and (client is None or client == server_major):
             return "local"
-        if self._container and shutil.which("docker"):
+        if docker:
             return "docker"
-        return "missing"
+        if local and client is not None and server_major is not None and client > server_major:
+            raise PgToolError(
+                f"the local pg_dump is version {client} but the database is PostgreSQL "
+                f"{server_major}; install the version {server_major} client or set "
+                "JR_DB_CONTAINER so the database's own tools are used"
+            )
+        return "local" if local else "missing"
 
     def _command(
         self, tool: str, target: Target, args: list[str]
     ) -> tuple[list[str], dict[str, str]]:
         env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
-        mode = self.mode()
+        mode = self.mode(target.server_major)
         if mode == "local":
             if target.password:
                 env["PGPASSWORD"] = target.password

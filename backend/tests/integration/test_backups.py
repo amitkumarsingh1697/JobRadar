@@ -232,3 +232,24 @@ def test_nightly_schedule_backs_up_tests_and_alerts_on_failure(
     broken = BackupService(sessions, migrated, data_dir, no_key, PgTools(), clock=lambda: NOW)
     failed = run_once(broken)
     assert failed.startswith("failed:") and alerts and "Nightly backup failed" in alerts[0][1]
+
+
+def test_client_version_mismatch_prefers_the_container(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    tools = PgTools(container="jobradar-postgres")
+    tools._local_major = 17
+    assert tools.mode(16) == "docker"  # pg_dump 17 archives do not restore into 16
+    assert tools.mode(17) == "local" and tools.mode(None) == "local"
+    lone = PgTools()
+    lone._local_major = 17
+    with pytest.raises(PgToolError, match="version 17 but the database is PostgreSQL 16"):
+        lone.mode(16)
+    lone._local_major = 15
+    assert lone.mode(16) == "local"  # pg_dump itself explains that it is too old
+    target = Target.from_url("postgresql://jr@h/db").on_server(16)
+    assert target.with_database("other").server_major == 16
+
+
+def test_local_major_reads_the_installed_client() -> None:
+    major = PgTools().local_major()
+    assert major is not None and major >= 12

@@ -106,7 +106,7 @@ class BackupService:
 
     def create(self, actor: Actor, *, prune: bool = True) -> BackupResult:
         key = self._key()
-        target = Target.from_url(_libpq(self._url))
+        target = self._target()
         try:
             dump = self._tools.dump(target)
         except PgToolError as exc:
@@ -202,7 +202,7 @@ class BackupService:
         try:
             with admin.connect() as conn:
                 conn.execute(text(f'CREATE DATABASE "{scratch}"'))
-            target = Target.from_url(_libpq(self._url)).with_database(scratch)
+            target = self._target().with_database(scratch)
             try:
                 self._tools.restore(target, dump, clean=False)
             except PgToolError as exc:
@@ -249,7 +249,7 @@ class BackupService:
         dump, payload_files, manifest = self._open(backup)
         if hashlib.sha256(dump).hexdigest() != manifest.get("db_sha256"):
             raise BackupError("The backup is damaged (checksum mismatch). Nothing was changed.")
-        target = Target.from_url(_libpq(self._url))
+        target = self._target()
         try:
             self._tools.restore(target, dump, clean=True)
         except PgToolError as exc:
@@ -320,6 +320,15 @@ class BackupService:
     def _counts(self) -> dict[str, int]:
         with self._sessions() as session:
             return _count(session.connection())
+
+    def _target(self) -> Target:
+        target = Target.from_url(_libpq(self._url))
+        try:
+            with self._sessions() as session:
+                number = session.scalar(text("SHOW server_version_num"))
+        except Exception:  # the dump itself will report an unreachable server
+            return target
+        return target.on_server(int(number) // 10000 if number else None)
 
     def _revision(self) -> str | None:
         with self._sessions() as session:
