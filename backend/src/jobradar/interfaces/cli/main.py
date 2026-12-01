@@ -1662,3 +1662,37 @@ def backup_restore(
         return
     typer.echo(f"Restored {result.name}. Rows: "
                + ", ".join(f"{k} {v}" for k, v in sorted(result.tables.items())))  # fmt: skip
+
+
+# ------------------------------------------------------------------ doctor
+
+_MARK = {"ok": ("OK  ", typer.colors.GREEN), "warn": ("WARN", typer.colors.YELLOW),
+         "fail": ("FAIL", typer.colors.RED), "skip": ("--  ", None)}  # fmt: skip
+
+
+@app.command("purge")
+def purge() -> None:
+    """Delete expired transient data now (also runs before each nightly backup)."""
+    removed = services().retention.purge()
+    for kind, count in removed.items():
+        typer.echo(f"{kind:<16} {count}")
+    typer.echo(f"Removed {sum(removed.values())} expired rows. Your own records are untouched.")
+
+
+@app.command("doctor")
+def doctor() -> None:
+    """Check everything JobRadar depends on. Exits 1 if anything is broken."""
+    from jobradar.application.doctor import worst  # noqa: PLC0415
+
+    report = services().doctor.run()
+    for check in report:
+        label, colour = _MARK.get(check.level, ("?   ", None))
+        typer.secho(f"{label}  {check.name:<12} {check.detail}", fg=colour)
+        if check.hint and check.level != "ok":
+            typer.echo(f"{'':18}{check.hint}")
+    overall = worst(report)
+    typer.echo("")
+    typer.echo({"ok": "All good.", "warn": "Working, with warnings above.",
+                "fail": "Something is broken; see FAIL above."}[overall])  # fmt: skip
+    if overall == "fail":
+        raise typer.Exit(code=1)
