@@ -184,14 +184,16 @@ def fitness(
     if job_terms and profile_skills:
         matched = sorted(t for t in job_terms if _owner_has(t, profile_skills))
         missing = sorted(job_terms - set(matched))
-        comps.append(
-            Component(
-                "skills",
-                len(matched) / len(job_terms),
-                weights["skills"],
-                [f"matched: {', '.join(matched) or 'none'}"],
-            )
-        )
+        share = len(matched) / len(job_terms)
+        evidence = [f"matched: {', '.join(matched) or 'none'}"]
+        core = {fold(s) for s in prefs.profile.core_skills}
+        if core:
+            core_hits = sorted(t for t in job_terms if _owner_has(t, core))
+            share = 0.5 * share + (0.5 if core_hits else 0.0)
+            evidence.append(f"core stack: {', '.join(core_hits) or 'not named'}")
+            if not core_hits:
+                gaps.append("job does not name your core stack")
+        comps.append(Component("skills", share, weights["skills"], evidence))
         gaps += [f"skill not in profile: {m}" for m in missing]
     else:
         reason = (
@@ -275,6 +277,11 @@ def fitness(
     score = None
     if coverage > 0:
         score = round(100 * sum(c.weight * (c.score or 0) for c in known) / coverage, 1)
+    if score is not None and role_evidence.startswith("specialization outside"):
+        cap = prefs.roles.off_target_fitness_cap
+        if score > cap:
+            score = float(cap)
+            gaps.append(f"Fitness capped at {cap:g}: {role_evidence}")
     return FitnessResult(
         score, round(coverage, 3), comps, gaps, coverage < prefs.low_evidence_coverage
     )
@@ -287,6 +294,16 @@ def _owner_has(term: str, skills: set[str]) -> bool:
 
 def _role_alignment(title: str, prefs: Preferences) -> tuple[float, str]:
     t = f" {fold(title)} "
+    off = next(
+        (
+            word
+            for word in prefs.roles.off_target
+            if re.search(rf"(?<![a-z0-9]){re.escape(fold(word))}(?![a-z0-9])", t)
+        ),
+        None,
+    )
+    if off and not re.search(r"\b(java|backend|llm|agentic)\b", t):
+        return 0.2, f"specialization outside your track: '{off}'"
     for family, phrases in prefs.roles.families.items():
         for phrase in phrases:
             words = fold(phrase).split()
