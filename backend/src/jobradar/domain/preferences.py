@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 Weight = Annotated[float, Field(ge=0, le=100)]
 Score = Annotated[float, Field(ge=0, le=100)]
 
-SCORING_VERSION = "2.0.0"
+SCORING_VERSION = "2.1.0"
 
 
 class _Strict(BaseModel):
@@ -58,6 +58,39 @@ class RoleTargets(_Strict):
             "applied ai",
         ],
     }
+    # Specializations outside the owner's track. A title naming one (and no strong target
+    # phrase such as "java") gets a low role score and caps Fitness, however many of the
+    # job's technologies the owner knows. Matched as whole words or phrases.
+    off_target: list[str] = [
+        "security",
+        "secops",
+        "detection",
+        "threat",
+        "value engineer",
+        "analytics",
+        "data scientist",
+        "data analyst",
+        "solutions engineer",
+        "solutions architect",
+        "sales engineer",
+        "support engineer",
+        "customer engineer",
+        "qa",
+        "test engineer",
+        "sdet",
+        "network engineer",
+        "hardware",
+        "firmware",
+        "embedded",
+        "ios",
+        "android",
+        "mobile",
+        "mechanical",
+        "electrical",
+        "clinical",
+        "pharma",
+    ]
+    off_target_fitness_cap: Annotated[float, Field(ge=0, le=100)] = 50
     excluded_families: dict[str, list[str]] = {
         "junior": [
             "intern",
@@ -224,6 +257,9 @@ class ProfileSignals(_Strict):
     """What the owner can evidence. Seeded privately; empty in the public repo."""
 
     skills: list[str] = []
+    # The stack the owner wants to work in. When set, half of the skills score is whether
+    # the job names any of these, so a broad skills list does not match every job.
+    core_skills: list[str] = []
     domains: list[str] = []
     has_leadership: bool = False
     education: list[str] = []

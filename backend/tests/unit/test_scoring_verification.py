@@ -304,3 +304,56 @@ def test_education_needs_a_real_degree_mention(text: str, counts: bool) -> None:
     r = fitness("Senior Engineer", text, NO_EXP, PROFILE)
     edu = next(c for c in r.components if c.name == "education")
     assert edu.known is counts
+
+
+# ------------------------------------------------------------------ broad profiles (2.1.0)
+
+_BROAD = Preferences.model_validate(
+    {
+        "profile": {
+            "skills": ["Java", "Spring Boot", "Python", "AWS", "Kubernetes", "React", "SQL"],
+            "core_skills": ["Java", "Spring Boot"],
+            "has_leadership": True,
+        }
+    }
+)
+_NO_YEARS = ExperienceReq(None, None, None)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Staff Security Engineer, Detection & Response",
+        "Senior Value Engineer - AI & Process Optimization",
+        "Analytics Lead, Full Stack",
+        "Senior iOS Engineer",
+        "QA Lead",
+    ],
+)
+def test_off_target_specialization_caps_fitness(title: str) -> None:
+    result = fitness(title, "Python, AWS, Kubernetes, React and SQL.", _NO_YEARS, _BROAD)
+    assert result.fitness is not None and result.fitness <= 50
+    role = next(c for c in result.components if c.name == "role")
+    assert role.score == 0.2 and "outside your track" in role.evidence[0]
+
+
+def test_java_title_is_not_off_target_even_with_a_specialist_word() -> None:
+    result = fitness(
+        "Senior Java Engineer, Security Platform", "Java, Spring Boot.", _NO_YEARS, _BROAD
+    )
+    role = next(c for c in result.components if c.name == "role")
+    assert role.score == 1.0 and (result.fitness or 0) > 80
+
+
+def test_core_stack_separates_jobs_a_broad_profile_would_all_match() -> None:
+    java = fitness("Senior Software Engineer", "Java, Spring Boot, AWS and SQL.", _NO_YEARS, _BROAD)
+    other = fitness("Senior Software Engineer", "Python, React, AWS and SQL.", _NO_YEARS, _BROAD)
+    assert java.fitness == 100 and other.fitness is not None and other.fitness < 75
+    assert "job does not name your core stack" in other.gaps
+
+
+def test_without_core_skills_the_skills_share_is_unchanged() -> None:
+    prefs = Preferences.model_validate({"profile": {"skills": ["Python", "React"]}})
+    result = fitness("Senior Software Engineer", "Python and React.", _NO_YEARS, prefs)
+    skills = next(c for c in result.components if c.name == "skills")
+    assert skills.score == 1.0
