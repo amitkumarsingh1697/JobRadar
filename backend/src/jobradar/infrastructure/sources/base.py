@@ -18,6 +18,7 @@ from enum import StrEnum
 from typing import Any, ClassVar, Protocol
 
 from jobradar.domain.jobs import NormalizedJob, RejectedRecord
+from jobradar.domain.text import repair_mojibake
 from jobradar.infrastructure.net.safe_fetch import SafeFetcher
 
 
@@ -140,5 +141,5 @@ def to_decimal(value: Any, *, zero_is_unknown: bool = True) -> Decimal | None:
 
 def text_or_none(value: Any) -> str | None:
     if isinstance(value, str) and value.strip():
-        return value.strip()
+        return repair_mojibake(value.strip())
     return None

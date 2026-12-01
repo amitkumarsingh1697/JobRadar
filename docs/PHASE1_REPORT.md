@@ -8,7 +8,7 @@ Date: 1 Dec 2026 (IST). Branch `phase-1/discovery-foundation`.
 |---|---|---|
 | Fixture tests green | **Done** | 159 tests pass locally (unit + integration on PostgreSQL 16). CI runs the same suite on every PR. |
 | Idempotency proven | **Done** | `test_rerun_is_idempotent`: a second identical run adds 0 jobs, 0 observations, 0 raw payloads, 0 signals and 0 review candidates. |
-| Live probe table with real counts and timestamps | **Pending: needs the owner's Mac** | The build container's network policy blocks the job APIs (HTTP 403 from the egress proxy for all 7 hosts). `jobradar probe` is ready and is run on the Mac as the first deployment step. Until then **no source is claimed as live-verified.** |
+| Live probe table with real counts and timestamps | **Done 1 Dec 2026 on the owner's Mac** | All 7 targets passed. See "Live probe" below. |
 
 ## What was built
 - **Project:** Python 3.12 package with a `uv.lock` (56 packages resolved), ruff, mypy strict, import-linter contracts for the module boundaries in ARCHITECTURE.md §2, and a GitHub Actions CI workflow that also runs `pip-audit` and `alembic check`.
@@ -57,3 +57,22 @@ Every file under `backend/tests/fixtures/sources/` is **synthetic** and is label
 - Eligibility, scoring and verification (Phase 2).
 - Celery, the scheduler, the API and Telegram (Phase 4). Runs execute in-process from the CLI for now.
 - Docker Compose (Phase 4).
+
+
+## Live probe (owner's Mac, 1 Dec 2026, 04:30–04:31 UTC)
+
+Real requests from the owner's MacBook (macOS 27.2.1, Apple M5 Pro). Counts are what each API returned at that time.
+
+| Target | Result | ms | Payloads | Jobs | Rejected |
+|---|---|---|---|---|---|
+| himalayas | PASS | 10175 | 5 | 100 | 0 |
+| remoteok | PASS | 5843 | 1 | 100 | 0 |
+| wwr | PASS | 17741 | 4 | 490 | 0 |
+| remotive | PASS | 2257 | 1 | 15 | 0 |
+| greenhouse:stripe | PASS | 4138 | 1 | 769 | 0 |
+| ashby:openai | PASS | 2211 | 1 | 865 | 0 |
+| lever:palantir | PASS | 7956 | 1 | 299 | 0 |
+
+Field coverage worth knowing: Greenhouse (Stripe) gives no structured remote/region data (remote type known for 15 %, eligibility evidence 0 %), so those jobs depend on location text and descriptions. Salary is absent from WWR, Remotive, Greenhouse and Lever; Ashby (78 %), Himalayas (65 %) and RemoteOK (35 %) carry it.
+
+Lever passed its probe and was enabled. First live run (four boards): 705 jobs normalized, 0 rejected, 0 source failures, 20.4 s. All 159 tests passed on the Mac.

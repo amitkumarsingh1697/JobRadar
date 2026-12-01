@@ -562,7 +562,7 @@ def _print_run(view: RunView) -> None:
         extra = s.skip_reason or s.error_detail or ""
         typer.echo(
             f"  {s.source_key:<11} {s.status:<9} fetched={s.fetched} normalized={s.normalized} "
-            f"rejected={s.rejected} dedup={s.deduplicated} retained={s.retained} "
+            f"rejected={s.rejected} already_known={s.deduplicated} kept={s.retained} "
             f"{s.duration_ms} ms {extra}"
         )
     typer.echo("Stages:")

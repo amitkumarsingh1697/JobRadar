@@ -237,7 +237,7 @@ class ExportService:
                 .join(RunJob, RunJob.job_id == Job.id)
                 .join(Company, Company.id == Job.company_id)
                 .where(RunJob.run_id == rid)
-                .order_by(Job.priority.desc().nulls_last())
+                .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
             ).all()
             counts: dict[str, int] = {}
             reject_reasons: dict[str, int] = {}

@@ -20,6 +20,40 @@ _COMPANY_SUFFIXES = re.compile(
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 
+# UTF-8 text that was decoded as Windows-1252/Latin-1 somewhere upstream ("youâ€™ll").
+_CP1252_EXTRA = (
+    "\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d"
+    "\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u017e\u0178"
+)
+_MOJIBAKE = re.compile(f"[\u00c2-\u00f4][\u0080-\u00bf{_CP1252_EXTRA}]{{1,3}}")
+# What is left when the invisible middle bytes were already stripped: "youâll", "donât".
+_LOST_APOSTROPHE = re.compile(r"(?<=[A-Za-z])\u00e2(?=(?:ll|s|t|re|ve|d|m)\b)")
+
+
+def _repair_segment(match: re.Match[str]) -> str:
+    seg = match.group(0)
+    raw = bytearray()
+    for ch in seg:
+        try:
+            raw += ch.encode("cp1252")
+        except UnicodeEncodeError:
+            if ord(ch) > 0xFF:
+                return seg
+            raw.append(ord(ch))
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return seg
+
+
+def repair_mojibake(text: str) -> str:
+    """Undo double-encoded UTF-8 piece by piece; text that is already correct is unchanged."""
+    if not text or not any("\u00c2" <= c <= "\u00f4" for c in text):
+        return text
+    fixed = _MOJIBAKE.sub(_repair_segment, text)
+    return _LOST_APOSTROPHE.sub("\u2019", fixed)
+
+
 def html_to_text(markup: str | None) -> str:
     """Extract readable text. Scripts, styles and iframes are dropped; nothing is executed.
 
@@ -27,6 +61,7 @@ def html_to_text(markup: str | None) -> str:
     """
     if not markup:
         return ""
+    markup = repair_mojibake(markup)
     if "&lt;" in markup and "<" not in markup:
         markup = html.unescape(markup)
     tree = HTMLParser(markup)
