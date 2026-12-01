@@ -42,9 +42,11 @@ Fixes made between runs:
   - Summary sentences that repeat a bullet are dropped.
   - Cover-letter headings sit on their own line.
   - AI-trainer contract roles are excluded.
-- **PR #11:**
-  - New built-in excluded role groups now reach stored preferences.
-  - Model paragraphs no longer replace all of the owner's cover-letter evidence: at most 2 are kept, repeats are dropped, and the rest of the slots go to the owner's own paragraphs.
+- **PR #11:** new built-in excluded role groups now reach stored preferences, which got the AI-trainer job rejected on the Mac.
+- **PR #12:**
+  - A cover letter keeps at most 1 model paragraph, and the owner's own evidence paragraphs fill the other slots.
+  - For manager, lead and head titles, claims tagged leadership, hiring or mentoring rank like a matching technology.
+  - The model no longer receives summary claims for a cover letter, so it can't repeat the opening's "7+ years".
 
 ## Known limits
 

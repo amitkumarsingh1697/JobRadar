@@ -674,7 +674,9 @@ def _require_owner(actor: Actor) -> None:
 def _claims_for(profile: Profile, kind: str, job: JobContext) -> list[Claim]:
     """Only the claims this material can use, most relevant first (data minimization)."""
     if kind == "cover_letter":
-        wanted = ("cover", "experience", "project", "summary")
+        # No summary claims: the letter's opening already says who the owner is, and a
+        # model paragraph restating "7+ years" only repeats it.
+        wanted: tuple[str, ...] = ("cover", "experience", "project")
         limit = 14
     else:
         wanted = ("summary", "experience", "project", "skills")
