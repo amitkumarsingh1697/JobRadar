@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 Weight = Annotated[float, Field(ge=0, le=100)]
 Score = Annotated[float, Field(ge=0, le=100)]
 
-SCORING_VERSION = "2.1.0"
+SCORING_VERSION = "2.2.0"
 
 
 class _Strict(BaseModel):

@@ -357,3 +357,10 @@ def test_without_core_skills_the_skills_share_is_unchanged() -> None:
     result = fitness("Senior Software Engineer", "Python and React.", _NO_YEARS, prefs)
     skills = next(c for c in result.components if c.name == "skills")
     assert skills.score == 1.0
+
+
+def test_confirmed_india_clearly_outranks_likely() -> None:
+    args = (80.0, 2, (50.0, "unknown"), (100.0, "fresh"))
+    confirmed = priority(*args, IndiaEligibility.CONFIRMED, None, Preferences())
+    likely = priority(*args, IndiaEligibility.LIKELY, None, Preferences())
+    assert confirmed.priority - likely.priority >= 4.5

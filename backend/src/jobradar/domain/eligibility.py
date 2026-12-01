@@ -72,6 +72,9 @@ _TITLE_REGION = re.compile(
     rf"(?<![a-z])(?P<a>{_REGION_WORDS})(?![a-z])[\s\-–:/,()]*(remote|only|based)\b|"
     rf"\b(remote|only)\b[\s\-–:/,()]*(?<![a-z])(?P<b>{_REGION_WORDS})(?![a-z])"
 )
+# A region as the title's last part: "Engineer - Canada", "Engineer (Germany)",
+# "Engineer, UK". Postings use this for a country-specific opening.
+_TITLE_TRAILING_REGION = re.compile(rf"[\-–,(|/]\s*(?P<c>{_REGION_WORDS})\s*\)?\s*$")
 _INDIA_TEXT = re.compile(r"\b(india|indian)\b")
 _REMOTE_INDIA_DESC = re.compile(
     r"(remote[^.\n]{0,40}\bindia\b|\bindia\b[^.\n]{0,40}remote|work from anywhere in india|"
@@ -156,8 +159,11 @@ def india_eligibility(
 
 
 def _title_region(raw: str, folded: str) -> bool:
-    for m in _TITLE_REGION.finditer(folded):
-        region = m.group("a") or m.group("b") or ""
+    matches = [m.group("a") or m.group("b") or "" for m in _TITLE_REGION.finditer(folded)]
+    trailing = _TITLE_TRAILING_REGION.search(folded)
+    if trailing:
+        matches.append(trailing.group("c"))
+    for region in matches:
         # "us" must be written as a country code ("US", "U.S."), not the word "us".
         if region == "us" and not re.search(r"\bU\.?S\b", raw):
             continue

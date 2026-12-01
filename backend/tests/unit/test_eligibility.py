@@ -278,6 +278,19 @@ def test_several_rejection_reasons_are_all_reported() -> None:
         ("Senior Engineer (Remote - US or India)", (), IndiaEligibility.CONFIRMED),
         ("Senior Engineer (Remote, APAC or EU)", (), IndiaEligibility.UNKNOWN),
         ("Senior Engineer", ("Anywhere in the World",), IndiaEligibility.LIKELY),
+        # A country as the title's last part (live run, 1 Dec 2026).
+        (
+            "Senior Software Developer, Agentic AI - Canada",
+            ("Worldwide",),
+            IndiaEligibility.EXCLUDED,
+        ),
+        ("Backend Engineer (Germany)", ("Anywhere",), IndiaEligibility.EXCLUDED),
+        ("Platform Engineer, UK", (), IndiaEligibility.EXCLUDED),
+        ("Senior Engineer - EMEA", ("Worldwide",), IndiaEligibility.EXCLUDED),
+        ("Payments Engineer - US", ("Worldwide",), IndiaEligibility.EXCLUDED),
+        ("Senior Engineer - India", (), IndiaEligibility.CONFIRMED),
+        ("Senior Engineer, Canada Payments Team", ("Worldwide",), IndiaEligibility.LIKELY),
+        ("Engineer for us", ("Worldwide",), IndiaEligibility.LIKELY),
     ],
 )
 def test_title_region_restriction(
