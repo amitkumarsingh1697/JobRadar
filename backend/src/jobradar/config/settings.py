@@ -37,6 +37,17 @@ class Settings(BaseSettings):
         description="Exports and reports are written here (git-ignored, owner-only files).",
     )
     auto_export: bool = True
+    llm_base_url: str = Field(
+        default="http://localhost:11434",
+        description="Local Ollama server. From Docker use http://host.docker.internal:11434.",
+    )
+    llm_model: str = "llama3.1:8b"
+    llm_timeout_s: float = 300.0
+    llm_enabled: bool = True
+    llm_allowed_hosts: str = Field(
+        default="",
+        description="Extra local hostnames for the model server, comma-separated.",
+    )
     log_level: str = "INFO"
     log_json: bool = False
 

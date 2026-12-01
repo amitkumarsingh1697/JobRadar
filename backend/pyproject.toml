@@ -20,6 +20,7 @@ dependencies = [
   "typer==0.29.3",
   "pyyaml==6.0.4",
   "openpyxl==3.1.5",
+  "python-docx==1.2.0",
 ]
 
 [project.scripts]

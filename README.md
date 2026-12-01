@@ -52,7 +52,22 @@ uv run jobradar discover approve <company-id> --as priority
 uv run jobradar discover reject <company-id> --reason no_india
 uv run jobradar discover add https://jobs.lever.co/<company>   # seed a company yourself
 uv run jobradar discover merges                 # possible duplicates to merge or keep separate
+
+# Career materials (Phase 3): only facts from your approved claim profile
+uv run jobradar profile import data/profile/profile.yaml   # private; see docs/examples/profile.example.yaml
+uv run jobradar profile approve 1               # only the approved revision feeds materials
+uv run jobradar materials llm                   # is the local model (Ollama) reachable?
+uv run jobradar materials generate <job-id>     # India 2-page + US 1-page resume + cover letter (DOCX)
+uv run jobradar materials generate <job-id> --no-llm   # your approved wording only, no model
+uv run jobradar materials eval --top 10         # top eligible jobs, one per company, with a summary
 ```
+
+Every generated sentence must cite claims from your profile. Numbers, employers and
+technologies it names must appear in those claims; anything else is rejected and replaced
+by your approved wording. The model runs locally (`JR_LLM_BASE_URL`, default
+`http://localhost:11434`, model `JR_LLM_MODEL`, default `llama3.1:8b`); remote model
+servers are refused. LibreOffice, if installed, checks page counts; otherwise pages are
+reported as "not checked".
 
 Live probe of every source (writes a timestamped report to `probe-reports/`):
 
