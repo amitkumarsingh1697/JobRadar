@@ -851,3 +851,30 @@ class LlmCache(Base):
     output: Mapped[dict[str, Any]] = mapped_column(default=dict)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
     expires_at: Mapped[datetime] = _ts()
+
+
+# ------------------------------------------------------------------ Phase 4: web access
+
+
+class OwnerAccount(Base):
+    """The single owner's web login. Exactly one row (id = 1); set from the host CLI."""
+
+    __tablename__ = "owner_account"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64))
+    password_hash: Mapped[str] = mapped_column(Text)  # scrypt, salted; never the password
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (CheckConstraint("id = 1", name="single_owner"),)
+
+
+class WebSession(Base):
+    """A browser session. Only the SHA-256 of the cookie value is stored."""
+
+    __tablename__ = "web_session"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    token_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    last_seen_at: Mapped[datetime] = _ts(server_default=func.now())
+    expires_at: Mapped[datetime] = _ts()
+    revoked_at: Mapped[datetime | None] = _ts(nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(200), nullable=True)

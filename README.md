@@ -62,7 +62,16 @@ uv run jobradar materials generate <job-id> --no-llm   # your approved wording o
 # Cover letters use your own paragraphs (ranked for the job). Set JR_LLM_COVER_LETTERS=true
 # to let the local model write one extra paragraph as well.
 uv run jobradar materials eval --top 10         # top eligible jobs, one per company, with a summary
+
+# Web (Phase 4): http://127.0.0.1:8765, this machine only
+uv run jobradar auth set-password               # once; asks for a username and a 12+ char password
+uv run jobradar api                             # serves the API (/api/v1) and the owner page
+uv run jobradar auth sign-out-all               # end every browser session
 ```
+
+The web server listens on 127.0.0.1 only (change the port with `JR_API_PORT`). Sign-in uses
+an HttpOnly, SameSite=Strict session cookie; every write needs a CSRF token and a same-origin
+request; failed sign-ins are rate limited. The password can only be set from the host shell.
 
 Every generated sentence must cite claims from your profile. Numbers, employers and
 technologies it names must appear in those claims; anything else is rejected and replaced

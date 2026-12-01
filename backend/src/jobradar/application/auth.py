@@ -1,0 +1,288 @@
+"""Owner login for the web interface (API_CONVENTIONS.md §2, SECURITY.md §5).
+
+JobRadar has exactly one user. The password is set from the host shell (`jobradar auth
+set-password`), never over the network. A login returns an opaque 256-bit session token;
+only its SHA-256 is stored. Failed logins are rate limited.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import secrets
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from jobradar.application.actor import Actor, ActorKind
+from jobradar.application.audit import record as audit
+from jobradar.application.errors import AppError, ValidationFailedError
+from jobradar.infrastructure.db.models import OwnerAccount, WebSession
+from jobradar.infrastructure.db.session import transaction
+
+MIN_PASSWORD = 12
+MAX_PASSWORD = 256
+IDLE_TIMEOUT = timedelta(days=7)
+ABSOLUTE_TIMEOUT = timedelta(days=30)
+TOUCH_EVERY = timedelta(minutes=5)
+# scrypt cost: ~64 MiB, ~0.1 s; the format records it so it can be raised later.
+_SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2**16, 8, 1
+_DUMMY_HASH: str | None = None
+
+
+class NotAuthenticatedError(AppError):
+    code = "not_authenticated"
+
+
+class RateLimitedError(AppError):
+    code = "rate_limited"
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__("Too many failed sign-ins. Try again later.")
+        self.retry_after_s = retry_after_s
+
+
+@dataclass(frozen=True, slots=True)
+class SessionView:
+    id: str
+    created_at: datetime
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class LoginResult:
+    token: str  # goes into the cookie only; never logged
+    session: SessionView
+
+
+class FailureLimiter:
+    """Failed-login limiter: per client key and global, in a sliding window (in memory).
+
+    One process serves the API on the owner's machine, so memory is enough; a restart
+    clears the counters, which only helps the owner.
+    """
+
+    def __init__(
+        self,
+        per_key: int = 5,
+        per_key_window_s: int = 15 * 60,
+        global_max: int = 20,
+        global_window_s: int = 60 * 60,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._per_key, self._key_window = per_key, per_key_window_s
+        self._global_max, self._global_window = global_max, global_window_s
+        self._clock = clock
+        self._by_key: dict[str, deque[float]] = {}
+        self._all: deque[float] = deque()
+        self._lock = threading.Lock()
+
+    def check(self, key: str) -> None:
+        with self._lock:
+            now = self._clock()
+            self._prune(now)
+            hits = self._by_key.get(key, deque())
+            if len(hits) >= self._per_key:
+                raise RateLimitedError(int(hits[0] + self._key_window - now) + 1)
+            if len(self._all) >= self._global_max:
+                raise RateLimitedError(int(self._all[0] + self._global_window - now) + 1)
+
+    def fail(self, key: str) -> None:
+        with self._lock:
+            now = self._clock()
+            self._by_key.setdefault(key, deque()).append(now)
+            self._all.append(now)
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._by_key.pop(key, None)
+
+    def _prune(self, now: float) -> None:
+        for key in list(self._by_key):
+            hits = self._by_key[key]
+            while hits and hits[0] <= now - self._key_window:
+                hits.popleft()
+            if not hits:
+                del self._by_key[key]
+        while self._all and self._all[0] <= now - self._global_window:
+            self._all.popleft()
+
+
+class AuthService:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        limiter: FailureLimiter | None = None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._sessions = sessions
+        self._limiter = limiter or FailureLimiter()
+        self._now = now
+
+    def ping(self) -> bool:
+        """True when the database answers (readiness check)."""
+        try:
+            with self._sessions() as session:
+                session.execute(select(1))
+        except Exception:
+            return False
+        return True
+
+    # ------------------------------------------------------------- owner account
+
+    def has_owner(self) -> bool:
+        with self._sessions() as session:
+            return session.get(OwnerAccount, 1) is not None
+
+    def set_password(self, actor: Actor, username: str, password: str) -> None:
+        """Create or change the owner's login. Host shell only; ends every web session."""
+        if actor.kind is not ActorKind.CLI:
+            raise ValidationFailedError("the password can only be set from the host shell")
+        username = username.strip()
+        if not (1 <= len(username) <= 64) or not username.isprintable():
+            raise ValidationFailedError("username must be 1-64 printable characters")
+        if not (MIN_PASSWORD <= len(password) <= MAX_PASSWORD):
+            raise ValidationFailedError(
+                f"password must be {MIN_PASSWORD}-{MAX_PASSWORD} characters"
+            )
+        if password.lower() == username.lower():
+            raise ValidationFailedError("password must differ from the username")
+        hashed = hash_password(password)
+        with transaction(self._sessions) as session:
+            row = session.get(OwnerAccount, 1)
+            if row is None:
+                session.add(OwnerAccount(id=1, username=username, password_hash=hashed))
+            else:
+                row.username, row.password_hash = username, hashed
+                row.updated_at = self._now()
+            session.execute(
+                update(WebSession)
+                .where(WebSession.revoked_at.is_(None))
+                .values(revoked_at=self._now())
+            )
+            audit(session, actor, "auth.password_set", "owner", "1")
+
+    # ------------------------------------------------------------------ sessions
+
+    def login(
+        self, username: str, password: str, *, client_key: str, user_agent: str | None = None
+    ) -> LoginResult:
+        """Check the credentials; on success return a new session token.
+
+        The error never says whether the username or the password was wrong.
+        """
+        self._limiter.check(client_key)
+        with self._sessions() as session:
+            owner = session.get(OwnerAccount, 1)
+            stored = owner.password_hash if owner else _dummy_hash()
+            name_ok = owner is not None and hmac.compare_digest(
+                owner.username.encode(), username.strip().encode()
+            )
+            # Always verify (even for a wrong name) so timing does not reveal the username.
+            password_ok = verify_password(password[:MAX_PASSWORD], stored)
+        if not (owner and name_ok and password_ok):
+            self._limiter.fail(client_key)
+            raise NotAuthenticatedError("Sign-in failed. Check the username and password.")
+        self._limiter.reset(client_key)
+        token = secrets.token_urlsafe(32)
+        now = self._now()
+        with transaction(self._sessions) as session:
+            row = WebSession(
+                token_sha256=_sha(token),
+                created_at=now,
+                last_seen_at=now,
+                expires_at=now + ABSOLUTE_TIMEOUT,
+                user_agent=(user_agent or "")[:200] or None,
+            )
+            session.add(row)
+            session.flush()
+            audit(session, Actor(ActorKind.WEB, str(row.id)), "auth.login", "session", str(row.id))
+            view = SessionView(str(row.id), now, row.expires_at)
+            # Old sessions are kept 30 days after they end, then removed.
+            session.execute(
+                delete(WebSession).where(WebSession.expires_at < now - ABSOLUTE_TIMEOUT)
+            )
+        return LoginResult(token, view)
+
+    def authenticate(self, token: str | None) -> SessionView:
+        """The live session for a cookie value, or NotAuthenticatedError."""
+        if not token or len(token) > 100:
+            raise NotAuthenticatedError("Sign in first.")
+        now = self._now()
+        with transaction(self._sessions) as session:
+            row = session.scalar(select(WebSession).where(WebSession.token_sha256 == _sha(token)))
+            if (
+                row is None
+                or row.revoked_at is not None
+                or row.expires_at <= now
+                or row.last_seen_at + IDLE_TIMEOUT <= now
+            ):
+                raise NotAuthenticatedError("Your session has ended. Sign in again.")
+            if now - row.last_seen_at >= TOUCH_EVERY:
+                row.last_seen_at = now
+            return SessionView(str(row.id), row.created_at, row.expires_at)
+
+    def logout(self, token: str | None) -> None:
+        if not token:
+            return
+        with transaction(self._sessions) as session:
+            row = session.scalar(select(WebSession).where(WebSession.token_sha256 == _sha(token)))
+            if row is not None and row.revoked_at is None:
+                row.revoked_at = self._now()
+                ref = str(row.id)
+                audit(session, Actor(ActorKind.WEB, ref), "auth.logout", "session", ref)
+
+    def revoke_all(self, actor: Actor) -> int:
+        with transaction(self._sessions) as session:
+            result = session.execute(
+                update(WebSession)
+                .where(WebSession.revoked_at.is_(None))
+                .values(revoked_at=self._now())
+            )
+            audit(session, actor, "auth.sessions_revoked", "session", "*")
+            return int(getattr(result, "rowcount", 0) or 0)
+
+
+# ------------------------------------------------------------------ hashing
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        password.encode(), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, maxmem=2**27
+    )
+    b64 = base64.urlsafe_b64encode
+    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${b64(salt).decode()}${b64(digest).decode()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, n, r, p, salt_b64, digest_b64 = stored.split("$")
+        if scheme != "scrypt":
+            return False
+        salt = base64.urlsafe_b64decode(salt_b64)
+        expected = base64.urlsafe_b64decode(digest_b64)
+        actual = hashlib.scrypt(
+            password.encode(), salt=salt, n=int(n), r=int(r), p=int(p), maxmem=2**27
+        )
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(actual, expected)
+
+
+def _dummy_hash() -> str:
+    global _DUMMY_HASH  # noqa: PLW0603
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+    return _DUMMY_HASH
+
+
+def _sha(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
