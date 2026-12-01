@@ -324,7 +324,7 @@ def create_app(services: Services) -> FastAPI:
     @app.get(f"{API}/dashboard/summary")
     def dashboard(session: Owner) -> dict[str, Any]:
         runs = services.runs.list_runs(1)
-        top = services.runs.list_jobs(10, eligibility=["eligible"], sort="priority")
+        top = services.runs.list_jobs(10, eligibility=["eligible"], sort="priority", group=True)
         apps = services.tracker.list(None, limit=500)
         by_status: dict[str, int] = {}
         for a in apps:
@@ -349,7 +349,10 @@ def create_app(services: Services) -> FastAPI:
         q: Annotated[str | None, Query(max_length=100)] = None,
     ) -> dict[str, Any]:
         rows = services.runs.list_jobs(
-            200 if q else limit, eligibility=eligibility or ["eligible", "uncertain"], sort=sort
+            200 if q else limit,
+            eligibility=eligibility or ["eligible", "uncertain"],
+            sort=sort,
+            group=True,
         )
         if q:
             needle = q.casefold()

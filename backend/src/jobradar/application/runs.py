@@ -17,7 +17,7 @@ import hashlib
 import time
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -749,7 +749,10 @@ class RunService:
         include_fixtures: bool = False,
         eligibility: Sequence[str] | None = None,
         sort: str = "recent",
+        group: bool = False,
     ) -> list[JobView]:
+        """Jobs, best first. ``group`` folds postings with the same company and title
+        (e.g. one role posted for two cities) into one entry listing the others."""
         limit = max(1, min(limit, 500))
         if sort not in ("recent", "priority"):
             raise ValidationFailedError("sort must be 'recent' or 'priority'")
@@ -758,7 +761,9 @@ class RunService:
             raise ValidationFailedError(f"eligibility must be from: {', '.join(sorted(allowed))}")
         with self._sessions() as session:
             query = (
-                select(Job, Company.name).join(Company, Company.id == Job.company_id).limit(limit)
+                select(Job, Company.name)
+                .join(Company, Company.id == Job.company_id)
+                .limit(min(limit * 4, 2000) if group else limit)
             )
             if sort == "priority":
                 query = query.order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
@@ -768,7 +773,22 @@ class RunService:
                 query = query.where(Job.is_fixture.is_(False))
             if eligibility:
                 query = query.where(Job.eligibility.in_(list(eligibility)))
-            return [_job_view(j, name) for j, name in session.execute(query)]
+            rows = list(session.execute(query))
+        if not group:
+            return [_job_view(j, name) for j, name in rows]
+        firsts: dict[tuple[uuid.UUID, str], tuple[Job, str]] = {}
+        others: dict[tuple[uuid.UUID, str], list[str]] = {}
+        for j, name in rows:
+            key = (j.company_id, j.normalized_title)
+            if key in firsts:
+                others[key].append(str(j.id))
+            else:
+                firsts[key], others[key] = (j, name), []
+        out = [
+            replace(_job_view(j, name), similar_ids=others[key][:20])
+            for key, (j, name) in firsts.items()
+        ]
+        return out[:limit]
 
     def get_job(self, job_id: str) -> JobView:
         try:

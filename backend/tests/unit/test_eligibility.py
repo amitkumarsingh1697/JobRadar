@@ -65,6 +65,35 @@ def facts(**kw: object) -> JobFacts:
         ({}, IndiaEligibility.UNKNOWN),
         ({"locations": ("Remote",)}, IndiaEligibility.UNKNOWN),  # "remote" alone is not India
         ({"description": "Must be based in the US. Remote."}, IndiaEligibility.UNKNOWN),
+        # A remote role tied to one region by its location or its own location line.
+        ({"locations": ("Remote, USA",)}, IndiaEligibility.EXCLUDED),
+        ({"locations": ("United States - Remote", "Canada (Remote)")}, IndiaEligibility.EXCLUDED),
+        ({"locations": ("Remote, USA", "Remote, India")}, IndiaEligibility.CONFIRMED),
+        ({"locations": ("Remote, USA", "Remote")}, IndiaEligibility.UNKNOWN),
+        ({"locations": ("Remote, USA", "Anywhere")}, IndiaEligibility.LIKELY),
+        ({"locations": ("Remote - APAC",)}, IndiaEligibility.UNKNOWN),
+        (
+            {"description": "About us.\nHeadquarters: Remote, USA\nThe role..."},
+            IndiaEligibility.EXCLUDED,
+        ),
+        ({"description": "Location: Remote - Canada"}, IndiaEligibility.EXCLUDED),
+        ({"description": "This position is US - Remote Eligible."}, IndiaEligibility.EXCLUDED),
+        (
+            {"description": "The role is remote within the United States."},
+            IndiaEligibility.EXCLUDED,
+        ),
+        (
+            {"description": "Join us remote in the team. Tell us about you."},
+            IndiaEligibility.UNKNOWN,
+        ),
+        (
+            {"description": "Headquarters: San Francisco. Remote in India is fine."},
+            IndiaEligibility.CONFIRMED,
+        ),
+        (
+            {"description": "Location: Remote, USA. We also hire in India."},
+            IndiaEligibility.CONFIRMED,
+        ),
     ],
 )
 def test_india_eligibility(kw: dict[str, object], expected: IndiaEligibility) -> None:

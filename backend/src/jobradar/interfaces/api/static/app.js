@@ -123,7 +123,8 @@ async function loadJobs() {
     ...data.items.map((j) =>
       el("tr", { onclick: () => openJob(j.id), tabindex: "0", onkeydown: (e) => e.key === "Enter" && openJob(j.id) },
         el("td", { class: "score" }, j.priority === null ? "—" : Math.round(j.priority)),
-        el("td", {}, j.title, j.is_fixture ? " (fixture)" : ""),
+        el("td", {}, j.title, j.is_fixture ? " (fixture)" : "",
+          (j.similar_ids || []).length ? ` (+${j.similar_ids.length} similar)` : ""),
         el("td", {}, j.company),
         el("td", {}, pill(j.india_eligibility)),
         el("td", {}, j.location_tier ?? "—"))));
