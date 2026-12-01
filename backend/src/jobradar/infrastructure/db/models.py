@@ -899,7 +899,7 @@ class Schedule(Base):
     created_at: Mapped[datetime] = _ts(server_default=func.now())
     updated_at: Mapped[datetime] = _ts(server_default=func.now())
     __table_args__ = (
-        CheckConstraint("kind IN ('pipeline','company_discovery')", name="kind"),
+        CheckConstraint("kind IN ('pipeline','company_discovery','gmail_sync')", name="kind"),
         Index("ix_schedule_due", "enabled", "next_run_at"),
     )
 
@@ -1015,4 +1015,82 @@ class Notification(Base):
     __table_args__ = (
         CheckConstraint("status IN ('pending','sent','failed','expired')", name="status"),
         Index("ix_notification_pending", "status", "created_at"),
+    )
+
+
+# ---------------------------------------------------------------- Phase 6: Gmail
+
+
+class GmailAccount(Base):
+    """The owner's one Gmail connection (id = 1), read-only scope.
+
+    The OAuth client (id + secret) and the refresh token are stored only encrypted.
+    """
+
+    __tablename__ = "gmail_account"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    client_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    client_nonce: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    token_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    token_nonce: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    key_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    fingerprint: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    scopes: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="not_configured")
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    filters: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    connected_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_sync_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_sync_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_account"),
+        CheckConstraint(
+            "status IN ('not_configured','connected','invalid_grant','unreachable','disconnected')",
+            name="status",
+        ),
+    )
+
+
+class EmailMessage(Base):
+    """One job-related email. Only a redacted excerpt is kept, and it is purged after 30 days."""
+
+    __tablename__ = "email_message"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    provider_id: Mapped[str] = mapped_column(String(64), unique=True)
+    thread_id: Mapped[str] = mapped_column(String(64))
+    received_at: Mapped[datetime] = _ts()
+    sender_address: Mapped[str] = mapped_column(String(320), default="")
+    sender_name: Mapped[str] = mapped_column(String(200), default="")
+    sender_domain: Mapped[str] = mapped_column(String(253), default="")
+    subject: Mapped[str] = mapped_column(String(500), default="")
+    kind: Mapped[str] = mapped_column(String(30))
+    confidence: Mapped[str] = mapped_column(String(10))
+    evidence: Mapped[list[str]] = mapped_column(default=list)
+    platform: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    company_hint: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    role_hint: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    company_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("company.id", ondelete="SET NULL"), nullable=True
+    )
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("job.id", ondelete="SET NULL"), nullable=True
+    )
+    match_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    suggested_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    review_state: Mapped[str] = mapped_column(String(20), default="none")
+    leads: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    excerpt_purged_at: Mapped[datetime | None] = _ts(nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    reviewed_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "review_state IN ('none','pending','accepted','dismissed')", name="review_state"
+        ),
+        Index("ix_email_message_received_at", "received_at"),
+        Index("ix_email_message_thread_id", "thread_id"),
+        Index("ix_email_message_review_state", "review_state"),
+        Index("ix_email_message_job_id", "job_id"),
     )

@@ -121,6 +121,24 @@ Live probe of every source (writes a timestamped report to `probe-reports/`):
 uv run jobradar probe --board greenhouse:stripe --board ashby:<company> --board lever:<company>
 ```
 
+## Gmail (read-only)
+
+JobRadar can read your job-alert emails and replies from employers. It asks Google only
+for **read-only** access (`gmail.readonly`): it can never send, change, label or delete
+mail. It keeps a label, the evidence for it and a short redacted excerpt (deleted after
+30 days); unrelated emails leave only their Gmail id behind.
+
+1. In your own Google Cloud project: enable the Gmail API, set the OAuth audience to
+   **Personal** (avoids sign-ins expiring every 7 days), create an OAuth client of type
+   **Desktop app** and save its JSON as `data/secrets/gmail_client.json`.
+2. `uv run jobradar gmail connect` opens Google's sign-in page; approve read-only access.
+3. `uv run jobradar gmail sync` checks now; the server also checks every hour
+   (schedule "Gmail sync"). `jobradar gmail emails --review` lists emails that suggest a
+   tracker change; `gmail accept <id>` or `gmail dismiss <id>` decides. Telegram offers
+   the same as buttons, plus `/emails`, `/email <id>` and `/gmail`.
+
+Links found in alert emails are listed as leads and are never opened by JobRadar.
+
 ## Development
 
 ```bash

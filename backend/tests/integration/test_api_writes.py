@@ -355,3 +355,55 @@ def test_telegram_pairing_over_the_api(tg_owner: TestClient) -> None:
 def test_telegram_endpoints_are_private(app_svc: Services, path: str) -> None:
     with TestClient(create_app(app_svc), base_url=ORIGIN) as c:
         assert c.post(API + path, json={}, headers=_headers(c)).status_code == 401
+
+
+# ------------------------------------------------------------------- Gmail
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("get", "/integrations/gmail"),
+        ("put", "/integrations/gmail/filters"),
+        ("delete", "/integrations/gmail"),
+        ("post", "/integrations/gmail/sync"),
+        ("get", "/emails"),
+        ("get", f"/emails/{uuid.uuid4()}"),
+        ("post", f"/emails/{uuid.uuid4()}/accept"),
+        ("post", f"/emails/{uuid.uuid4()}/dismiss"),
+    ],
+)
+def test_gmail_endpoints_are_private(app_svc: Services, method: str, path: str) -> None:
+    with TestClient(create_app(app_svc), base_url=ORIGIN) as c:
+        r = c.request(method.upper(), API + path, json={}, headers=_headers(c))
+        assert r.status_code == 401
+
+
+def test_gmail_api_status_filters_and_validation(owner: TestClient) -> None:
+    st = owner.get(f"{API}/integrations/gmail").json()["gmail"]
+    assert st["status"] == "not_configured" and st["pending_review"] == 0
+    put = owner.put(
+        f"{API}/integrations/gmail/filters",
+        json={"senders": ["alerts@example.com"], "lookback_days": 14},
+        headers=_headers(owner),
+    )
+    assert put.status_code == 200, put.text
+    assert put.json()["gmail"]["filters"]["senders"] == ["alerts@example.com"]
+    for body in (
+        {"lookback_days": 0},
+        {"senders": ["a b"]},
+        {"label": 'x"y'},
+        {"unknown": 1},
+        {"senders": ["a@b.co"] * 51},
+    ):
+        r = owner.put(f"{API}/integrations/gmail/filters", json=body, headers=_headers(owner))
+        assert r.status_code == 422, body
+    assert _post(owner, "/integrations/gmail/sync").status_code == 409  # not connected
+    assert owner.get(f"{API}/emails").json() == {"emails": []}
+    assert owner.get(f"{API}/emails?kind=nonsense").status_code == 422
+    assert owner.get(f"{API}/emails?kind=x';--").status_code == 422
+    assert owner.get(f"{API}/emails?review=maybe").status_code == 422
+    assert owner.get(f"{API}/emails/{uuid.uuid4()}").status_code == 404
+    assert owner.get(f"{API}/emails/not-a-uuid").status_code == 422
+    assert _post(owner, f"/emails/{uuid.uuid4()}/dismiss").status_code == 404
+    assert _post(owner, f"/emails/{uuid.uuid4()}/accept", {"status": "<script>"}).status_code == 404

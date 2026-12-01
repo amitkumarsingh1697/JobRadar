@@ -1351,3 +1351,216 @@ def telegram_test() -> None:
 
     svc.notifications.text(f"test:{_secrets.token_hex(4)}", "🔔 Test message from JobRadar.")
     typer.echo("Test message queued; it arrives within a few seconds if the server is running.")
+
+
+# ------------------------------------------------------------------- gmail
+
+gmail_app = typer.Typer(
+    help="Read-only Gmail: job alerts and replies from employers.", no_args_is_help=True
+)
+app.add_typer(gmail_app, name="gmail")
+
+
+def _print_gmail(st: Any) -> None:
+    typer.echo(f"Gmail:    {st.status}" + (f" · {st.email}" if st.email else ""))
+    if st.fingerprint:
+        typer.echo(f"Sign-in:  stored encrypted · fingerprint {st.fingerprint} · read-only")
+    if st.last_sync_at:
+        typer.echo(f"Synced:   {_dt(st.last_sync_at)} · {st.last_sync_count} new job emails")
+    if st.last_error:
+        typer.echo(f"Error:    {st.last_error}")
+    f = st.filters
+    typer.echo(
+        f"Filters:  label {f.get('label') or '(none)'} · extra senders "
+        f"{', '.join(f.get('senders') or []) or '(none)'} · first sync looks back "
+        f"{f.get('lookback_days')} days"
+    )
+    typer.echo(f"Review:   {st.pending_review} email(s) waiting")
+
+
+@gmail_app.command("connect")
+def gmail_connect(
+    client_file: Annotated[
+        Path | None,
+        typer.Option(
+            help="OAuth client JSON (Desktop app). Default: data/secrets/gmail_client.json"
+        ),
+    ] = None,
+    browser: Annotated[bool, typer.Option(help="Open the sign-in page automatically")] = True,
+    timeout: Annotated[int, typer.Option(help="Seconds to wait for the sign-in")] = 300,
+) -> None:
+    """Connect your Gmail (read-only). Opens Google's sign-in page in your browser."""
+    import secrets as _secrets  # noqa: PLC0415
+    import webbrowser  # noqa: PLC0415
+
+    from jobradar.infrastructure.gmail.oauth import (  # noqa: PLC0415
+        LoopbackReceiver,
+        OAuthError,
+        authorization_url,
+        pkce_pair,
+        read_client_file,
+    )
+
+    svc = services()
+    client_file = client_file or svc.settings.data_dir / "secrets" / "gmail_client.json"
+    try:
+        client = read_client_file(client_file)
+    except OAuthError as exc:
+        typer.echo(f"Error: {exc}")
+        raise typer.Exit(code=1) from None
+    state = _secrets.token_urlsafe(24)
+    verifier, challenge = pkce_pair()
+    receiver = LoopbackReceiver(state)
+    url = authorization_url(client, receiver.redirect_uri, state, challenge)
+    typer.echo("Sign in with the Google account that receives your job emails.")
+    typer.echo("JobRadar asks only to READ your mail; it can never send, change or delete it.")
+    typer.echo(f"\nIf the browser does not open, visit:\n{url}\n")
+    if browser:
+        webbrowser.open(url)
+    try:
+        code = receiver.wait(timeout)
+        st = svc.gmail.connect(ACTOR, client, code, receiver.redirect_uri, verifier)
+    except OAuthError as exc:
+        typer.echo(f"Error: {exc}")
+        raise typer.Exit(code=1) from None
+    except AppError as exc:
+        _fail(exc)
+        return
+    finally:
+        receiver.close()
+    typer.echo("Connected.")
+    _print_gmail(st)
+    typer.echo(
+        f"You can now delete {client_file}: its contents are stored encrypted. "
+        "Run `jobradar gmail sync` to check now; the server also checks every hour."
+    )
+
+
+@gmail_app.command("status")
+def gmail_status() -> None:
+    _print_gmail(services().gmail.status())
+
+
+@gmail_app.command("disconnect")
+def gmail_disconnect(
+    revoke: Annotated[bool, typer.Option(help="Also revoke JobRadar's access at Google")] = True,
+) -> None:
+    """Delete the stored sign-in (and revoke it at Google)."""
+    _print_gmail(services().gmail.disconnect(ACTOR, revoke=revoke))
+
+
+@gmail_app.command("filters")
+def gmail_filters(
+    sender: Annotated[
+        list[str] | None, typer.Option(help="Extra sender address or domain (repeatable)")
+    ] = None,
+    clear_senders: Annotated[bool, typer.Option(help="Remove all extra senders")] = False,
+    label: Annotated[str | None, typer.Option(help="Only sync this Gmail label")] = None,
+    no_label: Annotated[bool, typer.Option(help="Stop limiting the sync to a label")] = False,
+    lookback: Annotated[int | None, typer.Option(help="Days the first sync looks back")] = None,
+) -> None:
+    """Choose what the sync reads. Without options, shows the current filters."""
+    svc = services()
+    senders = [] if clear_senders else (list(sender) if sender else None)
+    try:
+        st = svc.gmail.set_filters(
+            ACTOR, senders=senders, label=label, clear_label=no_label, lookback_days=lookback
+        )
+    except AppError as exc:
+        _fail(exc)
+        return
+    _print_gmail(st)
+
+
+@gmail_app.command("sync")
+def gmail_sync(
+    max_messages: Annotated[int, typer.Option("--max", help="At most this many emails")] = 200,
+) -> None:
+    """Check Gmail now for new job emails."""
+    try:
+        result = services().gmail.sync(ACTOR, max_messages=max_messages)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(
+        f"Looked at {result.listed} emails ({result.skipped_known} seen before); "
+        f"{result.stored} new job emails, {result.to_review} to review."
+    )
+    for kind, count in sorted(result.by_kind.items()):
+        typer.echo(f"  {kind}: {count}")
+    if result.unreadable:
+        typer.echo(f"  unreadable (skipped): {result.unreadable}")
+
+
+@gmail_app.command("emails")
+def gmail_emails(
+    review: Annotated[bool, typer.Option(help="Only emails waiting for your review")] = False,
+    kind: Annotated[str | None, typer.Option(help="job_alert, rejection, interview, ...")] = None,
+    limit: Annotated[int, typer.Option(help="How many")] = 30,
+) -> None:
+    """Job emails found so far, newest first."""
+    try:
+        items = services().gmail.messages(
+            kind=kind, review="pending" if review else None, limit=limit
+        )
+    except AppError as exc:
+        _fail(exc)
+        return
+    if not items:
+        typer.echo("No job emails.")
+    for e in items:
+        who = e.company_name or e.company_hint or e.sender_domain
+        job = f" → {e.job_title}" if e.job_title else ""
+        flag = f" [review: {e.suggested_status}]" if e.review_state == "pending" else ""
+        typer.echo(
+            f"{str(e.id)[:8]}  {_dt(e.received_at)}  {e.kind:<20} {who}{job}{flag}\n"
+            f"          {e.subject[:100]}"
+        )
+
+
+@gmail_app.command("show")
+def gmail_show(email_id: str) -> None:
+    """One email: label, evidence, match and a short redacted excerpt."""
+    try:
+        e = services().gmail.get(email_id)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"{e.kind} ({e.confidence}) · {_dt(e.received_at)} · {e.review_state}")
+    typer.echo(f"From:    {e.sender}\nSubject: {e.subject}")
+    if e.evidence:
+        typer.echo("Why:     " + "; ".join(e.evidence))
+    if e.company_name or e.job_title:
+        typer.echo(f"Match:   {e.company_name or '-'} / {e.job_title or '-'} ({e.match_reason})")
+    if e.suggested_status:
+        typer.echo(f"Suggests tracker status: {e.suggested_status}")
+    for lead in e.leads:
+        typer.echo(f"  lead: {lead.get('title')} · {lead.get('url')}")
+    if e.excerpt:
+        typer.echo("\n" + e.excerpt[:1500])
+
+
+@gmail_app.command("accept")
+def gmail_accept(
+    email_id: str,
+    job: Annotated[str | None, typer.Option(help="Job id, when the email matched none")] = None,
+    status: Annotated[str | None, typer.Option(help="Status instead of the suggestion")] = None,
+) -> None:
+    """Apply what an email says to your tracker."""
+    try:
+        e = services().gmail.accept(ACTOR, email_id, job_ref=job, status=status)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"Done: {e.job_title} updated from this email.")
+
+
+@gmail_app.command("dismiss")
+def gmail_dismiss(email_id: str) -> None:
+    """Mark an email as reviewed without changing the tracker."""
+    try:
+        services().gmail.dismiss(ACTOR, email_id)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo("Dismissed.")

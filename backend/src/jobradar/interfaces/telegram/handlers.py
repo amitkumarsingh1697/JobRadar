@@ -69,6 +69,9 @@ COMMANDS: list[tuple[str, str]] = [
     ("discover", "Find new companies now"),
     ("prefs", "Preferences; /prefs set <path> <value>"),
     ("sheet", "Ranked jobs as an Excel file"),
+    ("emails", "Job emails: /emails [review|interview|rejection|alert]"),
+    ("email", "One email: /email <id> [yes|no|<status> <job id>]"),
+    ("gmail", "Gmail status; /gmail sync to check now"),
     ("unlink", "Unlink this Telegram account"),
     ("help", "All commands"),
 ]
@@ -234,6 +237,9 @@ class Dispatcher:
             "discover": self._discover,
             "prefs": self._prefs,
             "sheet": self._sheet,
+            "emails": self._emails,
+            "email": self._email,
+            "gmail": self._gmail,
             "unlink": self._unlink,
         }
 
@@ -491,6 +497,84 @@ class Dispatcher:
         ]
         ctx.say("\n".join(lines))
 
+    # ------------------------------------------------------------------ email
+
+    def _emails(self, ctx: _Ctx, args: str) -> None:
+        arg = args.strip().lower()
+        kinds = {"alert": "job_alert", "alerts": "job_alert", "received": "application_received"}
+        review = "pending" if arg in ("review", "pending") else None
+        kind = None if review or not arg else kinds.get(arg, arg)
+        items = self.s.gmail.messages(kind=kind, review=review, limit=15)
+        if not items:
+            ctx.say("No job emails yet." if not arg else "No emails match.")
+            return
+        lines = []
+        for e in items:
+            who = e.company_name or e.company_hint or e.sender_domain
+            flag = " · to review" if e.review_state == "pending" else ""
+            lines.append(f"{_when(e.received_at)} · {e.kind} · {who}{flag} #{short(e.id)}")
+        ctx.say("\n".join(lines))
+
+    def email_card(self, email_id: str) -> tuple[str, Buttons]:
+        e = self.s.gmail.get(email_id)
+        lines = [f"{e.kind} ({e.confidence}) · {_when(e.received_at)}", f"From: {e.sender}",
+                 f"Subject: {e.subject}"]  # fmt: skip
+        if e.evidence:
+            lines.append("Why: " + "; ".join(e.evidence))
+        if e.job_title:
+            lines.append(f"Job: {e.job_title} · {e.company_name} ({e.match_reason})")
+        elif e.company_name:
+            lines.append(f"Company: {e.company_name} (no single tracked job matched)")
+        for lead in e.leads[:10]:
+            lines.append(f"• {lead.get('title')}")
+        buttons: Buttons = []
+        hexid = e.id.replace("-", "")
+        if e.review_state == "pending" and e.job_id and e.suggested_status:
+            buttons.append([
+                {"text": f"Mark {e.suggested_status}", "callback_data": f"em:{hexid}:a"},
+                {"text": "Dismiss", "callback_data": f"em:{hexid}:d"},
+            ])  # fmt: skip
+        elif e.review_state == "pending":
+            buttons.append([{"text": "Dismiss", "callback_data": f"em:{hexid}:d"}])
+        lines.append(f"#{short(e.id)}")
+        return "\n".join(lines)[:3900], buttons
+
+    def _email(self, ctx: _Ctx, args: str) -> None:
+        parts = _need(args, "/email <id> [yes|no|<status> <job id>]").split()
+        ref = parts[0]
+        if len(parts) == 1:
+            ctx.say(*self.email_card(ref))
+            return
+        action = parts[1].lower()
+        if action in ("no", "dismiss"):
+            self.s.gmail.dismiss(ctx.actor, ref)
+            ctx.say("Dismissed.")
+            return
+        if action in ("yes", "accept"):
+            view = self.s.gmail.accept(ctx.actor, ref, job_ref=parts[2] if len(parts) > 2 else None)
+        elif action in JOB_STATUSES and len(parts) >= 3:
+            view = self.s.gmail.accept(ctx.actor, ref, job_ref=parts[2], status=action)
+        else:
+            raise ValidationFailedError("Usage: /email <id> [yes|no|<status> <job id>]")
+        ctx.say(f"Done: {view.job_title} is now in your tracker.")
+
+    def _gmail(self, ctx: _Ctx, args: str) -> None:
+        if args.strip().lower() == "sync":
+            if not self.s.gmail.is_connected():
+                ctx.say("Gmail is not connected. Connect it on your computer first.")
+                return
+            task = self.s.worker.sync_mail_now(ctx.actor)
+            ctx.say(f"Checking Gmail… (task {task.id[:8]})")
+            return
+        st = self.s.gmail.status()
+        lines = [f"Gmail: {st.status}" + (f" ({st.email})" if st.email else "")]
+        if st.last_sync_at:
+            lines.append(f"Last check: {_when(st.last_sync_at)}, {st.last_sync_count} new")
+        if st.last_error:
+            lines.append(f"Problem: {st.last_error}")
+        lines.append(f"To review: {st.pending_review}")
+        ctx.say("\n".join(lines))
+
     # -------------------------------------------------------------- schedules
 
     def _schedules(self, ctx: _Ctx, args: str) -> None:
@@ -688,6 +772,13 @@ class Dispatcher:
             else:
                 ctx.say("I couldn't read a job from that page.")
             return "Done"
+        if kind == "em" and len(parts) == 3 and parts[2] in ("a", "d"):
+            ref = _hex_uuid(parts[1])
+            if parts[2] == "d":
+                self.s.gmail.dismiss(ctx.actor, ref)
+                return "Dismissed"
+            view = self.s.gmail.accept(ctx.actor, ref)
+            return f"{view.job_title}: {view.suggested_status}"[:190]
         return "This button is no longer valid."
 
 

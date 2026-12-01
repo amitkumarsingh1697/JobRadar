@@ -20,10 +20,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application.exports import ExportFilters, ExportService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.runs import RunService
-from jobradar.infrastructure.db.models import Notification
+from jobradar.infrastructure.db.models import Company, EmailMessage, Job, Notification
 from jobradar.infrastructure.db.session import transaction
 
 MAX_ATTEMPTS = 3
+EMAIL_LABELS = {
+    "application_received": "Application received",
+    "rejection": "Rejection",
+    "assessment": "Assessment",
+    "interview": "Interview",
+    "offer": "Offer",
+}
 EXPIRE_AFTER = timedelta(hours=24)
 
 
@@ -118,6 +125,40 @@ class NotificationService:
             queued += self.text(f"run:{run_id}:summary", "\n".join(lines))
         for r in fresh:
             queued += self.enqueue("job_alert", f"alert:{r['job_id']}", {"job_id": r["job_id"]})
+        return queued
+
+    def mail_synced(self, _result: object = None, limit: int = 10) -> int:
+        """Ask the owner about each new email that suggests a tracker change (once each)."""
+        if not self._preferences.current().prefs.alerts.enabled:
+            return 0
+        with self._sessions() as session:
+            rows = session.scalars(
+                select(EmailMessage)
+                .where(EmailMessage.review_state == "pending")
+                .order_by(EmailMessage.received_at.desc())
+                .limit(limit)
+            ).all()
+            items = []
+            for row in rows:
+                company = session.get(Company, row.company_id) if row.company_id else None
+                job = session.get(Job, row.job_id) if row.job_id else None
+                items.append((row, company.name if company else None, job.title if job else None))
+        queued = 0
+        for row, company_name, title in items:
+            ref = row.id.hex
+            who = company_name or row.company_hint or row.sender_domain or "unknown sender"
+            label = EMAIL_LABELS.get(row.kind, row.kind)
+            lines = [f"{label} from {who}", f'"{row.subject[:200]}"']
+            if title:
+                lines.append(f"Job: {title}")
+            lines.append(f"Mark it as {row.suggested_status}?")
+            buttons: list[list[dict[str, str]]] = [[
+                {"text": f"Yes, {row.suggested_status}", "callback_data": f"em:{ref}:a"},
+                {"text": "No", "callback_data": f"em:{ref}:d"},
+            ]] if title else [[{"text": "Dismiss", "callback_data": f"em:{ref}:d"}]]  # fmt: skip
+            if not title:
+                lines[-1] = "No tracked job matched. Use /email to choose one."
+            queued += self.text(f"email:{row.id}", "\n".join(lines), buttons)
         return queued
 
     # ----------------------------------------------------------------- sender
