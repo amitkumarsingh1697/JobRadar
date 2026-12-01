@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application import audit
 from jobradar.application.actor import Actor
+from jobradar.application.company_registry import company_for
 from jobradar.application.dto import JobView, RunSourceView, RunView
 from jobradar.application.errors import NotFoundError, RunAlreadyActiveError, ValidationFailedError
 from jobradar.application.evaluation import EvaluationService
@@ -790,7 +791,7 @@ def _persist_job(
         job = session.scalar(select(Job).where(Job.canonical_url_hash == c_hash).with_for_update())
         if job is not None:
             res.merged = nj.source_key not in job.sources
-    company = _company_for(session, nj.company_name)
+    company = company_for(session, nj.company_name, nj.source_key)
 
     if job is None:
         job = Job(
@@ -857,7 +858,7 @@ def _persist_job(
             .on_conflict_do_nothing()
         )
     res.job_id = job.id
-    res.signal = _discovery_signal(session, rid, nj)
+    res.signal = _discovery_signal(session, rid, nj, job.id)
     return res
 
 
@@ -878,23 +879,6 @@ def _mutable_fields(nj: NormalizedJob) -> dict[str, Any]:
         "description_text": nj.description_text,
         "description_sha256": hashlib.sha256(nj.description_text.encode()).hexdigest(),
     }
-
-
-def _company_for(session: Session, raw_name: str) -> Company:
-    """Find the company, or record it as ``suggested`` (never approved automatically)."""
-    name = " ".join(raw_name.split())[:200] or "Unknown company"
-    key = normalize_company_name(name) or "unknown company"
-    company = session.scalar(select(Company).where(Company.normalized_name == key))
-    if company is None:
-        session.execute(
-            pg_insert(Company)
-            .values(id=uuid.uuid4(), name=name, normalized_name=key, status="suggested")
-            .on_conflict_do_nothing(index_elements=["normalized_name"])
-        )
-        company = session.scalar(select(Company).where(Company.normalized_name == key))
-    if company is None:
-        raise RuntimeError("company row missing after insert")
-    return company
 
 
 def _fuzzy_candidates(session: Session, job: Job, company_key: str) -> int:
@@ -928,7 +912,9 @@ def _fuzzy_candidates(session: Session, job: Job, company_key: str) -> int:
     return created
 
 
-def _discovery_signal(session: Session, rid: uuid.UUID | None, nj: NormalizedJob) -> bool:
+def _discovery_signal(
+    session: Session, rid: uuid.UUID | None, nj: NormalizedJob, job_id: uuid.UUID | None = None
+) -> bool:
     apply = nj.apply_url or nj.url
     board = detect_ats(apply) or (detect_ats(nj.careers_url) if nj.careers_url else None)
     basis = "|".join(
@@ -948,6 +934,8 @@ def _discovery_signal(session: Session, rid: uuid.UUID | None, nj: NormalizedJob
             job_title=nj.title,
             locations=list(nj.locations),
             run_id=rid,
+            job_id=job_id,
+            company_domain=(nj.company_domain or "")[:253] or None,
         )
         .on_conflict_do_nothing(index_elements=["signal_hash"])
     )

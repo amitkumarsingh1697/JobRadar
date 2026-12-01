@@ -11,6 +11,7 @@ from functools import lru_cache
 
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.catalog import CatalogService
+from jobradar.application.discovery import DiscoveryService
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
 from jobradar.application.intake import IntakeService
@@ -38,6 +39,7 @@ class Services:
     tracker: TrackerService
     exports: ExportService
     intake: IntakeService
+    discovery: DiscoveryService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -60,6 +62,7 @@ def build_services(settings: Settings | None = None) -> Services:
     evaluation = EvaluationService(sessions, kinds)
     exports = ExportService(sessions, settings.data_dir)
     system = Actor(ActorKind.SYSTEM, "pipeline")
+    preferences = PreferenceService(sessions, on_change=evaluation.reevaluate_open)
     return Services(
         settings=settings,
         sources=SourceService(sessions, adapters),
@@ -76,11 +79,18 @@ def build_services(settings: Settings | None = None) -> Services:
             else None,
         ),
         probe=ProbeService(sessions, adapters, fetcher),
-        preferences=PreferenceService(sessions, on_change=evaluation.reevaluate_open),
+        preferences=preferences,
         evaluation=evaluation,
         tracker=TrackerService(sessions),
         exports=exports,
         intake=IntakeService(sessions, fetcher, evaluation),
+        discovery=DiscoveryService(
+            sessions,
+            adapters,
+            fetcher,
+            user_agent=settings.user_agent,
+            preferences=preferences,
+        ),
     )
 
 

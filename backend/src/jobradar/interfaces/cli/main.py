@@ -35,6 +35,10 @@ jobs_app = typer.Typer(help="Jobs.", no_args_is_help=True)
 prefs_app = typer.Typer(help="Preferences (versioned).", no_args_is_help=True)
 apps_app = typer.Typer(help="Application tracker.", no_args_is_help=True)
 intake_app = typer.Typer(help="Add a job by hand.", no_args_is_help=True)
+discover_app = typer.Typer(
+    help="Company discovery: find, verify and score companies for your review.",
+    no_args_is_help=True,
+)
 app.add_typer(db_app, name="db")
 app.add_typer(sources_app, name="sources")
 app.add_typer(companies_app, name="companies")
@@ -43,6 +47,7 @@ app.add_typer(jobs_app, name="jobs")
 app.add_typer(prefs_app, name="prefs")
 app.add_typer(apps_app, name="applications")
 app.add_typer(intake_app, name="intake")
+app.add_typer(discover_app, name="discover")
 
 ACTOR = Actor.cli()
 
@@ -116,7 +121,7 @@ def sources_disable(key: str) -> None:
 @companies_app.command("add")
 def companies_add(
     name: str,
-    ats: Annotated[str | None, typer.Option(help="greenhouse, ashby or lever")] = None,
+    ats: Annotated[str | None, typer.Option(help="greenhouse, ashby, lever or workable")] = None,
     board: Annotated[str | None, typer.Option(help="Board token, e.g. 'stripe'")] = None,
     careers_url: Annotated[str | None, typer.Option(help="Careers URL on a supported ATS")] = None,
     domain: Annotated[str | None, typer.Option()] = None,
@@ -580,3 +585,234 @@ def _dt(value: object) -> str:
 
 if __name__ == "__main__":
     app()
+
+
+# ---------------------------------------------------------------- discover
+
+
+@discover_app.command("run")
+def discover_run(
+    no_websites: Annotated[bool, typer.Option("--no-websites", help="Skip website checks")] = False,
+    no_wikidata: Annotated[bool, typer.Option("--no-wikidata", help="Skip Wikidata")] = False,
+    max_probes: Annotated[int | None, typer.Option(help="ATS probe budget (0-2000)")] = None,
+) -> None:
+    """Run company discovery now. Nothing is approved automatically."""
+    try:
+        run = _ready().discovery.run(
+            ACTOR,
+            websites=False if no_websites else None,
+            wikidata=False if no_wikidata else None,
+            max_probes=max_probes,
+        )
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"Discovery run {run.id}: {run.status.upper()}")
+    for stage, status, counts, error in run.stages:
+        if stage == "complete":
+            continue
+        shown = ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
+        typer.echo(f"  {stage:<9} {status:<9} {shown}")
+        if error:
+            typer.secho(f"            error: {error}", fg=typer.colors.YELLOW)
+    counts = _ready().discovery.counts_by_status()
+    typer.echo("Companies by status: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+
+
+@discover_app.command("list")
+def discover_list(
+    status: Annotated[str, typer.Option(help="suggested, discovered_low, approved, ...")] = (
+        "suggested"
+    ),
+    limit: Annotated[int, typer.Option(min=1, max=500)] = 30,
+) -> None:
+    """The review queue (default) or any other status, by relevance."""
+    try:
+        items = services().discovery.list_companies(status, limit)
+    except AppError as exc:
+        _fail(exc)
+        return
+    if not items:
+        typer.echo(f"No companies with status {status}.")
+        return
+    for c in items:
+        rel = f"{c.relevance:5.1f}" if c.relevance is not None else "  -  "
+        cov = f"{c.coverage:.0%}" if c.coverage is not None else "-"
+        star = "*" if c.highlighted else " "
+        verified = "✓" if c.website_verified in ("high", "medium") else " "
+        typer.echo(
+            f"{star}{rel} cov {cov:>4} {c.confidence or '-':<6} {c.name[:28]:<28} "
+            f"{(c.domain or '-')[:24]:<24}{verified} {c.india_evidence:<27} "
+            f"roles {c.matching_vacancies or 0}/{c.active_vacancies or 0:<4} "
+            f"{c.ats_status:<29} {c.company_type or '-'}{' STAFFING' if c.is_staffing else ''}"
+            f"  id={c.id}"
+        )
+
+
+@discover_app.command("show")
+def discover_show(company_id: str) -> None:
+    """Everything known about one company, with sources and evidence."""
+    try:
+        d = services().discovery.show(company_id)
+    except AppError as exc:
+        _fail(exc)
+        return
+    c = d.company
+    typer.echo(f"{c.name} [{c.status}] id={c.id}")
+    typer.echo(
+        f"  relevance {c.relevance} (coverage {c.coverage}, confidence {c.confidence}); "
+        f"India evidence {c.india_evidence}; ATS {c.ats_status}; type {c.company_type or '-'}"
+    )
+    typer.echo(
+        f"  website {c.domain or '-'} verified={c.website_verified or 'no'}; "
+        f"HQ {d.hq_country or '-'}; Wikidata {d.wikidata_qid or '-'}"
+    )
+    if d.parent:
+        typer.echo(f"  parent: {d.parent[1]} ({d.parent[0]})")
+    for sid, name in d.subsidiaries:
+        typer.echo(f"  subsidiary: {name} ({sid})")
+    for name, role, conf, verified in d.domains:
+        typer.echo(f"  domain {name} ({role}, {conf}{', verified' if verified else ''})")
+    for b in d.boards:
+        typer.echo(
+            f"  board {b.ats}:{b.board_token} {b.verification_status} "
+            f"jobs={b.last_job_count} {b.last_error or ''}"
+        )
+    for f in d.facts:
+        quote = f' "{f.quote}"' if f.quote else ""
+        typer.echo(f"  fact {f.field}={f.value} [{f.source_key}, {f.confidence}]{quote}")
+    if d.score_parts:
+        typer.echo("  relevance parts:")
+        for p in d.score_parts:
+            score = "unknown" if p.get("score") is None else f"{p['score']:.0f}"
+            typer.echo(f"    {p['name']:<15} {score:>7}  w={p['weight']:.2f}  {p['why']}")
+    if d.snapshots:
+        latest = d.snapshots[0]
+        typer.echo(
+            f"  latest snapshot {latest[0]:%Y-%m-%d}: open {latest[1]}, matching {latest[2]}, "
+            f"senior {latest[3]}, remote {latest[4]}, India {latest[5]}, pay published {latest[6]}"
+        )
+    typer.echo(
+        "  hiring trend: " + (str(d.trend) if d.trend else "not enough history (needs 4 snapshots)")
+    )
+    for at, old, new, actor, reason in d.decisions:
+        typer.echo(f"  decision {at:%Y-%m-%d %H:%M} {old} -> {new} by {actor} ({reason or '-'})")
+    for cid, other, other_id, sim, status in d.merge_candidates:
+        typer.echo(
+            f"  possible duplicate: {other} ({other_id}) similarity {sim} [{status}] "
+            f"candidate={cid}"
+        )
+
+
+def _decide(company_id: str, status: str, reason: str | None, note: str | None) -> None:
+    try:
+        r = services().discovery.decide(ACTOR, company_id, status, reason=reason, note=note)
+    except AppError as exc:
+        _fail(exc)
+        return
+    word = "now" if r.applied else "already"
+    typer.echo(f"{r.company.name} is {word} {r.company.status}.")
+    for sid, name in r.subsidiaries:
+        typer.echo(
+            f"  Subsidiary not blocked: {name} ({sid}). Block it too with "
+            f"`jobradar discover block {sid}`."
+        )
+
+
+@discover_app.command("approve")
+def discover_approve(
+    company_id: str,
+    as_: Annotated[str, typer.Option("--as", help="approved, priority or watch")] = "approved",
+    note: Annotated[str | None, typer.Option()] = None,
+) -> None:
+    """Approve a company. Job runs then read its verified ATS boards."""
+    if as_ not in ("approved", "priority", "watch"):
+        typer.secho("--as must be approved, priority or watch", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+    _decide(company_id, as_, None, note)
+
+
+@discover_app.command("reject")
+def discover_reject(
+    company_id: str,
+    reason: Annotated[str, typer.Option(help="not_relevant, no_india, services or other")],
+    note: Annotated[str | None, typer.Option()] = None,
+) -> None:
+    """Reject a suggestion. It is not proposed again for 180 days unless it improves a lot."""
+    _decide(company_id, "rejected", reason, note)
+
+
+@discover_app.command("block")
+def discover_block(company_id: str, note: Annotated[str | None, typer.Option()] = None) -> None:
+    """Block a company: its jobs are rejected and it is never suggested."""
+    _decide(company_id, "blocked", None, note)
+
+
+@discover_app.command("add")
+def discover_add(
+    url: str, name: Annotated[str | None, typer.Option(help="Company name")] = None
+) -> None:
+    """Seed a company from its website or ATS careers URL. Checked by the next run."""
+    try:
+        c = _ready().discovery.add_seed(ACTOR, url, name=name)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"{c.name} [{c.status}] id={c.id}. Run `jobradar discover run` to check it.")
+
+
+@discover_app.command("import")
+def discover_import(file: Path) -> None:
+    """Import seeds from a CSV with columns name and url (or domain). At most 1,000 rows."""
+    try:
+        text = file.read_text(encoding="utf-8")
+    except OSError as exc:
+        typer.secho(f"Cannot read {file}: {exc.strerror}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    try:
+        counts = _ready().discovery.import_csv(ACTOR, text)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo("Imported: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+
+
+@discover_app.command("merges")
+def discover_merges() -> None:
+    """Possible duplicate companies waiting for your decision."""
+    rows = services().discovery.merge_candidates()
+    if not rows:
+        typer.echo("No possible duplicates to review.")
+        return
+    for m in rows:
+        typer.echo(
+            f"{m.id}  {m.a[1]} [{m.a[2]}] <-> {m.b[1]} [{m.b[2]}]  "
+            f"similarity {m.similarity}  {m.signals}"
+        )
+
+
+@discover_app.command("merge")
+def discover_merge(
+    candidate_id: str,
+    keep_separate: Annotated[bool, typer.Option("--keep-separate")] = False,
+    keep: Annotated[str | None, typer.Option(help="Id of the company to keep")] = None,
+) -> None:
+    """Merge a possible duplicate (or mark the pair as different companies)."""
+    try:
+        m = services().discovery.resolve_merge(
+            ACTOR, candidate_id, "keep_separate" if keep_separate else "merge", keep=keep
+        )
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"{m.a[1]} and {m.b[1]}: {m.status.replace('_', ' ')}.")
+
+
+@discover_app.command("runs")
+def discover_runs(limit: Annotated[int, typer.Option(min=1, max=100)] = 5) -> None:
+    """Recent discovery runs and their stage counts."""
+    for run in services().discovery.list_runs(limit):
+        typer.echo(f"{run.id} {run.status} started {run.started_at:%Y-%m-%d %H:%M}")
+        for stage, status, counts, error in run.stages:
+            if stage != "complete":
+                typer.echo(f"  {stage:<9} {status:<9} {counts}{'  ' + error if error else ''}")

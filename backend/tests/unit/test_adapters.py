@@ -28,7 +28,7 @@ def parse(key: str, fixtures_dir: Path):  # type: ignore[no-untyped-def]
     return jobs, rejected
 
 
-def test_registry_lists_seven_sources_with_metadata() -> None:
+def test_registry_lists_nine_sources_with_metadata() -> None:
     assert set(ADAPTERS) == {
         "greenhouse",
         "ashby",
@@ -37,11 +37,15 @@ def test_registry_lists_seven_sources_with_metadata() -> None:
         "remoteok",
         "remotive",
         "wwr",
+        "workable",
+        "hackernews",
     }
     for a in ADAPTERS.values():
         assert a.version and a.attribution and a.hosts
         assert a.rate_policy.min_interval_s > 0
     assert ADAPTERS["lever"].feasibility.value == "go_verify"
+    assert ADAPTERS["workable"].feasibility.value == "go_verify"
+    assert ADAPTERS["hackernews"].feasibility.value == "go_verify"
     assert ADAPTERS["remotive"].rate_policy.max_fetches_per_24h == 4
 
 
