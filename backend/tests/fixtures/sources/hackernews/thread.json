@@ -1,0 +1,37 @@
+{
+  "id": 46000000,
+  "title": "Ask HN: Who is hiring? (December 2026)",
+  "author": "whoishiring",
+  "created_at": "2026-12-01T16:00:00.000Z",
+  "children": [
+    {
+      "id": 46000001,
+      "author": "acme_hiring",
+      "created_at": "2026-12-01T16:05:00.000Z",
+      "text": "Initech | Senior Backend Engineer (Java) | Bengaluru, India | REMOTE (India) | Full-time<p>We build payments infrastructure with Java and Kafka.<p>Apply: <a href=\"https://initech.example/careers\">https://initech.example/careers</a>",
+      "children": [{"id": 46000009, "text": "a reply, ignored", "children": []}]
+    },
+    {
+      "id": 46000002,
+      "author": "x",
+      "created_at": "2026-12-01T16:06:00.000Z",
+      "text": "We are hiring lots of people, email me!",
+      "children": []
+    },
+    {
+      "id": 46000003,
+      "author": "y",
+      "created_at": "2026-12-01T16:07:00.000Z",
+      "text": "Hooli | Account Executive | NYC | ONSITE",
+      "children": []
+    },
+    {"id": 46000004, "author": null, "created_at": "2026-12-01T16:08:00.000Z", "text": null, "children": []},
+    {
+      "id": 46000005,
+      "author": "z",
+      "created_at": "2026-12-01T16:09:00.000Z",
+      "text": "Pied Piper | Staff Engineer, Platform | San Francisco or Remote (US) | $200k-$250k + equity<p>Details at <a href=\"https://jobs.lever.co/piedpiper/123\">jobs.lever.co/piedpiper/123</a>",
+      "children": []
+    }
+  ]
+}

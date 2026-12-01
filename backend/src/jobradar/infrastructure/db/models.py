@@ -78,6 +78,18 @@ class Source(Base):
     )
 
 
+COMPANY_STATUSES = (
+    "approved",
+    "priority",
+    "watch",
+    "blocked",
+    "suggested",
+    "rejected",
+    "discovered_low",
+    "dormant",
+)
+
+
 class Company(Base):
     __tablename__ = "company"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
@@ -87,10 +99,188 @@ class Company(Base):
     status: Mapped[str] = mapped_column(String(20), default="approved")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
+    # Phase 2B: company discovery (COMPANY_DISCOVERY.md §6).
+    company_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    industry: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    hq_country: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    wikidata_qid: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    parent_company_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("company.id", ondelete="SET NULL"), nullable=True
+    )
+    website_verified: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    is_staffing: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    ats_status: Mapped[str] = mapped_column(
+        String(40), default="not_detected", server_default="not_detected"
+    )
+    india_evidence: Mapped[str] = mapped_column(
+        String(30), default="unknown", server_default="unknown"
+    )
+    active_vacancies: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    matching_vacancies: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    relevance: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
+    relevance_coverage: Mapped[Decimal | None] = mapped_column(Numeric(4, 3), nullable=True)
+    relevance_confidence: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    zero_role_checks: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    first_discovered_at: Mapped[datetime | None] = _ts(nullable=True)
+    discovered_via: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    last_checked_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_success_at: Mapped[datetime | None] = _ts(nullable=True)
+    next_check_at: Mapped[datetime | None] = _ts(nullable=True)
+    website_checked_at: Mapped[datetime | None] = _ts(nullable=True)
+    wikidata_checked_at: Mapped[datetime | None] = _ts(nullable=True)
+    suggested_at: Mapped[datetime | None] = _ts(nullable=True)
+    decided_at: Mapped[datetime | None] = _ts(nullable=True)
     __table_args__ = (
         CheckConstraint(
-            "status IN ('approved','watch','blocked','priority','suggested')", name="status"
+            "status IN ('approved','priority','watch','blocked','suggested','rejected',"
+            "'discovered_low','dormant')",
+            name="status",
         ),
+        CheckConstraint(
+            "ats_status IN ('detected_supported_verified','detected_supported_unverified',"
+            "'detected_unsupported','not_detected','probe_failed')",
+            name="ats_status",
+        ),
+        CheckConstraint(
+            "india_evidence IN ('india_confirmed','india_remote_explicit',"
+            "'remote_worldwide_structured','remote_region_unclear','excluded_regions_only',"
+            "'unknown')",
+            name="india_evidence",
+        ),
+        CheckConstraint(
+            "website_verified IS NULL OR website_verified IN ('high','medium','low')",
+            name="website_verified",
+        ),
+        Index(
+            "ux_company_wikidata_qid",
+            "wikidata_qid",
+            unique=True,
+            postgresql_where=text("wikidata_qid IS NOT NULL"),
+        ),
+        Index("ix_company_status_next_check_at", "status", "next_check_at"),
+        Index("ix_company_status_relevance", "status", text("relevance DESC NULLS LAST")),
+    )
+
+
+class CompanyAlias(Base):
+    """Other names a company is known by. Job runs resolve a name through its alias, so a
+    merged company is never recreated by the next run."""
+
+    __tablename__ = "company_alias"
+    alias_normalized: Mapped[str] = mapped_column(String(200), primary_key=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (Index("ix_company_alias_company_id", "company_id"),)
+
+
+class CompanyDomain(Base):
+    __tablename__ = "company_domain"
+    domain: Mapped[str] = mapped_column(String(253), primary_key=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(40))
+    confidence: Mapped[str] = mapped_column(String(10))
+    verified_at: Mapped[datetime | None] = _ts(nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('primary','careers','apply','redirect','subsidiary')", name="role"
+        ),
+        CheckConstraint("confidence IN ('high','medium','low')", name="confidence"),
+        Index("ix_company_domain_company_id", "company_id"),
+    )
+
+
+class CompanyFact(Base):
+    """One field value with its evidence. A new value supersedes the old one."""
+
+    __tablename__ = "company_fact"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    field: Mapped[str] = mapped_column(String(40))
+    value: Mapped[dict[str, Any]] = mapped_column()
+    source_key: Mapped[str] = mapped_column(String(40))
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    quote: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    confidence: Mapped[str] = mapped_column(String(10))
+    observed_at: Mapped[datetime] = _ts(server_default=func.now())
+    last_verified_at: Mapped[datetime | None] = _ts(nullable=True)
+    superseded_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint("confidence IN ('high','medium','low')", name="confidence"),
+        Index(
+            "ix_company_fact_current",
+            "company_id",
+            "field",
+            postgresql_where=text("superseded_at IS NULL"),
+        ),
+    )
+
+
+class CompanySnapshot(Base):
+    __tablename__ = "company_snapshot"
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("company.id", ondelete="CASCADE"), primary_key=True
+    )
+    taken_at: Mapped[datetime] = _ts(primary_key=True)
+    total_open: Mapped[int] = mapped_column(Integer)
+    matching: Mapped[int] = mapped_column(Integer)
+    senior_matching: Mapped[int] = mapped_column(Integer)
+    remote_matching: Mapped[int] = mapped_column(Integer)
+    india_matching: Mapped[int] = mapped_column(Integer)
+    pay_published: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(40))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("run.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class CompanyScore(Base):
+    __tablename__ = "company_score"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    scoring_version: Mapped[str] = mapped_column(String(20))
+    prefs_revision: Mapped[int] = mapped_column(Integer)
+    relevance: Mapped[Decimal] = mapped_column(Numeric(5, 1))
+    raw_relevance: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
+    coverage: Mapped[Decimal] = mapped_column(Numeric(4, 3))
+    confidence: Mapped[str] = mapped_column(String(10))
+    components: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    computed_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (UniqueConstraint("company_id", "scoring_version", "prefs_revision"),)
+
+
+class CompanyDecision(Base):
+    __tablename__ = "company_decision"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = _ts(server_default=func.now())
+    from_status: Mapped[str] = mapped_column(String(20))
+    to_status: Mapped[str] = mapped_column(String(20))
+    actor_kind: Mapped[str] = mapped_column(String(20))
+    actor_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    relevance_at_decision: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
+    __table_args__ = (Index("ix_company_decision_company_at", "company_id", "at"),)
+
+
+class CompanyMergeCandidate(Base):
+    __tablename__ = "company_merge_candidate"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    company_a: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    company_b: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    similarity: Mapped[Decimal] = mapped_column(Numeric(5, 1))
+    signals: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    resolved_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint("company_a < company_b", name="ordered_pair"),
+        UniqueConstraint("company_a", "company_b"),
+        CheckConstraint("status IN ('pending','merged','kept_separate')", name="status"),
     )
 
 
@@ -105,6 +295,10 @@ class CompanyBoard(Base):
     last_job_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
+    # Phase 2B
+    detected_via: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    last_probe_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_probe_http: Mapped[int | None] = mapped_column(Integer, nullable=True)
     __table_args__ = (
         UniqueConstraint("ats", "board_token"),
         CheckConstraint(
@@ -146,6 +340,12 @@ class Run(Base):
             text("(1)"),
             unique=True,
             postgresql_where=text(f"status IN {ACTIVE_RUN_STATES} AND kind = 'pipeline'"),
+        ),
+        Index(
+            "ux_single_active_company_discovery",
+            text("(1)"),
+            unique=True,
+            postgresql_where=text(f"status IN {ACTIVE_RUN_STATES} AND kind = 'company_discovery'"),
         ),
         Index(
             "ux_runs_active_per_schedule",
@@ -383,6 +583,11 @@ class DiscoverySignal(Base):
     processed_at: Mapped[datetime | None] = _ts(nullable=True)
     resolved_company_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     outcome: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Phase 2B
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("job.id", ondelete="SET NULL"), nullable=True
+    )
+    company_domain: Mapped[str | None] = mapped_column(String(253), nullable=True)
     __table_args__ = (
         Index(
             "ix_discovery_signal_unprocessed",

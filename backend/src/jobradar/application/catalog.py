@@ -14,15 +14,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application import audit
 from jobradar.application.actor import Actor
+from jobradar.application.company_registry import find_company, now, record_status
 from jobradar.application.dto import BoardView, CompanyView
 from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.domain.text import normalize_company_name
 from jobradar.domain.urls import detect_ats
-from jobradar.infrastructure.db.models import Company, CompanyBoard
+from jobradar.infrastructure.db.models import Company, CompanyBoard, CompanyDomain
 from jobradar.infrastructure.db.session import transaction
 
-COMPANY_STATUSES = ("approved", "watch", "blocked", "priority", "suggested")
-FETCHABLE_ATS = ("greenhouse", "ashby", "lever")
+COMPANY_STATUSES = ("approved", "watch", "blocked", "priority", "rejected")
+FETCHABLE_ATS = ("greenhouse", "ashby", "lever", "workable")
 _BOARD_TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 _DOMAIN = re.compile(r"^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 
@@ -87,26 +88,41 @@ class CatalogService:
 
         with transaction(self._sessions) as session:
             key = normalize_company_name(name)
-            company = session.scalar(select(Company).where(Company.normalized_name == key))
+            company = find_company(session, name)
             if company is None:
-                company = Company(name=name, normalized_name=key, domain=domain, status=status)
+                company = Company(
+                    name=name,
+                    normalized_name=key,
+                    domain=domain,
+                    status=status,
+                    first_discovered_at=now(),
+                    discovered_via="owner",
+                    decided_at=now(),
+                )
                 session.add(company)
                 session.flush()
                 audit.record(session, actor, "company.added", "company", str(company.id), name=name)
             elif company.status != status:
-                previous = company.status
-                company.status = status
-                audit.record(
+                record_status(
                     session,
                     actor,
-                    "company.status_changed",
-                    "company",
-                    str(company.id),
-                    old=previous,
-                    new=status,
+                    company,
+                    status,
+                    idempotency_key=f"catalog:{uuid.uuid4()}",
+                    reason="owner_added",
                 )
             if domain and not company.domain:
                 company.domain = domain
+            if domain and session.get(CompanyDomain, domain) is None:
+                session.add(
+                    CompanyDomain(
+                        domain=domain,
+                        company_id=company.id,
+                        role="primary",
+                        source="owner",
+                        confidence="medium",
+                    )
+                )
             if board:
                 existing = session.scalar(
                     select(CompanyBoard).where(
@@ -140,18 +156,20 @@ class CatalogService:
             company = session.get(Company, _uuid(company_id))
             if company is None:
                 raise NotFoundError("company not found")
-            old = company.status
-            company.status = status
-            audit.record(
-                session, actor, "company.status_changed", "company", company_id, old=old, new=status
-            )
+            if company.status != status:
+                record_status(
+                    session, actor, company, status, idempotency_key=f"catalog:{uuid.uuid4()}"
+                )
             return _company_view(session, company)
 
     def list_companies(self, status: str | None = None) -> list[CompanyView]:
         with self._sessions() as session:
             query = select(Company).order_by(Company.normalized_name)
-            if status:
-                query = query.where(Company.status == status)
+            # Without a status: the owner's catalog only. Discovered companies are listed
+            # with `jobradar discover list`.
+            query = query.where(
+                Company.status == status if status else Company.status.in_(COMPANY_STATUSES)
+            )
             return [_company_view(session, c) for c in session.scalars(query)]
 
 

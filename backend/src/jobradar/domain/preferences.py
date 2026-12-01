@@ -230,6 +230,76 @@ class ProfileSignals(_Strict):
     certifications: list[str] = []
 
 
+COMPANY_CATEGORIES = (
+    "product",
+    "saas",
+    "fintech",
+    "banking_financial_services",
+    "consulting",
+    "it_services_outsourcing",
+    "enterprise_software",
+    "staffing_agency",
+    "other",
+)
+
+
+class RelevanceWeights(_Strict):
+    """Company Relevance (COMPANY_DISCOVERY.md §5). Normalized; unknown parts are excluded."""
+
+    tech_stack: Weight = 25
+    senior_activity: Weight = 20
+    india: Weight = 20
+    remote: Weight = 10
+    compensation: Weight = 10
+    category: Weight = 5
+    credibility: Weight = 10
+
+    @model_validator(mode="after")
+    def _non_zero(self) -> RelevanceWeights:
+        if sum(self.model_dump().values()) <= 0:
+            raise ValueError("relevance weights must not all be zero")
+        return self
+
+    def normalized(self) -> dict[str, float]:
+        raw = self.model_dump()
+        total = sum(raw.values())
+        return {k: v / total for k, v in raw.items()}
+
+
+class Discovery(_Strict):
+    """Company discovery workflow settings (COMPANY_DISCOVERY.md §7)."""
+
+    suggest_threshold: Score = 60
+    highlight_threshold: Score = 80
+    max_probes_per_run: Annotated[int, Field(ge=0, le=2000)] = 300
+    max_website_fetches_per_run: Annotated[int, Field(ge=0, le=2000)] = 200
+    max_wikidata_lookups_per_run: Annotated[int, Field(ge=0, le=2000)] = 200
+    max_signals_per_run: Annotated[int, Field(ge=1, le=100_000)] = 20_000
+    websites: bool = True
+    wikidata: bool = True
+    category_scores: dict[str, Score] = {
+        c: (40.0 if c == "staffing_agency" else 100.0) for c in COMPANY_CATEGORIES
+    }
+    weights: RelevanceWeights = RelevanceWeights()
+    reject_suppression_days: Annotated[int, Field(ge=1, le=3650)] = 180
+    suggestion_expiry_days: Annotated[int, Field(ge=1, le=3650)] = 60
+    india_evidence_max_age_days: Annotated[int, Field(ge=1, le=3650)] = 90
+
+    @field_validator("category_scores")
+    @classmethod
+    def _known_categories(cls, value: dict[str, float]) -> dict[str, float]:
+        unknown = set(value) - set(COMPANY_CATEGORIES)
+        if unknown:
+            raise ValueError(f"unknown company categories: {', '.join(sorted(unknown))}")
+        return value
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Discovery:
+        if self.highlight_threshold < self.suggest_threshold:
+            raise ValueError("highlight_threshold must be at least suggest_threshold")
+        return self
+
+
 class Preferences(_Strict):
     schema_version: int = 1
     roles: RoleTargets = RoleTargets()
@@ -240,4 +310,5 @@ class Preferences(_Strict):
     fitness_weights: FitnessWeights = FitnessWeights()
     priority_weights: PriorityWeights = PriorityWeights()
     profile: ProfileSignals = ProfileSignals()
+    discovery: Discovery = Discovery()
     low_evidence_coverage: Annotated[float, Field(ge=0, le=1)] = 0.6

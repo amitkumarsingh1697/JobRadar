@@ -130,13 +130,13 @@ def test_changed_posting_creates_new_observation(
         )
 
 
-def test_companies_from_boards_are_suggested_not_approved(
+def test_companies_from_boards_are_discovered_not_approved(
     sessions: sessionmaker[Session], fixtures_dir: Path
 ) -> None:
     _fixture_run(sessions, fixtures_dir)
     with sessions() as s:
         statuses = dict(s.execute(select(Company.normalized_name, Company.status)).all())
-    assert statuses["hooli"] == "suggested"
+    assert statuses["hooli"] == "discovered_low"  # only a discovery run can suggest it
     assert statuses["cloudsufi"] == "blocked"
     assert "approved" not in {v for k, v in statuses.items() if k != "cloudsufi"}
 

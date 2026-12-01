@@ -133,3 +133,20 @@ def test_intake_explain_status_export_report(cli: None, fixtures_dir: Path, tmp_
     refused = runner.invoke(app, ["intake", "url", "https://www.linkedin.com/jobs/view/1"])
     assert refused.exit_code == 2 and "intake_refused" in refused.output
     assert "Re-evaluated" in invoke("jobs", "reevaluate")
+
+
+def test_discover_commands(cli: None) -> None:
+    out = invoke("discover", "add", "https://jobs.lever.co/initech", "--name", "Initech")
+    assert "Initech [discovered_low]" in out
+    out = invoke("discover", "run", "--no-websites", "--no-wikidata", "--max-probes", "0")
+    assert "SUCCEEDED" in out and "harvest" in out and "probe" in out
+    assert "No companies with status suggested." in invoke("discover", "list")
+    listed = invoke("discover", "list", "--status", "discovered_low")
+    company_id = listed.split("id=")[1].split()[0]
+    shown = invoke("discover", "show", company_id)
+    assert "board lever:initech" in shown and "hiring trend: not enough history" in shown
+    assert "Initech is now watch." in invoke("discover", "approve", company_id, "--as", "watch")
+    result = runner.invoke(app, ["discover", "reject", company_id, "--reason", "because"])
+    assert result.exit_code == 2 and "reason must be one of" in result.output
+    assert "No possible duplicates" in invoke("discover", "merges")
+    assert "harvest" in invoke("discover", "runs")

@@ -43,6 +43,15 @@ uv run jobradar applications list
 uv run jobradar export --format xlsx            # written to data/exports (mode 600)
 uv run jobradar intake url https://careers.example.com/jobs/123
 uv run jobradar intake text --title "Java Lead" --company "Acme" < posting.txt
+
+# Company discovery (Phase 2B): find, verify and score companies; you approve
+uv run jobradar discover run                    # harvest signals, probe ATS boards, websites, Wikidata, score
+uv run jobradar discover list                   # review queue, by relevance (nothing is auto-approved)
+uv run jobradar discover show <company-id>      # facts with sources and quotes, relevance breakdown
+uv run jobradar discover approve <company-id> --as priority
+uv run jobradar discover reject <company-id> --reason no_india
+uv run jobradar discover add https://jobs.lever.co/<company>   # seed a company yourself
+uv run jobradar discover merges                 # possible duplicates to merge or keep separate
 ```
 
 Live probe of every source (writes a timestamped report to `probe-reports/`):

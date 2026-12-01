@@ -1,6 +1,6 @@
 # JobRadar — Company Discovery Engine (design)
 
-Added on 2026-12-01 at the owner's request. This is a Phase 0 proposal; nothing here is implemented, and it is subject to approval.
+Added on 2026-12-01 at the owner's request. **Implemented in Phase 2B** (CLI first); see PHASE2B_REPORT.md for what was built, the deviations from this design and what is still open.
 
 ## 1. Goals and non-goals
 
