@@ -29,7 +29,7 @@ from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.infrastructure.db.models import Schedule, ScheduleEvent
 from jobradar.infrastructure.db.session import transaction
 
-KINDS = ("pipeline", "company_discovery")
+KINDS = ("pipeline", "company_discovery", "gmail_sync")
 DEFAULT_TZ = "Asia/Kolkata"
 MIN_INTERVAL = timedelta(minutes=30)  # protects the job sources from over-fetching
 MAX_SCHEDULES = 20
@@ -49,10 +49,11 @@ PRESETS: dict[str, str] = {
     "weekly_sunday_7am": "0 7 * * 0",
 }
 
-# Created once by migration 0006; the owner can change, pause or delete them.
+# Created once by migrations 0006 and 0008; the owner can change, pause or delete them.
 DEFAULTS: tuple[tuple[str, str, str], ...] = (
     ("Job search", "pipeline", PRESETS["every_6_hours"]),
     ("Company discovery", "company_discovery", PRESETS["weekly_sunday_7am"]),
+    ("Gmail sync", "gmail_sync", "20 * * * *"),
 )
 
 
@@ -324,7 +325,11 @@ def _check_name(name: str) -> str:
 
 
 def _check_params(kind: str, params: dict[str, Any]) -> dict[str, Any]:
-    allowed = {"pipeline": {"sources"}, "company_discovery": {"max_probes"}}[kind]
+    allowed = {
+        "pipeline": {"sources"},
+        "company_discovery": {"max_probes"},
+        "gmail_sync": {"max_messages"},
+    }[kind]
     extra = set(params) - allowed
     if extra:
         raise ValidationFailedError(f"unknown schedule option(s): {', '.join(sorted(extra))}")
@@ -341,6 +346,11 @@ def _check_params(kind: str, params: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 2000:
             raise ValidationFailedError("max_probes must be between 0 and 2000")
         out["max_probes"] = value
+    if "max_messages" in params and params["max_messages"] is not None:
+        value = params["max_messages"]
+        if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 500:
+            raise ValidationFailedError("max_messages must be between 1 and 500")
+        out["max_messages"] = value
     return out
 
 

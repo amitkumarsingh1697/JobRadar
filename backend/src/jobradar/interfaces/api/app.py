@@ -64,6 +64,7 @@ _STATUS_FOR = {
     "validation_failed": 422,
     "rate_limited": 429,
     "telegram_setup_failed": 422,
+    "gmail_setup_failed": 422,
 }
 log = structlog.get_logger(__name__)
 
@@ -139,6 +140,20 @@ class TokenIn(_Body):
 
 class PasswordIn(_Body):
     password: str = Field(min_length=1, max_length=256)
+
+
+class GmailFiltersIn(_Body):
+    senders: list[Annotated[str, Field(min_length=3, max_length=253)]] | None = Field(
+        default=None, max_length=50
+    )
+    label: str | None = Field(default=None, max_length=100)
+    clear_label: bool = False
+    lookback_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class EmailAcceptIn(_Body):
+    job_id: str | None = Field(default=None, min_length=6, max_length=36)
+    status: str | None = Field(default=None, min_length=2, max_length=20)
 
 
 class ApiError(Exception):
@@ -617,6 +632,56 @@ def create_app(services: Services) -> FastAPI:
             f"test:{uuid.uuid4().hex[:8]}", "🔔 Test message from JobRadar."
         )
         return {"queued": True}
+
+    # ------------------------------------------------------ Gmail (read-only)
+
+    @app.get(f"{API}/integrations/gmail")
+    def gmail_status(session: Owner) -> dict[str, Any]:
+        return _enc({"gmail": services.gmail.status()})
+
+    @app.put(f"{API}/integrations/gmail/filters")
+    def gmail_filters(body: GmailFiltersIn, session: Owner) -> dict[str, Any]:
+        view = services.gmail.set_filters(
+            actor(session), senders=body.senders, label=body.label,
+            clear_label=body.clear_label, lookback_days=body.lookback_days,
+        )  # fmt: skip
+        return _enc({"gmail": view})
+
+    @app.delete(f"{API}/integrations/gmail")
+    def gmail_disconnect(session: Owner) -> dict[str, Any]:
+        return _enc({"gmail": services.gmail.disconnect(actor(session))})
+
+    @app.post(f"{API}/integrations/gmail/sync", status_code=202)
+    def gmail_sync(session: Owner) -> dict[str, Any]:
+        if not services.gmail.is_connected():
+            raise ApiError(409, "conflict", "Gmail is not connected.")
+        return {"task": jsonable_encoder(services.worker.sync_mail_now(actor(session)))}
+
+    @app.get(f"{API}/emails")
+    def emails(
+        session: Owner,
+        kind: Annotated[str | None, Query(pattern=r"^[a-z_]{2,30}$")] = None,
+        review: Annotated[str | None, Query(pattern=r"^(none|pending|accepted|dismissed)$")] = None,
+        job_id: Annotated[str | None, Query(pattern=r"^[0-9a-f-]{6,36}$")] = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ) -> dict[str, Any]:
+        items = services.gmail.messages(kind=kind, review=review, job_id=job_id, limit=limit)
+        return _enc({"emails": items})
+
+    @app.get(f"{API}/emails/{{email_id}}")
+    def email_one(email_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return _enc({"email": services.gmail.get(str(email_id))})
+
+    @app.post(f"{API}/emails/{{email_id}}/accept")
+    def email_accept(email_id: uuid.UUID, body: EmailAcceptIn, session: Owner) -> dict[str, Any]:
+        view = services.gmail.accept(
+            actor(session), str(email_id), job_ref=body.job_id, status=body.status
+        )
+        return _enc({"email": view})
+
+    @app.post(f"{API}/emails/{{email_id}}/dismiss")
+    def email_dismiss(email_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return _enc({"email": services.gmail.dismiss(actor(session), str(email_id))})
 
     @app.get(f"{API}/materials/{{material_id}}/download")
     def download(material_id: uuid.UUID, session: Owner) -> FileResponse:

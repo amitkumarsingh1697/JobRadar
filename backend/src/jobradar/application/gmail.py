@@ -1,0 +1,695 @@
+"""Gmail integration (Phase 6): read-only sync of job-related email.
+
+The owner connects their own Gmail with an OAuth client from their own Google Cloud
+project. JobRadar asks only for ``gmail.readonly``. The client secret and refresh token
+are stored AES-256-GCM encrypted and are never returned or logged.
+
+A sync lists recent messages that look job-related, parses each one locally, and keeps
+only what the owner needs: sender, subject, a label with its evidence, a redacted excerpt
+(purged after 30 days) and the leads found in alert emails. Unrelated messages leave only
+their Gmail id behind, so they are not downloaded again. Nothing ever changes in the
+mailbox, and no tracker status changes without the owner's confirmation.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import uuid
+from collections import Counter
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
+
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session, sessionmaker
+
+from jobradar.application import audit
+from jobradar.application.actor import Actor, ActorKind
+from jobradar.application.company_registry import find_company
+from jobradar.application.errors import AppError, NotFoundError, ValidationFailedError
+from jobradar.application.refs import resolve, short
+from jobradar.application.tracker import TrackerService
+from jobradar.domain.companies import name_similarity, registrable_domain
+from jobradar.domain.email import (
+    ALERT_SENDERS,
+    ATS_SENDERS,
+    MAX_RAW_BYTES,
+    EmailKind,
+    EmailParseError,
+    alert_leads,
+    classify,
+    excerpt,
+    parse_rfc822,
+)
+from jobradar.domain.text import normalize_title
+from jobradar.domain.tracker import ACTIVE, AppStatus
+from jobradar.infrastructure.crypto import DataKey, DataKeyError, Sealed
+from jobradar.infrastructure.db.models import (
+    Application,
+    Company,
+    CompanyDomain,
+    EmailMessage,
+    GmailAccount,
+    Job,
+)
+from jobradar.infrastructure.db.session import transaction
+from jobradar.infrastructure.gmail.client import GmailError, MessageRef, RawMessage
+from jobradar.infrastructure.gmail.oauth import SCOPE, OAuthClient, OAuthError, Tokens
+
+_AAD_TOKEN = "gmail_refresh_token"  # noqa: S105 (an AEAD context label, not a secret)
+_AAD_CLIENT = "gmail_oauth_client"
+SETUP_ACTORS = (ActorKind.CLI, ActorKind.WEB)
+EXCERPT_TTL = timedelta(days=30)
+MAX_SYNC = 500
+MAX_SENDERS = 50
+DEFAULT_LOOKBACK_DAYS = 30
+_KEYWORDS = (
+    '"thank you for applying" OR "your application" OR "application received" OR '
+    'interview OR assessment OR "offer letter" OR "job alert" OR "jobs for you" OR '
+    '"not moving forward" OR "other candidates" OR "next steps"'
+)
+_TRACKED = frozenset(s.value for s in ACTIVE) | {AppStatus.SHORTLISTED.value, "new"}
+
+
+class GmailSetupError(AppError):
+    code = "gmail_setup_failed"
+
+
+class OAuthPort(Protocol):
+    def exchange(
+        self, client: OAuthClient, code: str, redirect_uri: str, verifier: str
+    ) -> Tokens: ...
+    def refresh(self, client: OAuthClient, refresh_token: str) -> Tokens: ...
+    def revoke(self, token: str) -> bool: ...
+    def close(self) -> None: ...
+
+
+class MailPort(Protocol):
+    def profile(self) -> dict[str, Any]: ...
+    def list_messages(
+        self, query: str, *, label_ids: list[str] | None = ..., max_results: int = ...,
+        page_token: str | None = ...,
+    ) -> tuple[list[MessageRef], str | None]: ...  # fmt: skip
+    def get_raw(self, message_id: str) -> RawMessage: ...
+    def labels(self) -> list[dict[str, Any]]: ...
+    def close(self) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class GmailStatus:
+    status: str
+    email: str | None
+    fingerprint: str | None
+    connected_at: datetime | None
+    last_sync_at: datetime | None
+    last_sync_count: int | None
+    last_error: str | None
+    filters: dict[str, Any]
+    pending_review: int
+
+
+@dataclass(frozen=True, slots=True)
+class SyncResult:
+    listed: int
+    downloaded: int
+    stored: int
+    skipped_known: int
+    unreadable: int
+    by_kind: dict[str, int] = field(default_factory=dict)
+    to_review: int = 0
+    purged_excerpts: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class EmailView:
+    id: str
+    received_at: datetime
+    sender: str
+    sender_domain: str
+    subject: str
+    kind: str
+    confidence: str
+    evidence: list[str]
+    platform: str | None
+    company_hint: str | None
+    company_id: str | None
+    company_name: str | None
+    job_id: str | None
+    job_title: str | None
+    match_reason: str | None
+    suggested_status: str | None
+    review_state: str
+    leads: list[dict[str, Any]]
+    excerpt: str | None
+
+
+class GmailService:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        data_key: Callable[[], DataKey],
+        oauth_factory: Callable[[], OAuthPort],
+        mail_factory: Callable[[Callable[[], str]], MailPort],
+        tracker: TrackerService,
+        *,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._sessions = sessions
+        self._data_key = data_key
+        self._oauth_factory = oauth_factory
+        self._mail_factory = mail_factory
+        self._tracker = tracker
+        self._now = clock
+
+    # ------------------------------------------------------------- connection
+
+    def connect(
+        self, actor: Actor, client: OAuthClient, code: str, redirect_uri: str, verifier: str
+    ) -> GmailStatus:
+        """Finish the owner's consent: exchange the code, check the scope, store encrypted."""
+        _require_setup_actor(actor)
+        try:
+            key = self._data_key()
+        except DataKeyError as exc:
+            raise GmailSetupError(str(exc)) from exc
+        oauth = self._oauth_factory()
+        try:
+            tokens = oauth.exchange(client, code, redirect_uri, verifier)
+            if not tokens.refresh_token:
+                raise GmailSetupError("Google did not return a refresh token. Try again.")
+            if SCOPE not in tokens.scopes:
+                oauth.revoke(tokens.refresh_token)
+                raise GmailSetupError("Read-only Gmail access was not granted. Try again.")
+            extra = [s for s in tokens.scopes if s != SCOPE and "gmail" in s]
+            if extra:  # never keep more mailbox access than read-only
+                oauth.revoke(tokens.refresh_token)
+                raise GmailSetupError("Google granted more than read-only access; refused.")
+            mail = self._mail_factory(lambda: tokens.access_token)
+            try:
+                address = str(mail.profile().get("emailAddress") or "")[:320]
+            finally:
+                mail.close()
+        except OAuthError as exc:
+            self._audit(actor, "gmail.connect_failed", outcome=exc.code)
+            raise GmailSetupError(str(exc)) from None
+        except GmailError as exc:
+            self._audit(actor, "gmail.connect_failed", outcome=f"gmail_{exc.status}")
+            raise GmailSetupError("Connected, but Gmail could not be read. Is the Gmail API "
+                                  "enabled in your Google Cloud project?") from None  # fmt: skip
+        finally:
+            oauth.close()
+        sealed_client = key.seal(client.to_json(), _AAD_CLIENT)
+        sealed_token = key.seal(tokens.refresh_token, _AAD_TOKEN)
+        now = self._now()
+        with transaction(self._sessions) as session:
+            row = session.get(GmailAccount, 1, with_for_update=True)
+            if row is None:
+                row = GmailAccount(id=1, filters=_default_filters())
+                session.add(row)
+            if row.email and row.email != address:
+                row.last_sync_at = None  # a different mailbox starts from the lookback window
+            row.email = address
+            row.client_ciphertext, row.client_nonce = sealed_client.ciphertext, sealed_client.nonce
+            row.token_ciphertext, row.token_nonce = sealed_token.ciphertext, sealed_token.nonce
+            row.key_id = sealed_token.key_id
+            row.fingerprint = key.fingerprint(tokens.refresh_token)
+            row.scopes = " ".join(tokens.scopes)[:300]
+            row.status, row.last_error = "connected", None
+            row.connected_at = row.updated_at = now
+            audit.record(session, actor, "gmail.connected", "gmail_account", "1",
+                         fingerprint=row.fingerprint)  # fmt: skip
+        return self.status()
+
+    def disconnect(self, actor: Actor, *, revoke: bool = True) -> GmailStatus:
+        _require_setup_actor(actor)
+        secrets_ = self._secrets(optional=True)
+        if revoke and secrets_ is not None:
+            oauth = self._oauth_factory()
+            try:
+                oauth.revoke(secrets_[1])
+            finally:
+                oauth.close()
+        with transaction(self._sessions) as session:
+            row = session.get(GmailAccount, 1, with_for_update=True)
+            if row is not None:
+                row.client_ciphertext = row.client_nonce = None
+                row.token_ciphertext = row.token_nonce = None
+                row.key_id = row.fingerprint = None
+                row.status, row.last_error = "disconnected", None
+                row.updated_at = self._now()
+                audit.record(session, actor, "gmail.disconnected", "gmail_account", "1")
+        return self.status()
+
+    def status(self) -> GmailStatus:
+        with self._sessions() as session:
+            row = session.get(GmailAccount, 1)
+            pending = len(
+                session.scalars(
+                    select(EmailMessage.id).where(EmailMessage.review_state == "pending")
+                ).all()
+            )
+            if row is None:
+                return GmailStatus("not_configured", None, None, None, None, None, None,
+                                   _default_filters(), pending)  # fmt: skip
+            return GmailStatus(
+                status=row.status, email=row.email, fingerprint=row.fingerprint,
+                connected_at=row.connected_at, last_sync_at=row.last_sync_at,
+                last_sync_count=row.last_sync_count, last_error=row.last_error,
+                filters={**_default_filters(), **(row.filters or {})}, pending_review=pending,
+            )  # fmt: skip
+
+    def is_connected(self) -> bool:
+        return self.status().status == "connected"
+
+    def set_filters(
+        self,
+        actor: Actor,
+        *,
+        senders: list[str] | None = None,
+        label: str | None = None,
+        clear_label: bool = False,
+        lookback_days: int | None = None,
+    ) -> GmailStatus:
+        """Extra senders to include, an optional Gmail label to limit the sync to, and how
+        far back the first sync looks."""
+        if actor.kind not in SETUP_ACTORS:
+            raise ValidationFailedError("Gmail settings can be changed only on the computer.")
+        with transaction(self._sessions) as session:
+            row = session.get(GmailAccount, 1, with_for_update=True)
+            if row is None:
+                row = GmailAccount(id=1, filters=_default_filters())
+                session.add(row)
+            filters = {**_default_filters(), **(row.filters or {})}
+            if senders is not None:
+                filters["senders"] = _clean_senders(senders)
+            if clear_label:
+                filters["label"] = None
+            elif label is not None:
+                filters["label"] = _clean_label(label)
+            if lookback_days is not None:
+                if not 1 <= lookback_days <= 365:
+                    raise ValidationFailedError("Look-back must be 1 to 365 days.")
+                filters["lookback_days"] = lookback_days
+            row.filters = filters
+            row.updated_at = self._now()
+            audit.record(session, actor, "gmail.filters_changed", "gmail_account", "1",
+                         senders=len(filters["senders"]), label=bool(filters["label"]))  # fmt: skip
+        return self.status()
+
+    # ------------------------------------------------------------------- sync
+
+    def sync(self, actor: Actor, *, max_messages: int = 200) -> SyncResult:
+        """Download and classify new job-related messages since the last sync."""
+        max_messages = max(1, min(max_messages, MAX_SYNC))
+        secrets_ = self._secrets()
+        client, refresh_token = secrets_
+        oauth = self._oauth_factory()
+        try:
+            tokens = oauth.refresh(client, refresh_token)
+        except OAuthError as exc:
+            self._set_state("invalid_grant" if exc.code in ("invalid_grant", "invalid_client")
+                            else "unreachable", str(exc))  # fmt: skip
+            raise GmailSetupError(str(exc)) from None
+        finally:
+            oauth.close()
+        status = self.status()
+        query = build_query(status.filters, since=self._since(status))
+        mail = self._mail_factory(lambda: tokens.access_token)
+        started = self._now()
+        try:
+            label_ids = self._label_ids(mail, status.filters.get("label"))
+            refs = list(self._list(mail, query, label_ids, max_messages))
+            result = self._ingest(mail, refs)
+        except GmailError as exc:
+            transient = exc.status in (0, 429) or exc.status >= 500
+            state = "unreachable" if transient else "connected"
+            self._set_state(state, f"Gmail error {exc.status}: {exc.message}")
+            raise GmailSetupError(f"Gmail sync failed ({exc.status}).") from None
+        finally:
+            mail.close()
+        purged = self.purge_excerpts()
+        with transaction(self._sessions) as session:
+            row = session.get(GmailAccount, 1, with_for_update=True)
+            if row is not None:
+                row.status, row.last_error = "connected", None
+                row.last_sync_at = started
+                row.last_sync_count = result.stored
+            audit.record(session, actor, "gmail.synced", "gmail_account", "1",
+                         listed=result.listed, stored=result.stored)  # fmt: skip
+        return dataclasses.replace(result, purged_excerpts=purged)
+
+    def _since(self, status: GmailStatus) -> datetime:
+        if status.last_sync_at is not None:
+            return status.last_sync_at - timedelta(days=1)  # overlap; known ids are skipped
+        days = int(status.filters.get("lookback_days") or DEFAULT_LOOKBACK_DAYS)
+        return self._now() - timedelta(days=days)
+
+    def _label_ids(self, mail: MailPort, label: str | None) -> list[str] | None:
+        if not label:
+            return None
+        for item in mail.labels():
+            if str(item.get("name") or "").casefold() == label.casefold():
+                return [str(item["id"])]
+        raise ValidationFailedError(f'No Gmail label named "{label}".')
+
+    def _list(
+        self, mail: MailPort, query: str, label_ids: list[str] | None, limit: int
+    ) -> Iterator[MessageRef]:
+        token: str | None = None
+        seen = 0
+        while seen < limit:
+            refs, token = mail.list_messages(
+                query, label_ids=label_ids, max_results=min(100, limit - seen), page_token=token
+            )
+            for ref in refs[: limit - seen]:
+                seen += 1
+                yield ref
+            if not token or not refs:
+                return
+
+    def _ingest(self, mail: MailPort, refs: list[MessageRef]) -> SyncResult:
+        known: set[str] = set()
+        if refs:
+            with self._sessions() as session:
+                known = set(
+                    session.scalars(
+                        select(EmailMessage.provider_id).where(
+                            EmailMessage.provider_id.in_([r.id for r in refs])
+                        )
+                    )
+                )
+        kinds: Counter[str] = Counter()
+        downloaded = stored = unreadable = to_review = 0
+        for ref in refs:
+            if ref.id in known:
+                continue
+            raw = mail.get_raw(ref.id)
+            downloaded += 1
+            received = (
+                datetime.fromtimestamp(raw.internal_date_ms / 1000, UTC)
+                if raw.internal_date_ms
+                else self._now()
+            )
+            try:
+                if raw.size > MAX_RAW_BYTES:
+                    raise EmailParseError("too large")
+                parsed = parse_rfc822(raw.raw)
+            except EmailParseError:
+                unreadable += 1
+                self._store_marker(raw, received, "other")
+                continue
+            label = classify(parsed)
+            kinds[label.kind.value] += 1
+            if label.kind == EmailKind.OTHER:
+                self._store_marker(raw, received, "other")
+                continue
+            leads = [dataclasses.asdict(lead) for lead in alert_leads(parsed)] if (
+                label.kind == EmailKind.JOB_ALERT
+            ) else []  # fmt: skip
+            with transaction(self._sessions) as session:
+                company_id, job_id, reason = _match(
+                    session, raw.thread_id, parsed.sender_domain,
+                    label.company_hint, label.role_hint,
+                )  # fmt: skip
+                suggested = label.suggested_status
+                review = "pending" if suggested else "none"
+                if review == "pending" and job_id is not None:
+                    app = session.get(Application, job_id)
+                    if app is not None and app.status == suggested:
+                        review = "none"  # the tracker already says this
+                inserted = session.execute(
+                    pg_insert(EmailMessage)
+                    .values(
+                        id=uuid.uuid4(), provider_id=raw.id, thread_id=raw.thread_id,
+                        received_at=received, sender_address=parsed.sender_address,
+                        sender_name=parsed.sender_name, sender_domain=parsed.sender_domain[:253],
+                        subject=parsed.subject, kind=label.kind.value,
+                        confidence=label.confidence, evidence=label.evidence[:5],
+                        platform=label.platform, company_hint=label.company_hint,
+                        role_hint=label.role_hint, company_id=company_id, job_id=job_id,
+                        match_reason=reason, suggested_status=suggested, review_state=review,
+                        leads=leads, excerpt=excerpt(parsed.text),
+                    )
+                    .on_conflict_do_nothing(index_elements=["provider_id"])
+                    .returning(EmailMessage.id)
+                ).scalar()  # fmt: skip
+            if inserted is not None:
+                stored += 1
+                to_review += review == "pending"
+        return SyncResult(
+            listed=len(refs), downloaded=downloaded, stored=stored,
+            skipped_known=len(known), unreadable=unreadable, by_kind=dict(kinds),
+            to_review=to_review,
+        )  # fmt: skip
+
+    def _store_marker(self, raw: RawMessage, received: datetime, kind: str) -> None:
+        """Remember an unrelated message by id only, so it is not downloaded again."""
+        with transaction(self._sessions) as session:
+            session.execute(
+                pg_insert(EmailMessage)
+                .values(
+                    id=uuid.uuid4(), provider_id=raw.id, thread_id=raw.thread_id,
+                    received_at=received, kind=kind, confidence="low", evidence=[],
+                    review_state="none", leads=[], sender_address="", sender_name="",
+                    sender_domain="", subject="",
+                )
+                .on_conflict_do_nothing(index_elements=["provider_id"])
+            )  # fmt: skip
+
+    def purge_excerpts(self) -> int:
+        cutoff = self._now() - EXCERPT_TTL
+        with transaction(self._sessions) as session:
+            ids = session.scalars(
+                update(EmailMessage)
+                .where(EmailMessage.received_at < cutoff, EmailMessage.excerpt.is_not(None))
+                .values(excerpt=None, excerpt_purged_at=self._now())
+                .returning(EmailMessage.id)
+            ).all()
+        return len(ids)
+
+    # ----------------------------------------------------------------- review
+
+    def messages(
+        self,
+        *,
+        kind: str | None = None,
+        review: str | None = None,
+        job_id: str | None = None,
+        limit: int = 50,
+    ) -> list[EmailView]:
+        limit = max(1, min(limit, 500))
+        if kind is not None and kind not in {k.value for k in EmailKind}:
+            raise ValidationFailedError("unknown email kind")
+        with self._sessions() as session:
+            stmt = select(EmailMessage).where(EmailMessage.kind != "other")
+            if kind:
+                stmt = stmt.where(EmailMessage.kind == kind)
+            if review:
+                stmt = stmt.where(EmailMessage.review_state == review)
+            if job_id:
+                stmt = stmt.where(EmailMessage.job_id == self._ref(Job, job_id, "job"))
+            rows = session.scalars(stmt.order_by(EmailMessage.received_at.desc()).limit(limit))
+            return [_view(session, row) for row in rows]
+
+    def get(self, ref: str) -> EmailView:
+        email_id = self._ref(EmailMessage, ref, "email")
+        with self._sessions() as session:
+            row = session.get(EmailMessage, email_id)
+            if row is None:
+                raise NotFoundError("email not found")
+            return _view(session, row)
+
+    def accept(
+        self, actor: Actor, ref: str, *, job_ref: str | None = None, status: str | None = None
+    ) -> EmailView:
+        """Apply the suggested tracker status (or ``status``) to the matched (or given) job."""
+        email_id = self._ref(EmailMessage, ref, "email")
+        with self._sessions() as session:
+            row = session.get(EmailMessage, email_id)
+            if row is None:
+                raise NotFoundError("email not found")
+            job_uuid = self._ref(Job, job_ref, "job") if job_ref else row.job_id
+            new_status = status or row.suggested_status
+        if job_uuid is None:
+            raise ValidationFailedError(
+                "This email is not matched to a job yet. Give the job to apply it to."
+            )
+        if not new_status:
+            raise ValidationFailedError("This email suggests no status. Give one.")
+        self._tracker.set_status(
+            actor, str(job_uuid), new_status,
+            note=f"From email {short(str(email_id))}",
+            idempotency_key=f"email:{email_id}:{new_status}",
+        )  # fmt: skip
+        with transaction(self._sessions) as session:
+            row = session.get(EmailMessage, email_id, with_for_update=True)
+            if row is not None:
+                row.job_id = job_uuid
+                row.review_state = "accepted"
+                row.reviewed_at = self._now()
+                if job_ref:
+                    row.match_reason = "chosen by owner"
+                audit.record(session, actor, "email.accepted", "email_message", str(email_id),
+                             status=new_status)  # fmt: skip
+        return self.get(str(email_id))
+
+    def dismiss(self, actor: Actor, ref: str) -> EmailView:
+        target = self._ref(EmailMessage, ref, "email")
+        with transaction(self._sessions) as session:
+            row = session.get(EmailMessage, target, with_for_update=True)
+            if row is None:
+                raise NotFoundError("email not found")
+            row.review_state = "dismissed"
+            row.reviewed_at = self._now()
+            audit.record(session, actor, "email.dismissed", "email_message", str(row.id))
+            email_id = str(row.id)
+        return self.get(email_id)
+
+    # --------------------------------------------------------------- helpers
+
+    def _ref(self, model: Any, ref: str, what: str) -> uuid.UUID:
+        return uuid.UUID(resolve(self._sessions, model, ref, what))
+
+    def _secrets(self, *, optional: bool = False) -> tuple[OAuthClient, str] | Any:
+        with self._sessions() as session:
+            row = session.get(GmailAccount, 1)
+            if row is None or row.token_ciphertext is None or row.client_ciphertext is None:
+                if optional:
+                    return None
+                raise GmailSetupError("Gmail is not connected. Run 'jobradar gmail connect'.")
+            token = Sealed(row.token_ciphertext, row.token_nonce or b"", row.key_id or "")
+            client = Sealed(row.client_ciphertext, row.client_nonce or b"", row.key_id or "")
+        try:
+            key = self._data_key()
+            return OAuthClient.from_json(key.open(client, _AAD_CLIENT)), key.open(token, _AAD_TOKEN)
+        except DataKeyError as exc:
+            if optional:
+                return None
+            self._set_state("invalid_grant", "The data key cannot read the stored sign-in.")
+            raise GmailSetupError(str(exc)) from exc
+
+    def _set_state(self, status: str, error: str | None) -> None:
+        with transaction(self._sessions) as session:
+            row = session.get(GmailAccount, 1, with_for_update=True)
+            if row is not None:
+                row.status, row.last_error = status, (error or "")[:300] or None
+                row.updated_at = self._now()
+
+    def _audit(self, actor: Actor, action: str, **details: Any) -> None:
+        with transaction(self._sessions) as session:
+            audit.record(session, actor, action, "gmail_account", "1", **details)
+
+
+# ---------------------------------------------------------------- functions
+
+
+def _require_setup_actor(actor: Actor) -> None:
+    if actor.kind not in SETUP_ACTORS:
+        raise ValidationFailedError("Gmail can be connected only on the computer.")
+
+
+def _default_filters() -> dict[str, Any]:
+    return {"senders": [], "label": None, "lookback_days": DEFAULT_LOOKBACK_DAYS}
+
+
+def _clean_senders(values: list[str]) -> list[str]:
+    out: list[str] = []
+    for raw in values:
+        value = raw.strip().lower()
+        if not value:
+            continue
+        if not all(c.isalnum() or c in "@.-_+" for c in value) or len(value) > 253:
+            raise ValidationFailedError(f"Not an email address or domain: {value[:60]!r}")
+        if "." not in value.rpartition("@")[2]:
+            raise ValidationFailedError(f"Not an email address or domain: {value[:60]!r}")
+        if value not in out:
+            out.append(value)
+    if len(out) > MAX_SENDERS:
+        raise ValidationFailedError(f"At most {MAX_SENDERS} senders.")
+    return out
+
+
+def _clean_label(value: str) -> str:
+    value = " ".join(value.split())
+    if not 1 <= len(value) <= 100 or any(c in value for c in '"\\{}()'):
+        raise ValidationFailedError("A label name is 1-100 characters without quotes.")
+    return value
+
+
+def build_query(filters: dict[str, Any], *, since: datetime) -> str:
+    """A Gmail search query for job-related mail since ``since`` (search syntax only)."""
+    senders = sorted(set(ALERT_SENDERS) | set(ATS_SENDERS) | set(filters.get("senders") or []))
+    from_part = "from:(" + " OR ".join(senders) + ")"
+    after = f"after:{int(since.timestamp())}"
+    base = f"{after} smaller:5M -in:chats -in:spam -in:trash"
+    if filters.get("label"):
+        return base  # the label already narrows the sync to what the owner chose
+    return f"{base} ({from_part} OR {_KEYWORDS})"
+
+
+def _match(
+    session: Session,
+    thread_id: str,
+    sender_domain: str,
+    company_hint: str | None,
+    role_hint: str | None,
+) -> tuple[uuid.UUID | None, uuid.UUID | None, str | None]:
+    """Find the company and the tracked job an email is about. Never guesses between jobs."""
+    earlier = session.scalar(
+        select(EmailMessage)
+        .where(EmailMessage.thread_id == thread_id, EmailMessage.job_id.is_not(None))
+        .order_by(EmailMessage.received_at.desc())
+        .limit(1)
+    )
+    if earlier is not None:
+        return earlier.company_id, earlier.job_id, "same email thread"
+    company: Company | None = None
+    reason = None
+    domain = registrable_domain(sender_domain)
+    if domain:
+        owned = session.get(CompanyDomain, domain)
+        if owned is not None:
+            company = session.get(Company, owned.company_id)
+        else:
+            company = session.scalar(select(Company).where(Company.domain == domain).limit(1))
+        reason = f"sender domain {domain}" if company else None
+    if company is None and company_hint:
+        company = find_company(session, company_hint)
+        reason = f'company name "{company_hint}"' if company else None
+    if company is None:
+        return None, None, None
+    rows = session.execute(
+        select(Job.id, Job.title)
+        .join(Application, Application.job_id == Job.id)
+        .where(Job.company_id == company.id, Application.status.in_(_TRACKED))
+    ).all()
+    if len(rows) == 1:
+        return company.id, rows[0][0], f"{reason}; only tracked job there"
+    if rows and role_hint:
+        target = normalize_title(role_hint)
+        scored = sorted(
+            ((name_similarity(normalize_title(title), target), jid) for jid, title in rows),
+            reverse=True,
+        )
+        best, runner_up = scored[0], scored[1] if len(scored) > 1 else (0.0, None)
+        if best[0] >= 85 and best[0] - runner_up[0] >= 10:
+            return company.id, best[1], f'{reason}; title "{role_hint}"'
+    return company.id, None, reason
+
+
+def _view(session: Session, row: EmailMessage) -> EmailView:
+    company = session.get(Company, row.company_id) if row.company_id else None
+    job = session.get(Job, row.job_id) if row.job_id else None
+    sender = f"{row.sender_name} <{row.sender_address}>" if row.sender_name else row.sender_address
+    return EmailView(
+        id=str(row.id), received_at=row.received_at, sender=sender,
+        sender_domain=row.sender_domain, subject=row.subject, kind=row.kind,
+        confidence=row.confidence, evidence=list(row.evidence or []), platform=row.platform,
+        company_hint=row.company_hint, company_id=str(company.id) if company else None,
+        company_name=company.name if company else None,
+        job_id=str(job.id) if job else None, job_title=job.title if job else None,
+        match_reason=row.match_reason, suggested_status=row.suggested_status,
+        review_state=row.review_state, leads=list(row.leads or []), excerpt=row.excerpt,
+    )  # fmt: skip

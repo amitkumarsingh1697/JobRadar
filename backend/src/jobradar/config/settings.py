@@ -71,6 +71,10 @@ class Settings(BaseSettings):
         description="Bot API base URL (tests point this at a local stub).",
     )
     telegram_enabled: bool = True
+    gmail_api_base: str = Field(
+        default="https://gmail.googleapis.com/gmail/v1/users/me",
+        description="Gmail REST base URL (tests point this at a local stub).",
+    )
     log_level: str = "INFO"
     log_json: bool = False
 

@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.errors import AppError, NotFoundError, RunAlreadyActiveError
+from jobradar.application.gmail import GmailService, SyncResult
 from jobradar.application.materials import MaterialsService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import DueSchedule, ScheduleService
@@ -62,8 +63,12 @@ class Worker:
         *,
         tick_s: float = 15.0,
         on_run_finished: Callable[[str], object] | None = None,
+        gmail: GmailService | None = None,
+        on_mail_synced: Callable[[SyncResult], object] | None = None,
     ) -> None:
         self._on_run_finished = on_run_finished
+        self._gmail = gmail
+        self._on_mail_synced = on_mail_synced
         self._sessions = sessions
         self._runs = runs
         self._discovery = discovery
@@ -75,6 +80,7 @@ class Worker:
         self._pipeline = ThreadPoolExecutor(1, thread_name_prefix="jr-pipeline")
         self._company = ThreadPoolExecutor(1, thread_name_prefix="jr-discovery")
         self._generate = ThreadPoolExecutor(1, thread_name_prefix="jr-materials")
+        self._mail = ThreadPoolExecutor(1, thread_name_prefix="jr-gmail")
         self._lock = threading.Lock()
         self._tasks: dict[str, TaskView] = {}
         self._inflight: set[str] = set()
@@ -98,7 +104,7 @@ class Worker:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=5)
-        for pool in (self._pipeline, self._company, self._generate):
+        for pool in (self._pipeline, self._company, self._generate, self._mail):
             pool.shutdown(wait=wait, cancel_futures=True)
         self._release_leader()
 
@@ -141,6 +147,11 @@ class Worker:
                 if self._claim(run_id):
                     self._pipeline.submit(self._execute_run, run_id)
                 return 1
+            if due.kind == "gmail_sync":
+                if self._gmail is None or not self._gmail.is_connected():
+                    return 0  # nothing to do until the owner connects Gmail
+                self._mail.submit(self._sync_mail, due, detail)
+                return 1
             # Company discovery creates its run row when it starts, on its own lane.
             self._company.submit(self._discover, due, detail)
             return 1
@@ -161,6 +172,40 @@ class Worker:
             self._schedules.record(due.id, "skipped_overlap", detail=str(exc))
         except Exception as exc:
             self._schedules.record(due.id, "failed", detail=_safe(exc))
+
+    def _sync_mail(self, due: DueSchedule, detail: str | None) -> None:
+        if self._gmail is None:
+            return
+        try:
+            result = self._gmail.sync(SCHEDULER, max_messages=due.params.get("max_messages", 200))
+            note = f"{result.stored} new job emails, {result.to_review} to review"
+            self._schedules.record(due.id, "fired", detail=f"{detail}; {note}" if detail else note)
+            self._mail_synced(result)
+        except Exception as exc:
+            self._schedules.record(due.id, "failed", detail=_safe(exc))
+
+    def _mail_synced(self, result: SyncResult) -> None:
+        if self._on_mail_synced is None:
+            return
+        try:
+            self._on_mail_synced(result)
+        except Exception as exc:
+            log.warning("worker.mail_hook_failed", error=_safe(exc))
+
+    def sync_mail_now(self, actor: Actor, max_messages: int = 200) -> TaskView:
+        if self._gmail is None:
+            raise NotFoundError("Gmail is not available in this process")
+        gmail = self._gmail
+
+        def work() -> dict[str, Any]:
+            result = gmail.sync(actor, max_messages=max_messages)
+            self._mail_synced(result)
+            return {
+                "stored": result.stored, "to_review": result.to_review,
+                "listed": result.listed, "by_kind": result.by_kind,
+            }  # fmt: skip
+
+        return self._submit("gmail_sync", work, self._mail)
 
     def _execute_run(self, run_id: str) -> None:
         try:

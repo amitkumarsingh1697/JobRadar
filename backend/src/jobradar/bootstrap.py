@@ -6,6 +6,7 @@ so every interface uses exactly the same business logic (ADR-031, one backend).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -15,6 +16,7 @@ from jobradar.application.catalog import CatalogService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
+from jobradar.application.gmail import GmailService
 from jobradar.application.intake import IntakeService
 from jobradar.application.materials import MaterialsService
 from jobradar.application.notifications import NotificationService
@@ -30,6 +32,8 @@ from jobradar.config.settings import Settings, get_settings
 from jobradar.domain.intake import MANUAL_SOURCE
 from jobradar.infrastructure.crypto import DataKey, load_data_key
 from jobradar.infrastructure.db.session import session_factory
+from jobradar.infrastructure.gmail.client import GmailApi
+from jobradar.infrastructure.gmail.oauth import TokenEndpoint
 from jobradar.infrastructure.llm.client import OllamaClient
 from jobradar.infrastructure.net.safe_fetch import HostRateLimiter, SafeFetcher
 from jobradar.infrastructure.sources.registry import all_adapters
@@ -55,6 +59,7 @@ class Services:
     worker: Worker  # started only by the server process (`jobradar api`)
     telegram: TelegramService
     notifications: NotificationService
+    gmail: GmailService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -117,6 +122,13 @@ def build_services(settings: Settings | None = None) -> Services:
         raw = settings.data_key.get_secret_value() if settings.data_key else ""
         return load_data_key(settings.data_dir, raw or None)
 
+    tracker = TrackerService(sessions)
+
+    def mail(access_token: Callable[[], str]) -> GmailApi:
+        return GmailApi(access_token, base_url=settings.gmail_api_base)
+
+    gmail = GmailService(sessions, data_key, TokenEndpoint, mail, tracker)
+
     def bot(token: str) -> BotApi:
         return BotApi(token, base_url=settings.telegram_api_base)
 
@@ -128,7 +140,7 @@ def build_services(settings: Settings | None = None) -> Services:
         probe=ProbeService(sessions, adapters, fetcher),
         preferences=preferences,
         evaluation=evaluation,
-        tracker=TrackerService(sessions),
+        tracker=tracker,
         exports=exports,
         intake=IntakeService(sessions, fetcher, evaluation),
         discovery=discovery,
@@ -142,9 +154,12 @@ def build_services(settings: Settings | None = None) -> Services:
             materials,
             schedules,
             on_run_finished=notifications.run_finished,
+            gmail=gmail,
+            on_mail_synced=notifications.mail_synced,
         ),
         telegram=TelegramService(sessions, data_key, bot),
         notifications=notifications,
+        gmail=gmail,
     )
 
 
