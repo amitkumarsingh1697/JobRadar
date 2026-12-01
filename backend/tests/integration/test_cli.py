@@ -174,3 +174,45 @@ def test_profile_and_materials_commands(
     assert bad.exit_code == 2 and "kind must be" in bad.output
     out = invoke("materials", "eval", "--top", "1", "--no-llm", "--kind", "cover_letter")
     assert "Totals: " in out and "valid=1" in out
+
+
+def test_schedule_commands(cli: None) -> None:
+    out = invoke("schedules", "add", "Morning search", "daily_9am")
+    assert "0 9 * * *" in out and "Asia/Kolkata" in out
+    sid = out.split()[0]
+    assert "Morning search" in invoke("schedules", "list")
+    assert "off" in invoke("schedules", "pause", sid)
+    assert "on " in invoke("schedules", "resume", sid)
+    assert "0 18 * * *" in invoke("schedules", "set", sid, "--cron", "0 18 * * *")
+    assert len(invoke("schedules", "preview", "twice_daily").strip().splitlines()) == 5
+    assert "Deleted." in invoke("schedules", "delete", sid)
+    bad = runner.invoke(app, ["schedules", "add", "x", "* * * * *"])
+    assert bad.exit_code != 0 and "30 minutes" in bad.output
+
+
+def test_service_install_refuses_off_macos(cli: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    from jobradar.interfaces.cli import launchd
+
+    monkeypatch.setattr(launchd.sys, "platform", "linux")
+    result = runner.invoke(app, ["service", "install"])
+    assert result.exit_code == 1 and "macOS" in result.output
+    assert "only available on macOS" in invoke("service", "status")
+
+
+def test_launchd_plist_runs_the_server_from_the_backend_folder(tmp_path: Path) -> None:
+    from jobradar.interfaces.cli import launchd
+
+    plist = launchd.build_plist(tmp_path, "/opt/homebrew/bin/uv")
+    assert plist["ProgramArguments"] == [
+        "/opt/homebrew/bin/uv",
+        "run",
+        "--project",
+        str(tmp_path),
+        "jobradar",
+        "api",
+    ]
+    assert plist["WorkingDirectory"] == str(tmp_path)
+    assert plist["RunAtLoad"] is True and plist["KeepAlive"] is True
+    assert plist["StandardOutPath"] == str(tmp_path / "data" / "server.log")
+    env = plist["EnvironmentVariables"]
+    assert isinstance(env, dict) and "JR_DATABASE_URL" not in env  # secrets stay in .env

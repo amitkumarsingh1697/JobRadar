@@ -141,6 +141,7 @@ class RunService:
         *,
         sources: Sequence[str] | None = None,
         is_fixture: bool = False,
+        schedule_id: str | None = None,
     ) -> str:
         if sources:
             unknown = [s for s in sources if s not in self._adapters]
@@ -154,6 +155,7 @@ class RunService:
                     params={"sources": list(sources) if sources else None},
                     is_fixture=is_fixture,
                     status="queued",
+                    schedule_id=_uuid(schedule_id) if schedule_id else None,
                 )
                 session.add(run)
                 session.flush()
@@ -179,7 +181,9 @@ class RunService:
                 return str(run.id)
         except IntegrityError as exc:
             if "ux_single_active_pipeline" in str(exc.orig):
-                raise RunAlreadyActiveError("another discovery run is already active") from exc
+                raise RunAlreadyActiveError("another job search run is already active") from exc
+            if "ux_runs_active_per_schedule" in str(exc.orig):
+                raise RunAlreadyActiveError("this schedule already has an active run") from exc
             raise
 
     def request_cancel(self, actor: Actor, run_id: str) -> None:
@@ -670,6 +674,8 @@ class RunService:
                 finished_at=run.finished_at,
                 totals=dict(run.totals),
                 error_summary=run.error_summary,
+                kind=run.kind,
+                schedule_id=str(run.schedule_id) if run.schedule_id else None,
                 stages=[(s.stage, s.status, dict(s.counts)) for s in stages],
                 sources=[
                     RunSourceView(
@@ -689,6 +695,40 @@ class RunService:
                     for s in sources
                 ],
             )
+
+    def next_queued(self) -> str | None:
+        """The oldest queued live pipeline run (fixture runs are executed by their caller)."""
+        with self._sessions() as session:
+            rid = session.scalar(
+                select(Run.id)
+                .where(Run.status == "queued", Run.kind == "pipeline", Run.is_fixture.is_(False))
+                .order_by(Run.created_at)
+                .limit(1)
+            )
+            return str(rid) if rid else None
+
+    def recover_stale(self, stale_after: timedelta = timedelta(minutes=15)) -> int:
+        """Mark runs whose process died (no heartbeat) as failed, so new runs can start."""
+        cutoff = _now() - stale_after
+        with transaction(self._sessions) as session:
+            rows = list(
+                session.scalars(
+                    select(Run).where(
+                        Run.status.in_(("running", "cancelling")),
+                        func.coalesce(Run.heartbeat_at, Run.started_at, Run.created_at) < cutoff,
+                    )
+                )
+            )
+            for run in rows:
+                run.status = "failed"
+                run.finished_at = _now()
+                run.error_summary = "interrupted: JobRadar stopped while this run was active"
+                session.execute(
+                    update(RunStage)
+                    .where(RunStage.run_id == run.id, RunStage.status.in_(("pending", "running")))
+                    .values(status="failed", error="run interrupted")
+                )
+            return len(rows)
 
     def list_runs(self, limit: int = 20) -> list[RunView]:
         limit = max(1, min(limit, 200))

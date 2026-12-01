@@ -1047,8 +1047,11 @@ def api(
     allow_remote: Annotated[
         bool, typer.Option("--allow-remote", help="Listen on a non-loopback address")
     ] = False,
+    scheduler: Annotated[
+        bool, typer.Option(help="Run schedules and queued work in this process")
+    ] = True,
 ) -> None:
-    """Start the web server (API + owner page)."""
+    """Start the web server (API + owner page) and the scheduler."""
     import uvicorn  # noqa: PLC0415 (only the server needs it)
 
     from jobradar.interfaces.api.app import create_app  # noqa: PLC0415
@@ -1072,13 +1075,140 @@ def api(
             fg=typer.colors.YELLOW,
             err=True,
         )
+    if scheduler:
+        svc.worker.start()
     typer.echo(f"JobRadar is running at http://{host}:{settings.api_port}")
-    uvicorn.run(
-        create_app(svc),
-        host=host,
-        port=settings.api_port,
-        log_level="warning",
-        access_log=False,  # access logs would hold job ids and paths; the API logs errors
-        proxy_headers=False,
-        server_header=False,
-    )
+    try:
+        uvicorn.run(
+            create_app(svc),
+            host=host,
+            port=settings.api_port,
+            log_level="warning",
+            access_log=False,  # access logs would hold job ids and paths; the API logs errors
+            proxy_headers=False,
+            server_header=False,
+        )
+    finally:
+        svc.worker.stop()
+
+
+# ------------------------------------------------------------------ schedules
+
+schedules_app = typer.Typer(help="Recurring runs.", no_args_is_help=True)
+app.add_typer(schedules_app, name="schedules")
+
+
+def _print_schedule(s: Any) -> None:
+    state = "on " if s.enabled else "off"
+    nxt = _dt(s.next_run_at) if s.next_run_at else "-"
+    typer.echo(f"{s.id}  {state}  {s.kind:<17} {s.cron:<15} {s.timezone:<14} next {nxt}  {s.name}")
+
+
+@schedules_app.command("list")
+def schedules_list() -> None:
+    for s in services().schedules.all():
+        _print_schedule(s)
+
+
+@schedules_app.command("add")
+def schedules_add(
+    name: str,
+    cron: Annotated[str, typer.Argument(help="Preset (e.g. every_6_hours) or cron '0 9 * * *'")],
+    kind: Annotated[str, typer.Option(help="pipeline or company_discovery")] = "pipeline",
+    timezone: Annotated[str, typer.Option(help="IANA timezone")] = "Asia/Kolkata",
+) -> None:
+    try:
+        _print_schedule(services().schedules.create(ACTOR, name, kind, cron, timezone=timezone))
+    except AppError as exc:
+        _fail(exc)
+
+
+@schedules_app.command("set")
+def schedules_set(
+    schedule_id: str,
+    cron: Annotated[str | None, typer.Option(help="New preset or cron")] = None,
+    name: Annotated[str | None, typer.Option()] = None,
+    timezone: Annotated[str | None, typer.Option()] = None,
+) -> None:
+    try:
+        view = services().schedules.update(
+            ACTOR, schedule_id, name=name, cron=cron, timezone=timezone
+        )
+    except AppError as exc:
+        _fail(exc)
+        return
+    _print_schedule(view)
+
+
+@schedules_app.command("pause")
+def schedules_pause(schedule_id: str) -> None:
+    try:
+        _print_schedule(services().schedules.set_enabled(ACTOR, schedule_id, False))
+    except AppError as exc:
+        _fail(exc)
+
+
+@schedules_app.command("resume")
+def schedules_resume(schedule_id: str) -> None:
+    try:
+        _print_schedule(services().schedules.set_enabled(ACTOR, schedule_id, True))
+    except AppError as exc:
+        _fail(exc)
+
+
+@schedules_app.command("delete")
+def schedules_delete(schedule_id: str) -> None:
+    try:
+        services().schedules.delete(ACTOR, schedule_id)
+    except AppError as exc:
+        _fail(exc)
+    typer.echo("Deleted.")
+
+
+@schedules_app.command("preview")
+def schedules_preview(cron: str, timezone: Annotated[str, typer.Option()] = "Asia/Kolkata") -> None:
+    try:
+        for when in services().schedules.preview(cron, timezone):
+            typer.echo(_dt(when))
+    except AppError as exc:
+        _fail(exc)
+
+
+# -------------------------------------------------------------------- service
+
+service_app = typer.Typer(help="Start JobRadar automatically (macOS).", no_args_is_help=True)
+app.add_typer(service_app, name="service")
+
+
+@service_app.command("install")
+def service_install() -> None:
+    """Start the server at login and restart it if it stops (a launchd agent)."""
+    from jobradar.interfaces.cli import launchd  # noqa: PLC0415
+
+    try:
+        path = launchd.install(Path.cwd())
+    except launchd.ServiceError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Installed {path}. JobRadar now starts at login and restarts if it stops.")
+    typer.echo("Logs: data/server.log. Stop it with `jobradar service uninstall`.")
+
+
+@service_app.command("uninstall")
+def service_uninstall() -> None:
+    """Stop the server and remove the launchd agent."""
+    from jobradar.interfaces.cli import launchd  # noqa: PLC0415
+
+    try:
+        removed = launchd.uninstall()
+    except launchd.ServiceError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo("Removed." if removed else "Not installed.")
+
+
+@service_app.command("status")
+def service_status() -> None:
+    from jobradar.interfaces.cli import launchd  # noqa: PLC0415
+
+    typer.echo(launchd.status())

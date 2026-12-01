@@ -878,3 +878,46 @@ class WebSession(Base):
     expires_at: Mapped[datetime] = _ts()
     revoked_at: Mapped[datetime | None] = _ts(nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+# ------------------------------------------------------------------ Phase 4: scheduling
+
+
+class Schedule(Base):
+    """A recurring run (ADR-003). ``next_run_at`` is UTC; ``cron`` is read in ``timezone``."""
+
+    __tablename__ = "schedule"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(20), default="pipeline")
+    cron: Mapped[str] = mapped_column(String(100))
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata")
+    params: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    next_run_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("kind IN ('pipeline','company_discovery')", name="kind"),
+        Index("ix_schedule_due", "enabled", "next_run_at"),
+    )
+
+
+class ScheduleEvent(Base):
+    __tablename__ = "schedule_event"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    schedule_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("schedule.id", ondelete="CASCADE")
+    )
+    at: Mapped[datetime] = _ts(server_default=func.now())
+    kind: Mapped[str] = mapped_column(String(20))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('fired','skipped_overlap','missed','paused','resumed','failed')",
+            name="kind",
+        ),
+        Index("ix_schedule_event_schedule_at", "schedule_id", "at"),
+    )

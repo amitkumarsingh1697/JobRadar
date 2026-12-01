@@ -12,11 +12,11 @@ import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path as FsPath
 from typing import Annotated, Any
 
 import structlog
-from fastapi import Depends, FastAPI, Query, Request, Response
+from fastapi import Depends, FastAPI, Path, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -32,13 +32,14 @@ from jobradar.application.auth import (
     SessionView,
 )
 from jobradar.application.errors import AppError, ConflictError, NotFoundError
+from jobradar.application.schedules import PRESETS
 from jobradar.bootstrap import Services
 
 API = "/api/v1"
 SESSION_COOKIE = "jr_session"
 CSRF_COOKIE = "jr_csrf"
 CSRF_HEADER = "x-csrf-token"
-STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR = FsPath(__file__).parent / "static"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -79,6 +80,54 @@ class StatusIn(_Body):
     status: str = Field(min_length=1, max_length=20, pattern=r"^[a-z_]+$")
     note: str | None = Field(default=None, max_length=2000)
     follow_up_at: datetime | None = None
+
+
+class RunIn(_Body):
+    sources: list[Annotated[str, Field(pattern=r"^[a-z0-9_]{1,40}$")]] | None = Field(
+        default=None, max_length=50
+    )
+
+
+class GenerateIn(_Body):
+    kind: str = Field(pattern=r"^(resume_in|resume_us|cover_letter)$")
+    force: bool = False
+
+
+class ScheduleIn(_Body):
+    name: str = Field(min_length=1, max_length=80)
+    kind: str = Field(pattern=r"^(pipeline|company_discovery)$")
+    cron: str = Field(min_length=1, max_length=100)
+    timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=64)
+    enabled: bool = True
+    params: dict[str, Any] | None = None
+
+
+class SchedulePatch(_Body):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    cron: str | None = Field(default=None, min_length=1, max_length=100)
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    params: dict[str, Any] | None = None
+
+
+class PreviewIn(_Body):
+    cron: str = Field(min_length=1, max_length=100)
+    timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=64)
+
+
+class PreferenceIn(_Body):
+    path: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9_]+(\.[a-z0-9_]+)*$")
+    value: str = Field(max_length=2000)
+
+
+class DecisionIn(_Body):
+    status: str = Field(pattern=r"^(approved|priority|watch|rejected|blocked)$")
+    reason: str | None = Field(default=None, max_length=40)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class CompanyIn(_Body):
+    url: str = Field(min_length=4, max_length=2000)
+    name: str | None = Field(default=None, max_length=200)
 
 
 class ApiError(Exception):
@@ -345,6 +394,117 @@ def create_app(services: Services) -> FastAPI:
     def run(run_id: uuid.UUID, session: Owner) -> dict[str, Any]:
         return {"run": jsonable_encoder(services.runs.get_run(str(run_id)))}
 
+    @app.post(f"{API}/runs", status_code=202)
+    def run_start(session: Owner, body: RunIn | None = None) -> dict[str, Any]:
+        sources = body.sources if body else None
+        run_id = services.worker.run_now(actor(session), "manual_web", sources)
+        return {"run_id": run_id, "status": "queued"}
+
+    @app.post(f"{API}/runs/{{run_id}}/cancel")
+    def run_cancel(run_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        services.runs.request_cancel(actor(session), str(run_id))
+        return {"run": jsonable_encoder(services.runs.get_run(str(run_id)))}
+
+    @app.post(f"{API}/discovery/runs", status_code=202)
+    def discovery_start(session: Owner) -> dict[str, Any]:
+        return {"task": jsonable_encoder(services.worker.discover_now(actor(session)))}
+
+    @app.get(f"{API}/tasks/{{task_id}}")
+    def task(
+        task_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")], session: Owner
+    ) -> dict[str, Any]:
+        return {"task": jsonable_encoder(services.worker.task(task_id))}
+
+    @app.post(f"{API}/jobs/{{job_id}}/materials", status_code=202)
+    def materials_generate(job_id: uuid.UUID, body: GenerateIn, session: Owner) -> dict[str, Any]:
+        view = services.worker.generate(actor(session), str(job_id), body.kind, force=body.force)
+        return {"task": jsonable_encoder(view)}
+
+    # -------------------------------------------------------------- schedules
+
+    @app.get(f"{API}/schedules")
+    def schedules(session: Owner) -> dict[str, Any]:
+        return {
+            "items": jsonable_encoder(services.schedules.all()),
+            "presets": PRESETS,
+            "scheduler_active": services.worker.is_leader,
+        }
+
+    @app.post(f"{API}/schedules", status_code=201)
+    def schedule_create(body: ScheduleIn, session: Owner) -> dict[str, Any]:
+        view = services.schedules.create(
+            actor(session),
+            body.name,
+            body.kind,
+            body.cron,
+            timezone=body.timezone,
+            enabled=body.enabled,
+            params=body.params,
+        )
+        return {"schedule": jsonable_encoder(view)}
+
+    @app.post(f"{API}/schedules/preview")
+    def schedule_preview(body: PreviewIn, session: Owner) -> dict[str, Any]:
+        fires = services.schedules.preview(body.cron, body.timezone)
+        return {"next": jsonable_encoder(fires)}
+
+    @app.get(f"{API}/schedules/{{schedule_id}}")
+    def schedule(schedule_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        sid = str(schedule_id)
+        return _enc(
+            {
+                "schedule": services.schedules.get(sid),
+                "events": services.schedules.events(sid),
+            }
+        )
+
+    @app.patch(f"{API}/schedules/{{schedule_id}}")
+    def schedule_update(
+        schedule_id: uuid.UUID, body: SchedulePatch, session: Owner
+    ) -> dict[str, Any]:
+        view = services.schedules.update(
+            actor(session),
+            str(schedule_id),
+            name=body.name,
+            cron=body.cron,
+            timezone=body.timezone,
+            params=body.params,
+        )
+        return {"schedule": jsonable_encoder(view)}
+
+    @app.post(f"{API}/schedules/{{schedule_id}}/pause")
+    def schedule_pause(schedule_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        view = services.schedules.set_enabled(actor(session), str(schedule_id), False)
+        return {"schedule": jsonable_encoder(view)}
+
+    @app.post(f"{API}/schedules/{{schedule_id}}/resume")
+    def schedule_resume(schedule_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        view = services.schedules.set_enabled(actor(session), str(schedule_id), True)
+        return {"schedule": jsonable_encoder(view)}
+
+    @app.delete(f"{API}/schedules/{{schedule_id}}")
+    def schedule_delete(schedule_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        services.schedules.delete(actor(session), str(schedule_id))
+        return {"deleted": True}
+
+    # ------------------------------------------------------------ preferences
+
+    @app.get(f"{API}/preferences")
+    def preferences(session: Owner) -> dict[str, Any]:
+        view = services.preferences.current()
+        return {
+            "revision": view.revision,
+            "created_at": jsonable_encoder(view.created_at),
+            "preferences": view.prefs.model_dump(mode="json"),
+        }
+
+    @app.patch(f"{API}/preferences")
+    def preference_set(body: PreferenceIn, session: Owner) -> dict[str, Any]:
+        view = services.preferences.set_value(actor(session), body.path, body.value)
+        return {"revision": view.revision, "preferences": view.prefs.model_dump(mode="json")}
+
+    # -------------------------------------------------------------- companies
+
     @app.get(f"{API}/companies")
     def companies(
         session: Owner,
@@ -358,6 +518,32 @@ def create_app(services: Services) -> FastAPI:
     ) -> dict[str, Any]:
         items = services.discovery.list_companies(status, limit=limit)
         return {"items": jsonable_encoder(items)}
+
+    @app.post(f"{API}/companies", status_code=201)
+    def company_add(body: CompanyIn, session: Owner) -> dict[str, Any]:
+        item = services.discovery.add_seed(actor(session), body.url, name=body.name)
+        return {"company": jsonable_encoder(item)}
+
+    @app.get(f"{API}/companies/{{company_id}}")
+    def company(company_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return {"company": jsonable_encoder(services.discovery.show(str(company_id)))}
+
+    @app.post(f"{API}/companies/{{company_id}}/decision")
+    def company_decide(
+        company_id: uuid.UUID,
+        body: DecisionIn,
+        session: Owner,
+        idempotency_key: Annotated[str | None, Query(max_length=64)] = None,
+    ) -> dict[str, Any]:
+        result = services.discovery.decide(
+            actor(session),
+            str(company_id),
+            body.status,
+            reason=body.reason,
+            note=body.note,
+            idempotency_key=f"web:{idempotency_key}" if idempotency_key else None,
+        )
+        return {"result": jsonable_encoder(result)}
 
     @app.get(f"{API}/materials/{{material_id}}/download")
     def download(material_id: uuid.UUID, session: Owner) -> FileResponse:
@@ -379,7 +565,7 @@ def create_app(services: Services) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
-    @app.get("/", include_in_schema=False)
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
 
