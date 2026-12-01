@@ -76,6 +76,7 @@ TECH_TERMS: tuple[str, ...] = (
     "gcp",
     "azure",
     "kubernetes",
+    "k8s",
     "docker",
     "terraform",
     "opentofu",
@@ -156,6 +157,15 @@ class FitnessResult:
     low_evidence: bool
 
 
+# Spellings of the same technology; the value is the canonical term.
+TERM_ALIASES: dict[str, str] = {
+    "nodejs": "node.js",
+    "postgres": "postgresql",
+    "restful": "rest api",
+    "k8s": "kubernetes",
+}
+
+
 def _terms_in(text: str, vocabulary: tuple[str, ...]) -> set[str]:
     found = set()
     for term in vocabulary:
@@ -163,8 +173,7 @@ def _terms_in(text: str, vocabulary: tuple[str, ...]) -> set[str]:
         if re.search(pattern, text):
             found.add(term)
     # Collapse aliases so a job is not double-counted.
-    aliases = {"nodejs": "node.js", "postgres": "postgresql", "restful": "rest api"}
-    return {aliases.get(t, t) for t in found}
+    return {TERM_ALIASES.get(t, t) for t in found}
 
 
 def fitness(

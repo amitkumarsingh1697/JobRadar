@@ -305,3 +305,26 @@ def test_title_region_restriction(
     if expected == IndiaEligibility.EXCLUDED:
         assert evidence[0].source == "title"
         assert run_filters(f).eligibility == Eligibility.REJECTED
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "AI Workflow Evaluator - AI Trainer",
+        "AI Tutor (Java)",
+        "Data Annotation Specialist",
+        "Search Quality Rater",
+    ],
+)
+def test_ai_training_contract_roles_are_rejected(title: str) -> None:
+    r = run_filters(facts(title=title, allowed_regions=("India",)))
+    assert r.eligibility == Eligibility.REJECTED
+    assert any("role outside engineering" in reason for reason in r.reasons), r.reasons
+
+
+@pytest.mark.parametrize(
+    "title", ["Staff Engineer, AI Training Platform", "Senior Engineer, LLM Evaluation"]
+)
+def test_engineering_roles_about_ai_training_are_not_rejected(title: str) -> None:
+    r = run_filters(facts(title=title, allowed_regions=("India",)))
+    assert r.eligibility == Eligibility.ELIGIBLE, r.reasons

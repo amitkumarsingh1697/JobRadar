@@ -24,6 +24,8 @@ skills:
     items: [PostgreSQL, Redis]
   - group: Cloud
     items: [AWS, Docker, Kubernetes]
+    # keep: true shows this group even on the 1-page US resume, which fits only 3 groups.
+    keep: true
 
 roles:
   - id: initech

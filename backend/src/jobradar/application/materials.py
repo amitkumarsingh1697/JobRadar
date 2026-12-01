@@ -43,6 +43,7 @@ from jobradar.domain.materials import (
     Tailoring,
     build_cover_letter,
     build_resume,
+    overlap_share,
     plain_text,
     rank,
     sentences,
@@ -313,7 +314,7 @@ class MaterialsService:
         report["sentences"] = len(checks)
         report["tailored_sentences"] = sum(1 for _r, s in spans if s.origin == "llm")
         status = "valid" if not report["problems"] else "invalid"
-        coverage = keyword_coverage(job.context.text, plain_text(doc), profile.skill_items())
+        coverage = keyword_coverage(job.context.text, plain_text(doc), profile.evidence_text())
         material_id = uuid.uuid4()
         rel = Path("materials") / job_id / f"{material_id}-{kind}.docx"
         path = self._data_dir / rel
@@ -458,11 +459,18 @@ class MaterialsService:
             # A summary is only replaced when at least two sentences survived.
             tailoring.summary = kept if len(kept) >= 2 else None
             bullets = _list(output, "bullets")
+            bullet_pool = [c for c in claims if c.kind in ("experience", "project")]
             for i, item in enumerate(bullets[:12]):
                 if not isinstance(item, dict):
                     continue
                 claim_id = str(item.get("claim") or "")
                 claim = profile.claims.get(claim_id)
+                if claim is None:
+                    # Small models sometimes return a position ("2") instead of the id.
+                    # Find the one given claim the text restates; the fact check below
+                    # still has to pass against that claim.
+                    claim = _claim_by_text(item.get("text"), bullet_pool)
+                    claim_id = claim.id if claim else claim_id
                 if claim is None or claim.kind not in ("experience", "project"):
                     rejected.append(
                         {"where": f"bullet.{i}", "text": "", "why": ["unknown bullet claim"]}
@@ -633,6 +641,24 @@ class _Job:
 
 
 # ------------------------------------------------------------------ helpers
+
+
+def _claim_by_text(text: object, pool: Sequence[Claim]) -> Claim | None:
+    """The single claim a rewritten bullet clearly restates, or None when unclear."""
+    if not isinstance(text, str) or len(text.split()) < BULLET_MATCH_MIN_WORDS:
+        return None  # too short to tell which claim it restates
+    scored = sorted(
+        ((overlap_share(text, c.text), c) for c in pool), key=lambda x: x[0], reverse=True
+    )
+    if not scored or scored[0][0] < BULLET_MATCH_MIN:
+        return None
+    if len(scored) > 1 and scored[1][0] > scored[0][0] - 0.15:
+        return None  # two claims fit about equally: do not guess
+    return scored[0][1]
+
+
+BULLET_MATCH_MIN = 0.5
+BULLET_MATCH_MIN_WORDS = 5
 
 
 def _list(data: dict[str, Any], key: str) -> list[Any]:

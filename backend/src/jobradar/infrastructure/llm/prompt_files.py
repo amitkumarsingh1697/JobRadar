@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from importlib.resources import files
 
-PROMPTS = {"tailor_resume": "v1", "cover_letter": "v1"}
+PROMPTS = {"tailor_resume": "v2", "cover_letter": "v2"}
 
 
 def load(task: str) -> tuple[str, str]:

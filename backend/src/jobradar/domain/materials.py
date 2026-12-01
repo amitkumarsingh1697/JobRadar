@@ -137,13 +137,6 @@ def build_resume(
     data = profile.data
     claims = profile.claims
 
-    summary_claims = [c for c in claims.values() if c.kind == "summary"]
-    if tailoring.summary:
-        summary = tailoring.summary[: layout.summary_max]
-    else:
-        # The summary keeps the owner's order: it is written as a paragraph.
-        summary = [_approved(c, layout) for c in summary_claims[: layout.summary_max]]
-
     roles: list[RoleBlock] = []
     for index, role in enumerate(data["roles"]):
         limit = layout.role_bullets[min(index, len(layout.role_bullets) - 1)]
@@ -184,6 +177,19 @@ def build_resume(
         for _score, _pos, p, own in sorted(scored, key=lambda x: (x[0], x[1]))[: layout.projects]
     ]
 
+    # When the layout has fewer summary slots than sentences, a sentence that repeats a
+    # bullet ("Leads a team of 10" next to "Lead 10 direct reports") gives up its slot.
+    shown = [b.text for r in roles for b in r.bullets] + [
+        b.text for p in projects for b in p.bullets
+    ]
+    summary_claims = [c for c in claims.values() if c.kind == "summary"]
+    if tailoring.summary:
+        candidates = list(tailoring.summary)
+    else:
+        # The summary keeps the owner's order: it is written as a paragraph.
+        candidates = [_approved(c, layout) for c in summary_claims]
+    summary = _without_repeats(candidates, shown, keep=layout.summary_max)[: layout.summary_max]
+
     return ResumeDoc(
         kind=kind,
         paper=layout.paper,
@@ -200,6 +206,66 @@ def build_resume(
     )
 
 
+def _without_repeats(
+    candidates: Sequence[Sentence], shown: Sequence[str], *, keep: int
+) -> list[Sentence]:
+    out = list(candidates)
+    for sentence in list(candidates):
+        if len(out) <= keep:
+            break
+        if any(repeats(sentence.text, other) for other in shown):
+            out.remove(sentence)
+    return out
+
+
+REPEAT_SHARE = 0.55
+
+
+def repeats(sentence: str, other: str) -> bool:
+    """True when most of a sentence's content words (and its numbers) appear in ``other``."""
+    if not _stems(sentence):
+        return False
+    numbers = set(re.findall(r"\d+", sentence))
+    if numbers and not numbers & set(re.findall(r"\d+", other)):
+        return False
+    return overlap_share(sentence, other) >= REPEAT_SHARE
+
+
+def overlap_share(sentence: str, other: str) -> float:
+    """Share of a sentence's content words that also appear in ``other`` (0 to 1)."""
+    mine = _stems(sentence)
+    return len(mine & _stems(other)) / len(mine) if mine else 0.0
+
+
+def _stems(text: str) -> set[str]:
+    words = re.findall(r"[a-z0-9][a-z0-9+#]*", fold(text))
+    return {
+        w[:-1] if w.endswith("s") and len(w) > 4 else w for w in words if len(w) > 2 or w.isdigit()
+    } - _FILLER
+
+
+_FILLER = frozenset(
+    [
+        "and",
+        "the",
+        "for",
+        "with",
+        "from",
+        "into",
+        "that",
+        "this",
+        "are",
+        "was",
+        "were",
+        "has",
+        "have",
+        "its",
+        "our",
+        "their",
+    ]
+)
+
+
 def order_skills(
     groups: Sequence[Mapping[str, Any]], job: JobContext, limit: int | None
 ) -> list[tuple[str, list[str]]]:
@@ -208,16 +274,20 @@ def order_skills(
     Only reorders: never adds a skill and never renames one.
     """
     terms, _words = job_terms(job)
-    out: list[tuple[int, int, str, list[str]]] = []
+    out: list[tuple[int, int, str, list[str], bool]] = []
     for position, group in enumerate(groups):
         items = list(group["items"])
         hits = [i for i in items if any(t in fold(i) for t in terms)]
         rest = [i for i in items if i not in hits]
-        out.append((-len(hits), position, group["group"], hits + rest))
+        out.append((-len(hits), position, group["group"], hits + rest, bool(group.get("keep"))))
     ordered = sorted(out, key=lambda x: (x[0], x[1]))
     if limit is not None:
-        ordered = ordered[:limit]
-    return [(name, items) for _h, _p, name, items in ordered]
+        # Groups the owner marked "keep" always make the cut; the rest fill by relevance.
+        kept = [g for g in ordered if g[4]][:limit]
+        others = [g for g in ordered if not g[4]][: limit - len(kept)]
+        chosen = {id(g) for g in kept + others}
+        ordered = [g for g in ordered if id(g) in chosen]
+    return [(name, items) for _h, _p, name, items, _k in ordered]
 
 
 def _approved(claim: Claim, layout: Layout) -> Sentence:

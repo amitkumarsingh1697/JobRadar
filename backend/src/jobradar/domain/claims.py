@@ -86,6 +86,8 @@ class ProjectIn(_Strict):
 class SkillGroupIn(_Strict):
     group: Short
     items: list[Short] = Field(min_length=1)
+    # Always shown, even on the short resume that only fits a few groups.
+    keep: bool = False
 
 
 class CoverIn(_Strict):
@@ -165,6 +167,14 @@ class Profile:
 
     def skill_items(self) -> list[str]:
         return [item for group in self.data.get("skills") or [] for item in group["items"]]
+
+    def evidence_text(self) -> list[str]:
+        """Everything the profile shows the owner has used: skills, claims, tags, stacks."""
+        out = self.skill_items()
+        for claim in self.claims.values():
+            out += [claim.text, *claim.alt, *claim.tags]
+        out += [p.get("stack") or "" for p in self.data.get("projects") or []]
+        return out
 
 
 class ProfileError(ValueError):
