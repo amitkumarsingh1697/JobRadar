@@ -722,29 +722,45 @@ class RunService:
                 query = query.where(Job.is_fixture.is_(False))
             if eligibility:
                 query = query.where(Job.eligibility.in_(list(eligibility)))
-            return [
-                JobView(
-                    str(j.id),
-                    j.title,
-                    name,
-                    list(j.locations),
-                    j.remote_type,
-                    j.posted_at,
-                    j.posted_at_kind,
-                    j.first_seen_at,
-                    list(j.sources),
-                    j.canonical_url,
-                    j.apply_url,
-                    dict(j.salary),
-                    j.is_fixture,
-                    j.eligibility,
-                    None if j.priority is None else float(j.priority),
-                    j.india_eligibility,
-                    j.location_tier,
-                    j.verification_state,
-                )
-                for j, name in session.execute(query)
-            ]
+            return [_job_view(j, name) for j, name in session.execute(query)]
+
+    def get_job(self, job_id: str) -> JobView:
+        try:
+            key = uuid.UUID(job_id)
+        except ValueError as exc:
+            raise NotFoundError("job not found") from exc
+        with self._sessions() as session:
+            row = session.execute(
+                select(Job, Company.name)
+                .join(Company, Company.id == Job.company_id)
+                .where(Job.id == key)
+            ).first()
+            if row is None:
+                raise NotFoundError("job not found")
+            return _job_view(row[0], row[1])
+
+
+def _job_view(j: Job, company: str) -> JobView:
+    return JobView(
+        str(j.id),
+        j.title,
+        company,
+        list(j.locations),
+        j.remote_type,
+        j.posted_at,
+        j.posted_at_kind,
+        j.first_seen_at,
+        list(j.sources),
+        j.canonical_url,
+        j.apply_url,
+        dict(j.salary),
+        j.is_fixture,
+        j.eligibility,
+        None if j.priority is None else float(j.priority),
+        j.india_eligibility,
+        j.location_tier,
+        j.verification_state,
+    )
 
 
 # --------------------------------------------------------------------- persist

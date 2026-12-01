@@ -1009,3 +1009,76 @@ def materials_llm() -> None:
     found = model in available or any(a.startswith(f"{model}:") for a in available)
     typer.echo(f"Configured model: {model} ({'available' if found else 'NOT pulled'})")
     typer.echo(f"Models on the server: {', '.join(available) or 'none'}")
+
+
+# ---------------------------------------------------------------- web
+
+
+auth_app = typer.Typer(help="Web sign-in for the owner.", no_args_is_help=True)
+app.add_typer(auth_app, name="auth")
+
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+@auth_app.command("set-password")
+def auth_set_password(
+    username: Annotated[str, typer.Option(prompt=True, help="Web sign-in name")] = "owner",
+) -> None:
+    """Set (or change) the web password. Signs out every browser session."""
+    password = typer.prompt("Password (12+ characters)", hide_input=True, confirmation_prompt=True)
+    try:
+        services().auth.set_password(ACTOR, username, password)
+    except AppError as exc:
+        _fail(exc)
+    typer.echo("Web password set. All browser sessions were signed out.")
+
+
+@auth_app.command("sign-out-all")
+def auth_sign_out_all() -> None:
+    """End every browser session."""
+    count = services().auth.revoke_all(ACTOR)
+    typer.echo(f"Signed out {count} session(s).")
+
+
+@app.command("api")
+def api(
+    host: Annotated[str | None, typer.Option(help="Default: JR_API_HOST (127.0.0.1)")] = None,
+    port: Annotated[int | None, typer.Option(help="Default: JR_API_PORT (8765)")] = None,
+    allow_remote: Annotated[
+        bool, typer.Option("--allow-remote", help="Listen on a non-loopback address")
+    ] = False,
+) -> None:
+    """Start the web server (API + owner page)."""
+    import uvicorn  # noqa: PLC0415 (only the server needs it)
+
+    from jobradar.interfaces.api.app import create_app  # noqa: PLC0415
+
+    settings = get_settings()
+    host = host or settings.api_host
+    if port is not None:
+        settings.api_port = port
+    if host not in LOOPBACK and not allow_remote:
+        typer.secho(
+            f"Refusing to listen on {host}: JobRadar holds private data. Use 127.0.0.1, "
+            "or pass --allow-remote behind a VPN such as Tailscale.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    svc = services()
+    if not svc.auth.has_owner():
+        typer.secho(
+            "No web password yet. Run `jobradar auth set-password` first.",
+            fg=typer.colors.YELLOW,
+            err=True,
+        )
+    typer.echo(f"JobRadar is running at http://{host}:{settings.api_port}")
+    uvicorn.run(
+        create_app(svc),
+        host=host,
+        port=settings.api_port,
+        log_level="warning",
+        access_log=False,  # access logs would hold job ids and paths; the API logs errors
+        proxy_headers=False,
+        server_header=False,
+    )

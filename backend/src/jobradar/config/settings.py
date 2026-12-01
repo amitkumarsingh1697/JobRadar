@@ -49,6 +49,19 @@ class Settings(BaseSettings):
         default="",
         description="Extra local hostnames for the model server, comma-separated.",
     )
+    api_host: str = Field(
+        default="127.0.0.1",
+        description="The web server listens here. Loopback only unless --allow-remote.",
+    )
+    api_port: int = Field(default=8765, ge=1, le=65535)
+    api_public_origin: str = Field(
+        default="",
+        description="Extra browser origin allowed for writes (e.g. a Tailscale https URL).",
+    )
+    cookie_secure: bool | None = Field(
+        default=None,
+        description="Secure cookies. Default: on, except plain http on this machine.",
+    )
     log_level: str = "INFO"
     log_json: bool = False
 

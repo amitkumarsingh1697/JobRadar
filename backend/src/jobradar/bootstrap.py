@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from jobradar.application.actor import Actor, ActorKind
+from jobradar.application.auth import AuthService
 from jobradar.application.catalog import CatalogService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.evaluation import EvaluationService
@@ -43,6 +44,7 @@ class Services:
     intake: IntakeService
     discovery: DiscoveryService
     materials: MaterialsService
+    auth: AuthService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -110,6 +112,7 @@ def build_services(settings: Settings | None = None) -> Services:
             llm if settings.llm_enabled else None,
             tailor_cover_letters=settings.llm_cover_letters,
         ),
+        auth=AuthService(sessions),
     )
 
 
