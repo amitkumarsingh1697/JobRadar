@@ -105,7 +105,10 @@ def build_services(settings: Settings | None = None) -> Services:
             preferences=preferences,
         ),
         materials=MaterialsService(
-            sessions, settings.data_dir, llm if settings.llm_enabled else None
+            sessions,
+            settings.data_dir,
+            llm if settings.llm_enabled else None,
+            tailor_cover_letters=settings.llm_cover_letters,
         ),
     )
 

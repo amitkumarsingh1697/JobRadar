@@ -43,6 +43,8 @@ MAX_SENTENCE = 450
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 _WORD = re.compile(r"[a-z][a-z0-9+#.\-]*[a-z0-9+#]|[a-z]")
 _LINK = re.compile(r"(https?://|www\.|\b[\w.-]+\.(com|io|in|org|net|dev|ai)\b)", re.IGNORECASE)
+# A model sometimes writes its citations into the prose: "claims [exp.acme.api]".
+_CITATION = re.compile(r"\[[^\]]*\]|\bclaims?\s*[:\[(]", re.IGNORECASE)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 _PHONE = re.compile(r"\+?\d[\d\s()-]{8,}\d")
 _STOP = frozenset(
@@ -242,6 +244,10 @@ def check_sentence(
             bare = bare.replace(word, " ")
     if _LINK.search(bare) or _EMAIL.search(bare) or _PHONE.search(bare):
         problems.append(Problem("contact_or_link", "contains a link, e-mail or phone number"))
+    if sentence.origin != "approved" and (
+        _CITATION.search(text) or any(_contains(folded, fold(c)) for c in profile.claims)
+    ):
+        problems.append(Problem("citation_in_text", "contains a claim id or citation marker"))
 
     allowed_numbers = set(_NUMBER.findall(source)) | context.numbers()
     for number in _NUMBER.findall(text):

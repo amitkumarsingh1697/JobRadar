@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     llm_model: str = "llama3.1:8b"
     llm_timeout_s: float = 300.0
     llm_enabled: bool = True
+    llm_cover_letters: bool = False  # cover letters use the owner's own paragraphs
     llm_allowed_hosts: str = Field(
         default="",
         description="Extra local hostnames for the model server, comma-separated.",
