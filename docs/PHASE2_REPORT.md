@@ -1,6 +1,6 @@
 # Phase 2 report: filtering, scoring, verification, tracking, exports
 
-Status: built and tested in CI on fixtures and mocked HTTP. Live evidence (a reviewed sample of 20 real jobs with explanations) needs the first live run on the owner's Mac and is still pending, together with the Phase 1 live probe.
+Status: built, tested in CI, and run live on the owner's Mac on 1 Dec 2026 (results below). Personal preferences are not imported yet, so Fitness is low-evidence for every job; ranking will sharpen once the owner's skills and pay floor are in.
 
 ## What was built
 
@@ -31,8 +31,26 @@ Notable negative and edge cases covered: "Indiana" is not India; "remote" alone 
 
 | Item | Status |
 |---|---|
-| Reviewed sample of 20 real jobs with explanations | Needs the first live run on the Mac (the cloud container cannot reach job sites). Will be added to this report. |
+| Reviewed sample of 20 real jobs with explanations | Partly done: the top 25 and 5 full explanations were reviewed from the first live run (below). A full review of 20 is repeated after the owner's preferences are imported. |
 | HN "Who is hiring", Workable, Adzuna gates | Moved to Phase 2B with company discovery: Workable is a per-company ATS like Greenhouse, HN is a monthly thread, and Adzuna needs a free API key that the owner must register for. |
 | Single-job endpoint check before closing | Not called yet; closure evidence says "single-job endpoint not checked". Planned with the scheduler (Phase 4) so rechecks run without a discovery run. |
 | Projects component of Fitness | Needs the claim profile (Phase 3). It is reported as unknown, so it lowers coverage and never the score. |
 | Personal preferences | Not in the repository by design. The owner imports them on the Mac from a private file (example: `docs/examples/prefs.example.yaml`). |
+
+
+## First live run (owner's Mac, 1 Dec 2026, 04:33 UTC)
+
+All 7 sources, with Stripe (Greenhouse), OpenAI (Ashby) and Palantir (Lever) as verified boards. 350 tests passed on the Mac first.
+
+- Run succeeded in 74 s: 2,638 postings normalized, 2,605 distinct jobs (33 were the same job on two sources), 0 source failures.
+- Eligibility: **372 eligible, 765 uncertain, 1,468 rejected**. Top rejection reasons: role outside engineering (298), remote restricted to regions without India (176), junior or intern (66), then postings older than 60 days.
+- Verification: 2,605 listed; none closed. Export: 1,137 rows to XLSX.
+
+Review of the top 25 and five full explanations found four problems, fixed in the follow-up PR:
+
+| Found | Fix |
+|---|---|
+| "Senior Software Engineer (Java) - US Remote" was eligible because the aggregator said "Anywhere in the World" | A region named next to "remote"/"only"/"based" in the title now excludes India (the title wins over a generic region list). "US" must be written as a country code, so the word "us" does not trigger it. |
+| RemoteOK text showed "youâll" (double-encoded UTF-8) | Text is repaired piece by piece at parse time; correct text (São Paulo, ₹) is untouched. |
+| The word "be" counted as a B.E. degree in the education component | Degrees need their dotted or explicit form. |
+| The run report and `jobs list` ordered tied priorities differently; the CLI label "dedup" was unclear | Same tie-break everywhere; the label is now `already_known` (jobs seen in an earlier run). |

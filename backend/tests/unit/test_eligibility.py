@@ -256,3 +256,39 @@ def test_several_rejection_reasons_are_all_reported() -> None:
         facts(company_status="blocked", title="Junior Developer", allowed_regions=("USA",))
     )
     assert len(r.reasons) == 3
+
+
+# ------------------------------------------------------------------ live-data regressions (1 Dec 2026)
+
+
+@pytest.mark.parametrize(
+    ("title", "regions", "expected"),
+    [
+        (
+            "Senior Software Engineer (Java)- US Remote",
+            ("Anywhere in the World",),
+            IndiaEligibility.EXCLUDED,
+        ),
+        ("Backend Engineer (Remote, Canada)", (), IndiaEligibility.EXCLUDED),
+        ("Developer (EU only)", ("Worldwide",), IndiaEligibility.EXCLUDED),
+        ("Staff Engineer, Remote - LATAM", (), IndiaEligibility.EXCLUDED),
+        ("Engineer, U.S.-based", (), IndiaEligibility.EXCLUDED),
+        ("Join us: remote Java lead", ("Worldwide",), IndiaEligibility.LIKELY),  # pronoun "us"
+        ("Java Lead (Remote, India)", (), IndiaEligibility.CONFIRMED),
+        ("Senior Engineer (Remote - US or India)", (), IndiaEligibility.CONFIRMED),
+        ("Senior Engineer (Remote, APAC or EU)", (), IndiaEligibility.UNKNOWN),
+        ("Senior Engineer", ("Anywhere in the World",), IndiaEligibility.LIKELY),
+    ],
+)
+def test_title_region_restriction(
+    title: str, regions: tuple[str, ...], expected: IndiaEligibility
+) -> None:
+    f = facts(title=title, allowed_regions=regions)
+    state, evidence = india_eligibility(f, PREFS)
+    if expected == IndiaEligibility.CONFIRMED:
+        f = facts(title=title, allowed_regions=regions, locations=(title,))
+        state, evidence = india_eligibility(f, PREFS)
+    assert state == expected, (title, state)
+    if expected == IndiaEligibility.EXCLUDED:
+        assert evidence[0].source == "title"
+        assert run_filters(f).eligibility == Eligibility.REJECTED

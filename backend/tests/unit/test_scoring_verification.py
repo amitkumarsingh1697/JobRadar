@@ -288,3 +288,19 @@ def test_documented_example_preferences_are_valid() -> None:
     data = yaml.safe_load(example.read_text(encoding="utf-8"))
     merged = {**Preferences().model_dump(mode="json"), **data}
     assert Preferences.model_validate(merged).compensation.fx["USD"].inr_per_unit == 84.0
+
+
+@pytest.mark.parametrize(
+    ("text", "counts"),
+    [
+        ("You will be part of a great team.", False),  # the word "be" is not a B.E. degree
+        ("B.E. or B.Tech in Computer Science", True),
+        ("Bachelor's degree preferred", True),
+        ("AWS certification is a plus", True),
+        ("Must be able to travel", False),
+    ],
+)
+def test_education_needs_a_real_degree_mention(text: str, counts: bool) -> None:
+    r = fitness("Senior Engineer", text, NO_EXP, PROFILE)
+    edu = next(c for c in r.components if c.name == "education")
+    assert edu.known is counts

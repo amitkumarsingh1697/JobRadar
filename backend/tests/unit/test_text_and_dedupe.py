@@ -68,3 +68,15 @@ def test_different_locations_are_penalized() -> None:
 def test_different_roles_not_candidate() -> None:
     sim = similarity(_fp("Backend Engineer", "Remote"), _fp("Product Designer", "Remote"))
     assert not sim.is_candidate
+
+
+def test_mojibake_is_repaired_and_clean_text_untouched() -> None:
+    from jobradar.domain.text import html_to_text, repair_mojibake
+
+    assert repair_mojibake("What youâ\u0080\u0099ll need") == "What you’ll need"
+    assert repair_mojibake("What youâ€™ll need") == "What you’ll need"
+    assert repair_mojibake("What youâll need") == "What you’ll need"
+    assert repair_mojibake("CafÃ© in São Paulo, ₹ 40 LPA") == "Café in São Paulo, ₹ 40 LPA"
+    for clean in ("São Paulo", "pâte", "naïve résumé", "₹", ""):
+        assert repair_mojibake(clean) == clean
+    assert html_to_text("<p>donâ\u0080\u0099t</p>") == "don’t"

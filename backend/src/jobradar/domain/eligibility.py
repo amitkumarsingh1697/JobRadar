@@ -59,6 +59,19 @@ _RESTRICTIVE = re.compile(
     r"\b(only|must (be )?(based|located|reside)|residents? of|authorized to work in|"
     r"work authorization in|eligible to work in)\b"
 )
+# A region named next to "remote"/"only" in the title, e.g. "Engineer - US Remote",
+# "Backend Engineer (Remote, Canada)", "Developer (EU only)". The title beats a generic
+# "Anywhere" region list from an aggregator.
+_REGION_WORDS = (
+    r"us|usa|u\.s\.?|u\.s\.a\.?|united states|north america|americas|canada|uk|u\.k\.|"
+    r"united kingdom|britain|europe|european union|eu|emea|latam|latin america|germany|france|"
+    r"spain|portugal|netherlands|poland|brazil|mexico|argentina|colombia|australia|anz|"
+    r"new zealand|japan|singapore|philippines|israel|south africa|nigeria|kenya|ireland"
+)
+_TITLE_REGION = re.compile(
+    rf"(?<![a-z])(?P<a>{_REGION_WORDS})(?![a-z])[\s\-–:/,()]*(remote|only|based)\b|"
+    rf"\b(remote|only)\b[\s\-–:/,()]*(?<![a-z])(?P<b>{_REGION_WORDS})(?![a-z])"
+)
 _INDIA_TEXT = re.compile(r"\b(india|indian)\b")
 _REMOTE_INDIA_DESC = re.compile(
     r"(remote[^.\n]{0,40}\bindia\b|\bindia\b[^.\n]{0,40}remote|work from anywhere in india|"
@@ -84,6 +97,15 @@ def india_eligibility(
         return bool(_INDIA_TEXT.search(text)) or any(
             re.search(rf"\b{re.escape(w)}\b", text) for w in india_words
         )
+
+    # 0. A region restriction in the title ("US Remote") excludes India unless the title
+    #    itself names India or a wider region that includes it.
+    title = fold(facts.title)
+    if _title_region(facts.title, title) and not (
+        mentions_india(title) or _WORLDWIDE.search(title) or _ASIA.search(title)
+    ):
+        evidence.append(Evidence(facts.title, "title"))
+        return IndiaEligibility.EXCLUDED, evidence
 
     # 1. Structured allowed regions (Himalayas, Remotive, WWR).
     if regions:
@@ -131,6 +153,16 @@ def india_eligibility(
         )
         return IndiaEligibility.UNKNOWN, evidence
     return IndiaEligibility.UNKNOWN, evidence
+
+
+def _title_region(raw: str, folded: str) -> bool:
+    for m in _TITLE_REGION.finditer(folded):
+        region = m.group("a") or m.group("b") or ""
+        # "us" must be written as a country code ("US", "U.S."), not the word "us".
+        if region == "us" and not re.search(r"\bU\.?S\b", raw):
+            continue
+        return True
+    return False
 
 
 def location_tier(facts: JobFacts, india: IndiaEligibility, prefs: Preferences) -> int | None:

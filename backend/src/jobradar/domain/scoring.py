@@ -126,8 +126,10 @@ _LEADERSHIP = re.compile(
     r"\b(lead(ing)? (a |the )?team|mentor(ing)?|people manage(ment|r)|direct reports|"
     r"technical leadership|own(ership)? of|drive (the )?architecture|hiring)\b"
 )
+# Degrees need their dotted or explicit form: the plain word "be" is not a B.E. degree.
 _EDUCATION = re.compile(
-    r"\b(bachelor'?s?|b\.?tech|b\.?e\.?|degree in|computer science|master'?s?|certif)"
+    r"\b(bachelor'?s?|b\.?tech\b|b\.e\.|b\.sc?\b|m\.?tech\b|degree in|degree|"
+    r"computer science|master'?s?|ph\.?d\b|certif\w*)"
 )
 
 SOURCE_RELIABILITY = {"ats": 1.0, "board": 0.8, "manual": 0.7, "aggregator": 0.6}
