@@ -51,6 +51,19 @@ class DataKey:
             raise DataKeyError("the stored secret could not be decrypted") from exc
         return data.decode()
 
+    def seal_bytes(self, plaintext: bytes, context: str) -> Sealed:
+        nonce = secrets.token_bytes(12)
+        return Sealed(AESGCM(self._key).encrypt(nonce, plaintext, context.encode()), nonce,
+                      self.key_id)  # fmt: skip
+
+    def open_bytes(self, sealed: Sealed, context: str) -> bytes:
+        if sealed.key_id != self.key_id:
+            raise DataKeyError("this was encrypted with a different data key")
+        try:
+            return AESGCM(self._key).decrypt(sealed.nonce, sealed.ciphertext, context.encode())
+        except InvalidTag as exc:
+            raise DataKeyError("could not be decrypted (damaged, or a different key)") from exc
+
     def fingerprint(self, value: str) -> str:
         """First 8 hex chars of HMAC-SHA256: recognisable, reveals nothing."""
         return hmac.new(self._key, value.encode(), hashlib.sha256).hexdigest()[:8]

@@ -29,7 +29,7 @@ from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.infrastructure.db.models import Schedule, ScheduleEvent
 from jobradar.infrastructure.db.session import transaction
 
-KINDS = ("pipeline", "company_discovery", "gmail_sync")
+KINDS = ("pipeline", "company_discovery", "gmail_sync", "backup")
 DEFAULT_TZ = "Asia/Kolkata"
 MIN_INTERVAL = timedelta(minutes=30)  # protects the job sources from over-fetching
 MAX_SCHEDULES = 20
@@ -54,6 +54,7 @@ DEFAULTS: tuple[tuple[str, str, str], ...] = (
     ("Job search", "pipeline", PRESETS["every_6_hours"]),
     ("Company discovery", "company_discovery", PRESETS["weekly_sunday_7am"]),
     ("Gmail sync", "gmail_sync", "20 * * * *"),
+    ("Nightly backup", "backup", "30 2 * * *"),
 )
 
 
@@ -329,6 +330,7 @@ def _check_params(kind: str, params: dict[str, Any]) -> dict[str, Any]:
         "pipeline": {"sources"},
         "company_discovery": {"max_probes"},
         "gmail_sync": {"max_messages"},
+        "backup": {"verify"},
     }[kind]
     extra = set(params) - allowed
     if extra:
@@ -351,6 +353,10 @@ def _check_params(kind: str, params: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 500:
             raise ValidationFailedError("max_messages must be between 1 and 500")
         out["max_messages"] = value
+    if "verify" in params and params["verify"] is not None:
+        if not isinstance(params["verify"], bool):
+            raise ValidationFailedError("verify must be true or false")
+        out["verify"] = params["verify"]
     return out
 
 

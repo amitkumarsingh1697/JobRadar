@@ -153,4 +153,5 @@ def test_migration_round_trip(alembic_config, sessions: sessionmaker[Session]) -
             ("Company discovery", "company_discovery", "0 7 * * 0", True),
             ("Gmail sync", "gmail_sync", "20 * * * *", True),
             ("Job search", "pipeline", "0 */6 * * *", True),
+            ("Nightly backup", "backup", "30 2 * * *", True),
         ]

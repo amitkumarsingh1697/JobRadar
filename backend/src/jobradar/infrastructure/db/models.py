@@ -899,7 +899,9 @@ class Schedule(Base):
     created_at: Mapped[datetime] = _ts(server_default=func.now())
     updated_at: Mapped[datetime] = _ts(server_default=func.now())
     __table_args__ = (
-        CheckConstraint("kind IN ('pipeline','company_discovery','gmail_sync')", name="kind"),
+        CheckConstraint(
+            "kind IN ('pipeline','company_discovery','gmail_sync','backup')", name="kind"
+        ),
         Index("ix_schedule_due", "enabled", "next_run_at"),
     )
 

@@ -27,6 +27,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.actor import Actor, ActorKind
+from jobradar.application.backups import BackupService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.errors import AppError, NotFoundError, RunAlreadyActiveError
 from jobradar.application.gmail import GmailService, SyncResult
@@ -65,7 +66,11 @@ class Worker:
         on_run_finished: Callable[[str], object] | None = None,
         gmail: GmailService | None = None,
         on_mail_synced: Callable[[SyncResult], object] | None = None,
+        backups: BackupService | None = None,
+        alert: Callable[[str, str], object] | None = None,
     ) -> None:
+        self._backups = backups
+        self._alert = alert
         self._on_run_finished = on_run_finished
         self._gmail = gmail
         self._on_mail_synced = on_mail_synced
@@ -80,7 +85,7 @@ class Worker:
         self._pipeline = ThreadPoolExecutor(1, thread_name_prefix="jr-pipeline")
         self._company = ThreadPoolExecutor(1, thread_name_prefix="jr-discovery")
         self._generate = ThreadPoolExecutor(1, thread_name_prefix="jr-materials")
-        self._mail = ThreadPoolExecutor(1, thread_name_prefix="jr-gmail")
+        self._mail = ThreadPoolExecutor(1, thread_name_prefix="jr-upkeep")
         self._lock = threading.Lock()
         self._tasks: dict[str, TaskView] = {}
         self._inflight: set[str] = set()
@@ -147,6 +152,11 @@ class Worker:
                 if self._claim(run_id):
                     self._pipeline.submit(self._execute_run, run_id)
                 return 1
+            if due.kind == "backup":
+                if self._backups is None:
+                    return 0
+                self._mail.submit(self._backup, due, detail)
+                return 1
             if due.kind == "gmail_sync":
                 if self._gmail is None or not self._gmail.is_connected():
                     return 0  # nothing to do until the owner connects Gmail
@@ -183,6 +193,35 @@ class Worker:
             self._mail_synced(result)
         except Exception as exc:
             self._schedules.record(due.id, "failed", detail=_safe(exc))
+
+    def _backup(self, due: DueSchedule, detail: str | None) -> None:
+        if self._backups is None:
+            return
+        try:
+            made = self._backups.create(SCHEDULER)
+            note = f"{made.name}, {made.size_bytes // 1024} KB"
+            if due.params.get("verify", True):
+                check = self._backups.verify(SCHEDULER, made.name)
+                if check.ok:
+                    note += ", restore test passed"
+                else:
+                    note += ", RESTORE TEST FAILED: " + "; ".join(check.problems)[:200]
+                    self._warn(f"backup-verify:{made.name}", "⚠️ Backup restore test failed: "
+                               + "; ".join(check.problems)[:300])  # fmt: skip
+            self._schedules.record(due.id, "fired", detail=f"{detail}; {note}" if detail else note)
+        except Exception as exc:
+            self._schedules.record(due.id, "failed", detail=_safe(exc))
+            self._warn(
+                f"backup-failed:{due.id}:{_today()}", f"⚠️ Nightly backup failed: {_safe(exc)}"
+            )
+
+    def _warn(self, key: str, message: str) -> None:
+        if self._alert is None:
+            return
+        try:
+            self._alert(key, message)
+        except Exception as exc:
+            log.warning("worker.alert_failed", error=_safe(exc))
 
     def _mail_synced(self, result: SyncResult) -> None:
         if self._on_mail_synced is None:
@@ -365,6 +404,10 @@ def _safe(exc: BaseException) -> str:
     if isinstance(exc, AppError):
         return str(exc)[:500]
     return redact(f"{type(exc).__name__}: {exc}")[:500]
+
+
+def _today() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%d")
 
 
 def wait_for(worker: Worker, task_id: str, timeout_s: float = 30.0) -> TaskView:

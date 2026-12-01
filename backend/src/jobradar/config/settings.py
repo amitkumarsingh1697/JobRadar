@@ -75,6 +75,11 @@ class Settings(BaseSettings):
         default="https://gmail.googleapis.com/gmail/v1/users/me",
         description="Gmail REST base URL (tests point this at a local stub).",
     )
+    db_container: str = Field(
+        default="jobradar-postgres",
+        description="Docker container of the database, used for backups when the host "
+        "has no PostgreSQL client tools.",
+    )
     log_level: str = "INFO"
     log_json: bool = False
 
