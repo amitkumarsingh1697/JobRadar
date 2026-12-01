@@ -298,6 +298,10 @@ def _approved(claim: Claim, layout: Layout) -> Sentence:
 # ------------------------------------------------------------------ cover letter
 
 
+COVER_EVIDENCE = 3  # evidence paragraphs in a cover letter
+COVER_TAILORED_MAX = 2  # of which at most this many are model-written
+
+
 def build_cover_letter(
     profile: Profile, job: JobContext, tailoring: Tailoring | None = None, *, paper: str = "A4"
 ) -> CoverLetterDoc:
@@ -311,11 +315,22 @@ def build_cover_letter(
     paragraphs: list[tuple[str | None, Sentence]] = [
         (None, Sentence(f"I'm applying for the {title} role at {company}.", (), "template"))
     ]
-    paragraphs += [(None, _plain(c)) for c in by_role.get("opening", [])]
-    if tailoring.cover:
-        paragraphs += [(None, s) for s in tailoring.cover]
-    else:
-        paragraphs += [(c.heading, _plain(c)) for c in rank(by_role.get("evidence", []), job)[:3]]
+    openings = [_plain(c) for c in by_role.get("opening", [])]
+    paragraphs += [(None, s) for s in openings]
+    evidence = rank(by_role.get("evidence", []), job)
+    # Model paragraphs add to the owner's own evidence; they never replace all of it.
+    # At most COVER_TAILORED_MAX are used, each must say something the opening and the
+    # other kept paragraphs do not, and the rest of the slots go to the owner's evidence
+    # paragraphs (most relevant first) that the kept paragraphs did not already cite.
+    tailored: list[Sentence] = []
+    for s in tailoring.cover or []:
+        shown = [o.text for o in openings] + [t.text for t in tailored]
+        if len(tailored) < COVER_TAILORED_MAX and not any(repeats(s.text, o) for o in shown):
+            tailored.append(s)
+    cited = {c for s in tailored for c in s.claims}
+    own = [c for c in evidence if c.id not in cited][: COVER_EVIDENCE - len(tailored)]
+    paragraphs += [(None, s) for s in tailored]
+    paragraphs += [(c.heading, _plain(c)) for c in own]
     paragraphs += [(c.heading, _plain(c)) for c in by_role.get("plan", [])[:1]]
     paragraphs += [(None, _plain(c)) for c in by_role.get("closing", [])]
     return CoverLetterDoc(

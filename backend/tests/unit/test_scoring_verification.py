@@ -371,3 +371,14 @@ def test_k8s_counts_as_kubernetes_once() -> None:
     result = fitness("Senior Software Engineer", "K8s and Kubernetes.", _NO_YEARS, prefs)
     skills = next(c for c in result.components if c.name == "skills")
     assert skills.score == 1.0 and skills.evidence == ["matched: kubernetes"]
+
+
+def test_new_built_in_excluded_groups_reach_older_stored_preferences() -> None:
+    # A revision stored before "ai_training" existed only lists the older groups.
+    old = Preferences.model_validate(
+        {"roles": {"excluded_families": {"junior": ["intern"], "non_engineering": ["sales"]}}}
+    )
+    assert "ai trainer" in old.roles.excluded_families["ai_training"]
+    assert old.roles.excluded_families["junior"] == ["intern"]  # the owner's list is kept
+    off = Preferences.model_validate({"roles": {"excluded_families": {"ai_training": []}}})
+    assert off.roles.excluded_families["ai_training"] == []  # switched off stays off

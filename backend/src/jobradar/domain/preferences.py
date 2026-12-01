@@ -24,6 +24,47 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+DEFAULT_EXCLUDED_FAMILIES: dict[str, list[str]] = {
+    "junior": [
+        "intern",
+        "internship",
+        "trainee",
+        "junior",
+        "graduate",
+        "fresher",
+        "apprentice",
+        "entry level",
+        "campus",
+    ],
+    "non_engineering": [
+        "recruiter",
+        "talent acquisition",
+        "sales",
+        "account executive",
+        "marketing",
+        "customer success",
+        "designer",
+        "hr ",
+        "accountant",
+        "data entry",
+        "copywriter",
+        "content writer",
+    ],
+    # Contract work training or rating AI models: not a software engineering job.
+    "ai_training": [
+        "ai trainer",
+        "ai tutor",
+        "ai workflow evaluator",
+        "ai data trainer",
+        "annotator",
+        "data annotation",
+        "data labeling",
+        "data labelling",
+        "rater",
+    ],
+}
+
+
 class RoleTargets(_Strict):
     # Each family: title keywords; a title matches a family when all words of any phrase occur.
     families: dict[str, list[str]] = {
@@ -91,45 +132,17 @@ class RoleTargets(_Strict):
         "pharma",
     ]
     off_target_fitness_cap: Annotated[float, Field(ge=0, le=100)] = 50
-    excluded_families: dict[str, list[str]] = {
-        "junior": [
-            "intern",
-            "internship",
-            "trainee",
-            "junior",
-            "graduate",
-            "fresher",
-            "apprentice",
-            "entry level",
-            "campus",
-        ],
-        "non_engineering": [
-            "recruiter",
-            "talent acquisition",
-            "sales",
-            "account executive",
-            "marketing",
-            "customer success",
-            "designer",
-            "hr ",
-            "accountant",
-            "data entry",
-            "copywriter",
-            "content writer",
-        ],
-        # Contract work training or rating AI models: not a software engineering job.
-        "ai_training": [
-            "ai trainer",
-            "ai tutor",
-            "ai workflow evaluator",
-            "ai data trainer",
-            "annotator",
-            "data annotation",
-            "data labeling",
-            "data labelling",
-            "rater",
-        ],
-    }
+    # Built-in groups are merged into a stored list that predates them, so a new group
+    # (like "ai_training") reaches existing installs. To switch a group off, set it to [].
+    excluded_families: dict[str, list[str]] = Field(
+        default_factory=lambda: {k: list(v) for k, v in DEFAULT_EXCLUDED_FAMILIES.items()}
+    )
+
+    @field_validator("excluded_families")
+    @classmethod
+    def _add_new_default_families(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
+        merged = {k: list(v) for k, v in DEFAULT_EXCLUDED_FAMILIES.items() if k not in value}
+        return {**value, **merged}
 
 
 class LocationTiers(_Strict):
