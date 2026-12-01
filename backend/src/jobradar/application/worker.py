@@ -61,7 +61,9 @@ class Worker:
         schedules: ScheduleService,
         *,
         tick_s: float = 15.0,
+        on_run_finished: Callable[[str], object] | None = None,
     ) -> None:
+        self._on_run_finished = on_run_finished
         self._sessions = sessions
         self._runs = runs
         self._discovery = discovery
@@ -154,6 +156,7 @@ class Worker:
                 SCHEDULER, max_probes=due.params.get("max_probes"), schedule_id=due.id
             )
             self._schedules.record(due.id, "fired", run_id=view.id, detail=detail)
+            self._finished(view.id)
         except RunAlreadyActiveError as exc:
             self._schedules.record(due.id, "skipped_overlap", detail=str(exc))
         except Exception as exc:
@@ -167,6 +170,15 @@ class Worker:
         finally:
             with self._lock:
                 self._inflight.discard(run_id)
+        self._finished(run_id)
+
+    def _finished(self, run_id: str) -> None:
+        if self._on_run_finished is None:
+            return
+        try:
+            self._on_run_finished(run_id)
+        except Exception as exc:  # a notification problem never fails a run
+            log.warning("worker.notify_failed", run_id=run_id, error=_safe(exc))
 
     def _claim(self, run_id: str) -> bool:
         with self._lock:
@@ -187,11 +199,20 @@ class Worker:
     def discover_now(self, actor: Actor) -> TaskView:
         def work() -> dict[str, Any]:
             view = self._discovery.run(actor)
+            self._finished(view.id)
             return {"run_id": view.id, "status": view.status}
 
         return self._submit("company_discovery", work, self._company)
 
-    def generate(self, actor: Actor, job_id: str, kind: str, *, force: bool = False) -> TaskView:
+    def generate(
+        self,
+        actor: Actor,
+        job_id: str,
+        kind: str,
+        *,
+        force: bool = False,
+        on_done: Callable[[TaskView], object] | None = None,
+    ) -> TaskView:
         self._runs.get_job(job_id)  # 404 at once for an unknown job
         self._materials.approved_profile()  # and a clear error if no profile is approved
 
@@ -205,7 +226,7 @@ class Worker:
                 "kind": kind,
             }
 
-        return self._submit(f"materials.{kind}", work, self._generate)
+        return self._submit(f"materials.{kind}", work, self._generate, on_done)
 
     def task(self, task_id: str) -> TaskView:
         with self._lock:
@@ -215,7 +236,11 @@ class Worker:
         return view
 
     def _submit(
-        self, kind: str, work: Callable[[], dict[str, Any]], pool: ThreadPoolExecutor
+        self,
+        kind: str,
+        work: Callable[[], dict[str, Any]],
+        pool: ThreadPoolExecutor,
+        on_done: Callable[[TaskView], object] | None = None,
     ) -> TaskView:
         view = TaskView(uuid.uuid4().hex, kind, "queued", datetime.now(UTC))
         with self._lock:
@@ -235,6 +260,11 @@ class Worker:
                 self._update(
                     view.id, status="succeeded", result=result, finished_at=datetime.now(UTC)
                 )
+            if on_done is not None:
+                try:
+                    on_done(self.task(view.id))
+                except Exception as exc:
+                    log.warning("worker.on_done_failed", task=view.kind, error=_safe(exc))
 
         future: Future[None] = pool.submit(run)
         del future

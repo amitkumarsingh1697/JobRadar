@@ -17,19 +17,23 @@ from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
 from jobradar.application.intake import IntakeService
 from jobradar.application.materials import MaterialsService
+from jobradar.application.notifications import NotificationService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import ScheduleService
 from jobradar.application.sources import SourceService
+from jobradar.application.telegram import TelegramService
 from jobradar.application.tracker import TrackerService
 from jobradar.application.worker import Worker
 from jobradar.config.settings import Settings, get_settings
 from jobradar.domain.intake import MANUAL_SOURCE
+from jobradar.infrastructure.crypto import DataKey, load_data_key
 from jobradar.infrastructure.db.session import session_factory
 from jobradar.infrastructure.llm.client import OllamaClient
 from jobradar.infrastructure.net.safe_fetch import HostRateLimiter, SafeFetcher
 from jobradar.infrastructure.sources.registry import all_adapters
+from jobradar.infrastructure.telegram.client import BotApi
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +53,8 @@ class Services:
     auth: AuthService
     schedules: ScheduleService
     worker: Worker  # started only by the server process (`jobradar api`)
+    telegram: TelegramService
+    notifications: NotificationService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -105,6 +111,15 @@ def build_services(settings: Settings | None = None) -> Services:
         tailor_cover_letters=settings.llm_cover_letters,
     )
     schedules = ScheduleService(sessions)
+    notifications = NotificationService(sessions, runs, exports, preferences)
+
+    def data_key() -> DataKey:
+        raw = settings.data_key.get_secret_value() if settings.data_key else ""
+        return load_data_key(settings.data_dir, raw or None)
+
+    def bot(token: str) -> BotApi:
+        return BotApi(token, base_url=settings.telegram_api_base)
+
     return Services(
         settings=settings,
         sources=SourceService(sessions, adapters),
@@ -120,7 +135,16 @@ def build_services(settings: Settings | None = None) -> Services:
         materials=materials,
         auth=AuthService(sessions),
         schedules=schedules,
-        worker=Worker(sessions, runs, discovery, materials, schedules),
+        worker=Worker(
+            sessions,
+            runs,
+            discovery,
+            materials,
+            schedules,
+            on_run_finished=notifications.run_finished,
+        ),
+        telegram=TelegramService(sessions, data_key, bot),
+        notifications=notifications,
     )
 
 

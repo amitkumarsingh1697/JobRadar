@@ -169,6 +169,18 @@ class AuthService:
             )
             audit(session, actor, "auth.password_set", "owner", "1")
 
+    def verify_owner_password(self, password: str, *, client_key: str) -> None:
+        """Re-check the password before a sensitive change (rate limited like sign-in)."""
+        self._limiter.check(client_key)
+        with self._sessions() as session:
+            owner = session.get(OwnerAccount, 1)
+            stored = owner.password_hash if owner else _dummy_hash()
+            ok = verify_password((password or "")[:MAX_PASSWORD], stored)
+        if not (owner and ok):
+            self._limiter.fail(client_key)
+            raise NotAuthenticatedError("The password is not correct.")
+        self._limiter.reset(client_key)
+
     # ------------------------------------------------------------------ sessions
 
     def login(

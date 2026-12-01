@@ -1,0 +1,757 @@
+"""Telegram commands and buttons (TELEGRAM_INTERFACE.md §2).
+
+Handlers only parse input, call one application service and format the answer, so the
+bot does exactly what the web API does. ``Dispatcher.handle`` takes one Bot API update
+and returns the actions to perform; it never talks to Telegram itself, which keeps every
+rule (who may do what) testable without a network.
+
+Security rules enforced here:
+* private chats only; the bot leaves any group or channel it is added to;
+* every command and every button checks the sender's numeric user id against the one
+  linked account; strangers get one short refusal (at most every 10 minutes) and no data;
+* the only thing a stranger can do is present a pairing code, which authorizes nothing
+  until the owner confirms it in the CLI or web page;
+* button presses use the callback id as the idempotency key, so a double tap changes a
+  status once.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import structlog
+
+from jobradar.application.actor import Actor, ActorKind
+from jobradar.application.auth import RateLimitedError
+from jobradar.application.errors import AppError, NotFoundError, ValidationFailedError
+from jobradar.application.exports import ExportFilters
+from jobradar.application.refs import short
+from jobradar.application.schedules import PRESETS
+from jobradar.application.worker import TaskView
+from jobradar.bootstrap import Services
+from jobradar.domain.tracker import AppStatus
+from jobradar.observability.logging import redact
+
+log = structlog.get_logger(__name__)
+Buttons = list[list[dict[str, str]]]
+STRANGER_REPLY = "This is a private bot."
+STRANGER_EVERY_S = 600
+JOB_STATUSES = [s.value for s in AppStatus]
+COMPANY_DECISIONS = ("approved", "priority", "watch", "rejected", "blocked")
+MATERIAL_KINDS = ("resume_in", "resume_us", "cover_letter")
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+URL_RE = re.compile(r"^https?://\S{4,2000}$")
+PAGE = 5
+
+COMMANDS: list[tuple[str, str]] = [
+    ("status", "Dashboard: best matches, tracker, last run"),
+    ("run", "Run the job search now"),
+    ("runs", "Recent runs"),
+    ("top", "Top matches: /top 10"),
+    ("jobs", "Search jobs: /jobs java lead"),
+    ("job", "One job: /job <id>"),
+    ("why", "Why a job scored as it did: /why <id>"),
+    ("materials", "Tailored resumes and cover letter: /materials <id>"),
+    ("docs", "Send the documents already made: /docs <id>"),
+    ("applications", "Your tracker: /applications [status]"),
+    ("schedules", "Recurring runs; /schedule add|pause|resume|delete"),
+    ("companies", "Companies: /companies [suggested|approved|...]"),
+    ("company", "One company: /company <id>"),
+    ("addcompany", "Watch a careers page: /addcompany <url>"),
+    ("discover", "Find new companies now"),
+    ("prefs", "Preferences; /prefs set <path> <value>"),
+    ("sheet", "Ranked jobs as an Excel file"),
+    ("unlink", "Unlink this Telegram account"),
+    ("help", "All commands"),
+]
+HELP = "\n".join(
+    [
+        "JobRadar commands:",
+        *[f"/{c} - {d}" for c, d in COMMANDS],
+        "",
+        "Status: /shortlisted, /applied, /interview, /offer, /rejected, /skipped, /withdrawn"
+        " <job id> [note]",
+        "Companies: /approve, /priority, /watch, /block <id>; /reject <id> <reason>",
+        "You can also paste a job link to add it, or write 'run my search now'.",
+    ]
+)
+
+
+@dataclass(slots=True)
+class Action:
+    kind: str  # send | edit | answer | document | leave
+    chat_id: int = 0
+    text: str = ""
+    buttons: Buttons | None = None
+    message_id: int | None = None
+    callback_id: str | None = None
+    data: bytes | None = None
+    filename: str | None = None
+    mime: str | None = None
+
+
+@dataclass(slots=True)
+class _Ctx:
+    chat_id: int
+    user_id: int
+    actor: Actor
+    out: list[Action] = field(default_factory=list)
+
+    def say(self, text: str, buttons: Buttons | None = None) -> None:
+        self.out.append(Action("send", self.chat_id, text, buttons))
+
+
+class Dispatcher:
+    def __init__(self, services: Services, clock: Callable[[], float] = time.monotonic) -> None:
+        self.s = services
+        self._clock = clock
+        self._stranger_seen: dict[int, float] = {}
+        self._pending_urls: dict[str, str] = {}
+
+    # ------------------------------------------------------------------ entry
+
+    def handle(self, update: dict[str, Any]) -> list[Action]:
+        try:
+            if "message" in update:
+                return self._message(update["message"])
+            if "callback_query" in update:
+                return self._callback(update["callback_query"])
+            if "my_chat_member" in update:
+                chat = update["my_chat_member"].get("chat") or {}
+                if chat.get("type") != "private" and isinstance(chat.get("id"), int):
+                    return [Action("leave", chat["id"])]
+        except Exception as exc:  # one bad update never stops the bot
+            log.error("telegram.update_failed", error=redact(f"{type(exc).__name__}: {exc}"))
+        return []
+
+    # --------------------------------------------------------------- messages
+
+    def _message(self, msg: dict[str, Any]) -> list[Action]:
+        chat = msg.get("chat") or {}
+        sender = msg.get("from") or {}
+        chat_id, user_id = chat.get("id"), sender.get("id")
+        if not isinstance(chat_id, int) or not isinstance(user_id, int):
+            return []
+        if chat.get("type") != "private":
+            return [Action("leave", chat_id)]
+        if sender.get("is_bot"):
+            return []
+        text = str(msg.get("text") or "").strip()[:4000]
+        linked = self.s.telegram.linked()
+        if text.startswith("/start ") and (linked is None or linked.user_id != user_id):
+            return self._pair(chat_id, user_id, sender, text.split(maxsplit=1)[1])
+        if linked is None or linked.user_id != user_id:
+            return self._stranger(chat_id, user_id)
+        self.s.telegram.touch(user_id, delivery="ok")
+        ctx = _Ctx(chat_id, user_id, Actor(ActorKind.TELEGRAM, str(user_id)))
+        try:
+            self._command(ctx, text)
+        except RateLimitedError as exc:
+            ctx.say(str(exc))
+        except AppError as exc:
+            ctx.say(_friendly(exc))
+        return ctx.out
+
+    def _pair(self, chat_id: int, user_id: int, sender: dict[str, Any], code: str) -> list[Action]:
+        name = " ".join(
+            str(sender.get(k) or "") for k in ("first_name", "last_name") if sender.get(k)
+        )
+        try:
+            phrase = self.s.telegram.claim(code.strip()[:64], user_id, chat_id, name or "?")
+        except RateLimitedError:
+            return []
+        if phrase is None:
+            return [
+                Action("send", chat_id, "This code is not valid. Create a new one in JobRadar.")
+            ]
+        return [
+            Action(
+                "send",
+                chat_id,
+                "Pairing request received. Confirm it in JobRadar (web page or "
+                f"`jobradar telegram pair`).\nCheck phrase: {phrase}",
+            )
+        ]
+
+    def _stranger(self, chat_id: int, user_id: int) -> list[Action]:
+        now = self._clock()
+        last = self._stranger_seen.get(user_id)
+        if last is not None and now - last < STRANGER_EVERY_S:
+            return []
+        if len(self._stranger_seen) > 1000:
+            self._stranger_seen.clear()
+        self._stranger_seen[user_id] = now
+        return [Action("send", chat_id, STRANGER_REPLY)]
+
+    def _command(self, ctx: _Ctx, text: str) -> None:
+        if not text:
+            return
+        if not text.startswith("/"):
+            self._free_text(ctx, text)
+            return
+        head, _, rest = text.partition(" ")
+        cmd = head[1:].split("@", 1)[0].lower()
+        args = rest.strip()
+        handler = self._handlers().get(cmd)
+        if handler is not None:
+            handler(ctx, args)
+        elif cmd in JOB_STATUSES:
+            self._set_status(ctx, cmd, args)
+        elif cmd in ("approve", "priority", "watch", "block", "reject"):
+            self._decide(ctx, cmd, args)
+        else:
+            ctx.say("I don't know that command. Send /help for the list.")
+
+    def _handlers(self) -> dict[str, Callable[[_Ctx, str], None]]:
+        return {
+            "start": lambda c, a: c.say("Linked to JobRadar. " + HELP),
+            "help": lambda c, a: c.say(HELP),
+            "status": self._status,
+            "dashboard": self._status,
+            "run": self._run,
+            "runs": self._runs,
+            "cancel": self._cancel,
+            "top": self._top,
+            "jobs": self._jobs,
+            "job": self._job,
+            "why": self._why,
+            "materials": self._materials,
+            "docs": self._docs,
+            "applications": self._applications,
+            "schedules": self._schedules,
+            "schedule": self._schedule,
+            "companies": self._companies,
+            "company": self._company,
+            "addcompany": self._add_company,
+            "discover": self._discover,
+            "prefs": self._prefs,
+            "sheet": self._sheet,
+            "unlink": self._unlink,
+        }
+
+    def _free_text(self, ctx: _Ctx, text: str) -> None:
+        lower = text.lower()
+        if URL_RE.match(text):
+            key = secrets.token_hex(4)
+            if len(self._pending_urls) > 50:
+                self._pending_urls.clear()
+            self._pending_urls[key] = text
+            ctx.say(
+                "Add this job to JobRadar?",
+                [[{"text": "Add job", "callback_data": f"in:{key}"},
+                  {"text": "Watch as company", "callback_data": f"ic:{key}"}]],
+            )  # fmt: skip
+        elif re.search(r"\b(run|start)\b.*\b(search|scan|now)\b", lower):
+            self._run(ctx, "")
+        elif re.search(r"\b(top|best)\b", lower):
+            self._top(ctx, "")
+        elif re.search(r"\bstatus|dashboard\b", lower):
+            self._status(ctx, "")
+        else:
+            ctx.say("Send /help to see what I can do, or paste a job link.")
+
+    # ------------------------------------------------------------- dashboard
+
+    def _status(self, ctx: _Ctx, args: str) -> None:
+        runs = self.s.runs.list_runs(1)
+        top = self.s.runs.list_jobs(3, eligibility=["eligible"], sort="priority")
+        apps = self.s.tracker.list(None, limit=500)
+        counts: dict[str, int] = {}
+        for a in apps:
+            counts[a.status] = counts.get(a.status, 0) + 1
+        companies = self.s.discovery.counts_by_status()
+        lines = ["JobRadar"]
+        if runs:
+            r = runs[0]
+            lines.append(f"Last run: {r.status}, {_when(r.finished_at or r.created_at)}")
+        else:
+            lines.append("No runs yet. Send /run.")
+        lines.append(
+            "Tracker: "
+            + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "nothing tracked yet")
+        )
+        lines.append(
+            f"Companies: {companies.get('approved', 0)} approved, "
+            f"{companies.get('suggested', 0)} waiting for review"
+        )
+        nxt = [s for s in self.s.schedules.all() if s.enabled and s.next_run_at]
+        if nxt:
+            first = min(nxt, key=lambda s: s.next_run_at or datetime.max.replace(tzinfo=UTC))
+            lines.append(f"Next scheduled: {first.name}, {_when(first.next_run_at)}")
+        if top:
+            lines.append("Best matches:")
+            lines += [f"  {_score(j.priority)} {j.title} · {j.company} #{short(j.id)}" for j in top]
+        ctx.say("\n".join(lines))
+
+    # ------------------------------------------------------------------- runs
+
+    def _run(self, ctx: _Ctx, args: str) -> None:
+        run_id = self.s.worker.run_now(ctx.actor, "manual_telegram")
+        ctx.say(f"Job search started (#{short(run_id)}). I'll send a summary when it finishes.")
+
+    def _runs(self, ctx: _Ctx, args: str) -> None:
+        runs = self.s.runs.list_runs(8)
+        if not runs:
+            ctx.say("No runs yet. Send /run.")
+            return
+        lines = [
+            f"#{short(r.id)} {r.kind.replace('_', ' ')} · {r.status} · {r.trigger}"
+            f"{' (fixture)' if r.is_fixture else ''} · {_when(r.started_at or r.created_at)}"
+            for r in runs
+        ]
+        ctx.say("Recent runs:\n" + "\n".join(lines))
+
+    def _cancel(self, ctx: _Ctx, args: str) -> None:
+        run_id = self.s.runs.resolve_run(_need(args, "/cancel <run id>"))
+        self.s.runs.request_cancel(ctx.actor, run_id)
+        ctx.say(f"Cancel requested for run #{short(run_id)}.")
+
+    # ------------------------------------------------------------------- jobs
+
+    def _top(self, ctx: _Ctx, args: str) -> None:
+        n = _int(args, default=5, low=1, high=20)
+        jobs = self.s.runs.list_jobs(n, eligibility=["eligible"], sort="priority")
+        if not jobs:
+            ctx.say("No eligible jobs yet.")
+            return
+        ctx.say(f"Top {len(jobs)} matches:")
+        for j in jobs:
+            ctx.say(*self.job_card(j.id))
+
+    def _jobs(self, ctx: _Ctx, args: str) -> None:
+        needle = args.casefold()[:100]
+        rows = self.s.runs.list_jobs(200, eligibility=["eligible", "uncertain"], sort="priority")
+        if needle:
+            rows = [j for j in rows if needle in f"{j.title} {j.company}".casefold()]
+        if not rows:
+            ctx.say("No matching jobs.")
+            return
+        lines = [
+            f"{_score(j.priority)} {j.title} · {j.company} · {j.eligibility} #{short(j.id)}"
+            for j in rows[:15]
+        ]
+        more = f"\n…and {len(rows) - 15} more. Narrow it: /jobs <words>" if len(rows) > 15 else ""
+        ctx.say("\n".join(lines) + more + "\nOpen one: /job <id>")
+
+    def _job(self, ctx: _Ctx, args: str) -> None:
+        job_id = self.s.runs.resolve_job(_need(args, "/job <job id>"))
+        ctx.say(*self.job_card(job_id))
+
+    def job_card(self, job_id: str) -> tuple[str, Buttons]:
+        j = self.s.runs.get_job(job_id)
+        try:
+            status = self.s.tracker.get(job_id).status
+        except NotFoundError:
+            status = "new"
+        place = ", ".join(j.locations[:3]) or j.remote_type
+        lines = [
+            f"{j.title}",
+            f"{j.company} · {place}",
+            f"Priority {_score(j.priority)} · {j.eligibility} · India: {j.india_eligibility}",
+            f"Your status: {status} · #{short(j.id)}" + (" · FIXTURE" if j.is_fixture else ""),
+        ]
+        hexid = j.id.replace("-", "")
+        rows: Buttons = [
+            [
+                {"text": "Shortlist", "callback_data": f"st:{hexid}:shortlisted"},
+                {"text": "Applied", "callback_data": f"st:{hexid}:applied"},
+                {"text": "Skip", "callback_data": f"st:{hexid}:skipped"},
+            ],
+            [
+                {"text": "Why?", "callback_data": f"why:{hexid}"},
+                {"text": "Resume + letter", "callback_data": f"mat:{hexid}"},
+            ],
+        ]
+        link = _safe_url(j.apply_url or j.url)
+        if link:
+            rows.append([{"text": "Open posting", "url": link}])
+        return "\n".join(lines), rows
+
+    def _why(self, ctx: _Ctx, args: str) -> None:
+        job_id = self.s.runs.resolve_job(_need(args, "/why <job id>"))
+        ctx.say(self.explain(job_id))
+
+    def explain(self, job_id: str) -> str:
+        x = self.s.evaluation.explain(job_id)
+        fit = "unknown" if x.fitness is None else f"{x.fitness:.0f}"
+        lines = [
+            f"{x.title} · {x.company}",
+            f"Eligibility: {x.eligibility} · India: {x.india_eligibility}",
+            f"Priority {x.priority:.0f} · Fitness {fit} · Confidence {x.confidence}",
+        ]
+        if x.reasons:
+            lines += ["Rejected because:", *[f"  - {r}" for r in x.reasons[:6]]]
+        if x.uncertainties:
+            lines += ["Uncertain:", *[f"  - {u}" for u in x.uncertainties[:6]]]
+        if x.india_evidence:
+            lines += ["India evidence:"]
+            lines += [
+                f'  - {e.get("source", "")}: "{e.get("quote", "")[:200]}"'
+                for e in x.india_evidence[:3]
+            ]
+        if x.gaps:
+            lines += ["Gaps:", *[f"  - {g}" for g in x.gaps[:6]]]
+        return "\n".join(lines)
+
+    def _set_status(
+        self, ctx: _Ctx, status: str, args: str, idempotency_key: str | None = None
+    ) -> None:
+        ref, _, note = _need(args, f"/{status} <job id> [note]").partition(" ")
+        job_id = self.s.runs.resolve_job(ref)
+        change = self.s.tracker.set_status(
+            ctx.actor, job_id, status, note=note.strip()[:2000] or None,
+            idempotency_key=idempotency_key,
+        )  # fmt: skip
+        app = change.application
+        verb = "Saved" if change.changed else "Already"
+        ctx.say(f"{verb}: {app.title} · {app.company} is {app.status}.")
+
+    # -------------------------------------------------------------- materials
+
+    def _materials(self, ctx: _Ctx, args: str) -> None:
+        job_id = self.s.runs.resolve_job(_need(args, "/materials <job id>"))
+        self.generate(ctx, job_id)
+
+    def generate(self, ctx: _Ctx, job_id: str) -> None:
+        for kind in MATERIAL_KINDS:
+            self.s.worker.generate(ctx.actor, job_id, kind, on_done=self._deliver)
+        ctx.say(
+            "Making an India resume, a US resume and a cover letter. I'll send each file here "
+            "when it's ready (the local model can take a few minutes)."
+        )
+
+    def _deliver(self, task: TaskView) -> None:
+        if task.status != "succeeded" or not task.result:
+            self.s.notifications.text(
+                f"task:{task.id}", f"Could not make a document: {task.error or 'unknown error'}"
+            )
+            return
+        try:
+            self.queue_material(str(task.result["material_id"]), f"task:{task.id}")
+        except AppError as exc:
+            self.s.notifications.text(f"task:{task.id}", f"Could not send the document: {exc}")
+
+    def queue_material(self, material_id: str, key: str) -> None:
+        m = self.s.materials.show(material_id)
+        if m.status != "valid" or not m.path:
+            problems = len((m.validation or {}).get("problems", []) or [])
+            self.s.notifications.text(
+                key,
+                f"The {m.kind.replace('_', ' ')} for {m.job_title} failed validation "
+                f"({problems} problem(s)), so it was not sent. Details: jobradar materials show "
+                f"{m.id}",
+            )
+            return
+        self.s.notifications.document(
+            key,
+            m.path,
+            f"{_slug(m.company)}-{_slug(m.job_title)}-{m.kind}.docx",
+            DOCX,
+            f"{m.kind.replace('_', ' ')} · {m.job_title} · {m.company}",
+        )
+
+    def _docs(self, ctx: _Ctx, args: str) -> None:
+        job_id = self.s.runs.resolve_job(_need(args, "/docs <job id>"))
+        rows = [m for m in self.s.materials.list_materials(job_id) if m.status == "valid"]
+        latest: dict[str, Any] = {}
+        for m in rows:
+            latest.setdefault(m.kind, m)
+        if not latest:
+            ctx.say(f"No documents for this job yet. Make them with /materials {short(job_id)}")
+            return
+        for m in latest.values():
+            self.queue_material(m.id, f"docs:{m.id}:{secrets.token_hex(4)}")
+        ctx.say(f"Sending {len(latest)} document(s).")
+
+    # ---------------------------------------------------------------- tracker
+
+    def _applications(self, ctx: _Ctx, args: str) -> None:
+        status = args.strip().lower() or None
+        if status and status not in JOB_STATUSES:
+            raise ValidationFailedError("status must be one of: " + ", ".join(JOB_STATUSES))
+        items = self.s.tracker.list(status, limit=30)
+        if not items:
+            ctx.say("Nothing tracked yet." if not status else f"No jobs are {status}.")
+            return
+        lines = [
+            f"{a.status} · {a.title} · {a.company} · {_when(a.status_changed_at)}"
+            f" #{short(a.job_id)}"
+            for a in items
+        ]
+        ctx.say("\n".join(lines))
+
+    # -------------------------------------------------------------- schedules
+
+    def _schedules(self, ctx: _Ctx, args: str) -> None:
+        items = self.s.schedules.all()
+        if not items:
+            ctx.say("No schedules. Add one: /schedule add every_6_hours Job search")
+            return
+        for sc in items:
+            hexid = sc.id.replace("-", "")
+            state = "on" if sc.enabled else "paused"
+            text = (
+                f"{sc.name} ({sc.kind.replace('_', ' ')})\n{sc.cron} {sc.timezone} · {state}\n"
+                f"Next: {_when(sc.next_run_at) if sc.next_run_at else '-'} · #{short(sc.id)}"
+            )
+            toggle = ("Pause", "p") if sc.enabled else ("Resume", "r")
+            ctx.say(text, [[{"text": toggle[0], "callback_data": f"sc:{hexid}:{toggle[1]}"}]])
+
+    def _schedule(self, ctx: _Ctx, args: str) -> None:
+        usage = (
+            "/schedule add <preset|'cron'> [name]  ·  /schedule pause|resume|delete <id>\n"
+            "Presets: " + ", ".join(PRESETS)
+        )
+        verb, _, rest = args.partition(" ")
+        verb = verb.lower()
+        if verb == "add":
+            spec, name = _cron_and_name(rest)
+            if not spec:
+                ctx.say(usage)
+                return
+            kind = "company_discovery" if "discover" in name.lower() else "pipeline"
+            sc = self.s.schedules.create(ctx.actor, name or "Job search", kind, spec)
+            ctx.say(f"Added '{sc.name}' ({sc.cron}, {sc.timezone}). Next: {_when(sc.next_run_at)}")
+        elif verb in ("pause", "resume"):
+            sid = self.s.schedules.resolve(_need(rest, usage))
+            sc = self.s.schedules.set_enabled(ctx.actor, sid, verb == "resume")
+            ctx.say(f"'{sc.name}' is {'on' if sc.enabled else 'paused'}.")
+        elif verb == "delete":
+            sid = self.s.schedules.resolve(_need(rest, usage))
+            self.s.schedules.delete(ctx.actor, sid)
+            ctx.say("Schedule deleted.")
+        else:
+            ctx.say(usage)
+
+    # -------------------------------------------------------------- companies
+
+    def _companies(self, ctx: _Ctx, args: str) -> None:
+        status = args.strip().lower() or "suggested"
+        items = self.s.discovery.list_companies(status, 15)
+        if not items:
+            ctx.say(f"No {status} companies.")
+            return
+        ctx.say(f"{status.title()} companies:")
+        for c in items[:10]:
+            ctx.say(*self.company_card(c.id))
+
+    def _company(self, ctx: _Ctx, args: str) -> None:
+        cid = self.s.discovery.resolve_company(_need(args, "/company <company id>"))
+        ctx.say(*self.company_card(cid))
+
+    def company_card(self, company_id: str) -> tuple[str, Buttons]:
+        d = self.s.discovery.show(company_id)
+        c = d.company
+        boards = ", ".join(f"{b.ats}:{b.board_token}" for b in d.boards[:3]) or "no job board yet"
+        text = f"{c.name} · {c.status}\n{c.domain or 'no website'} · {boards}\n#{short(c.id)}"
+        hexid = c.id.replace("-", "")
+        rows: Buttons = [
+            [
+                {"text": "Approve", "callback_data": f"co:{hexid}:approved"},
+                {"text": "Priority", "callback_data": f"co:{hexid}:priority"},
+                {"text": "Watch", "callback_data": f"co:{hexid}:watch"},
+            ],
+            [
+                {"text": "Not relevant", "callback_data": f"co:{hexid}:rejected"},
+                {"text": "Block", "callback_data": f"co:{hexid}:blocked"},
+            ],
+        ]
+        return text, rows
+
+    def _decide(self, ctx: _Ctx, cmd: str, args: str, key: str | None = None) -> None:
+        status = {"approve": "approved", "block": "blocked", "reject": "rejected"}.get(cmd, cmd)
+        ref, _, reason = _need(args, f"/{cmd} <company id>").partition(" ")
+        cid = self.s.discovery.resolve_company(ref)
+        result = self.s.discovery.decide(
+            ctx.actor, cid, status,
+            reason=(reason.strip() or "not_relevant") if status == "rejected" else None,
+            idempotency_key=key,
+        )  # fmt: skip
+        ctx.say(f"{result.company.name} is now {result.company.status}.")
+
+    def _add_company(self, ctx: _Ctx, args: str) -> None:
+        url = _need(args, "/addcompany <careers page url>")
+        item = self.s.discovery.add_seed(ctx.actor, url)
+        ctx.say(
+            f"Added {item.name} ({item.status}). The next company discovery checks its job "
+            f"board. #{short(item.id)}"
+        )
+
+    def _discover(self, ctx: _Ctx, args: str) -> None:
+        self.s.worker.discover_now(ctx.actor)
+        ctx.say("Company discovery started. I'll send a summary when it finishes.")
+
+    # ------------------------------------------------------------ preferences
+
+    def _prefs(self, ctx: _Ctx, args: str) -> None:
+        verb, _, rest = args.partition(" ")
+        if verb.lower() == "set":
+            path, _, value = rest.strip().partition(" ")
+            if not path or not value:
+                ctx.say("Usage: /prefs set <path> <value>, e.g. /prefs set alerts.min_priority 75")
+                return
+            view = self.s.preferences.set_value(ctx.actor, path, value)
+            ctx.say(f"Saved {path} (revision {view.revision}). Open jobs were re-scored.")
+            return
+        p = self.s.preferences.current().prefs
+        lines = [
+            "Preferences (change: /prefs set <path> <value>)",
+            f"alerts.enabled {p.alerts.enabled} · alerts.min_priority {p.alerts.min_priority:g}"
+            f" · alerts.max_per_run {p.alerts.max_per_run}",
+            f"freshness.flag_days {p.freshness.flag_days} · "
+            f"freshness.exclude_days {p.freshness.exclude_days}",
+            f"experience: {p.experience.model_dump(mode='json')}",
+            f"roles: {', '.join(list(p.roles.families)[:8])}",
+            "Salary and profile values are not shown in chat; use the web page or CLI.",
+        ]
+        ctx.say("\n".join(lines))
+
+    # ---------------------------------------------------------------- exports
+
+    def _sheet(self, ctx: _Ctx, args: str) -> None:
+        result = self.s.exports.export(ctx.actor, "xlsx", ExportFilters())
+        self.s.notifications.document(
+            f"sheet:{result.id}", result.rel_path, "jobradar-jobs.xlsx", XLSX,
+            f"{result.rows} ranked jobs",
+        )  # fmt: skip
+        ctx.say("Preparing the spreadsheet…")
+
+    def _unlink(self, ctx: _Ctx, args: str) -> None:
+        self.s.telegram.unlink(ctx.actor)
+        ctx.say("Unlinked. This chat no longer has access. Pair again from JobRadar to relink.")
+
+    # -------------------------------------------------------------- callbacks
+
+    def _callback(self, cq: dict[str, Any]) -> list[Action]:
+        sender = cq.get("from") or {}
+        user_id, cid = sender.get("id"), str(cq.get("id") or "")
+        message = cq.get("message") or {}
+        chat_id = (message.get("chat") or {}).get("id")
+        data = str(cq.get("data") or "")[:64]
+        linked = self.s.telegram.linked()
+        if linked is None or user_id != linked.user_id or not isinstance(chat_id, int):
+            return [Action("answer", callback_id=cid, text=STRANGER_REPLY)]
+        ctx = _Ctx(chat_id, int(user_id), Actor(ActorKind.TELEGRAM, str(user_id)))
+        note = ""
+        try:
+            note = self._button(ctx, data, f"tg:{cid}")
+        except AppError as exc:
+            note = _friendly(exc)[:190]
+        return [Action("answer", callback_id=cid, text=note), *ctx.out]
+
+    def _button(self, ctx: _Ctx, data: str, key: str) -> str:
+        parts = data.split(":")
+        kind = parts[0]
+        if kind == "st" and len(parts) == 3 and parts[2] in JOB_STATUSES:
+            job = _hex_uuid(parts[1])
+            change = self.s.tracker.set_status(ctx.actor, job, parts[2], idempotency_key=key)
+            return f"{change.application.status}" + ("" if change.changed else " (no change)")
+        if kind == "why" and len(parts) == 2:
+            ctx.say(self.explain(_hex_uuid(parts[1])))
+            return ""
+        if kind == "mat" and len(parts) == 2:
+            self.generate(ctx, _hex_uuid(parts[1]))
+            return "Generating…"
+        if kind == "co" and len(parts) == 3 and parts[2] in COMPANY_DECISIONS:
+            cid = _hex_uuid(parts[1])
+            result = self.s.discovery.decide(
+                ctx.actor, cid, parts[2],
+                reason="not_relevant" if parts[2] == "rejected" else None,
+                idempotency_key=key,
+            )  # fmt: skip
+            return f"{result.company.name}: {result.company.status}"
+        if kind == "sc" and len(parts) == 3 and parts[2] in ("p", "r"):
+            sc = self.s.schedules.set_enabled(ctx.actor, _hex_uuid(parts[1]), parts[2] == "r")
+            return f"{sc.name}: {'on' if sc.enabled else 'paused'}"
+        if kind in ("in", "ic") and len(parts) == 2:
+            url = self._pending_urls.pop(parts[1], None)
+            if url is None:
+                return "That link expired. Paste it again."
+            if kind == "ic":
+                item = self.s.discovery.add_seed(ctx.actor, url)
+                ctx.say(f"Watching {item.name} ({item.status}). #{short(item.id)}")
+                return "Added"
+            added = self.s.intake.from_url(ctx.actor, url)
+            if added.job_id:
+                ctx.say(*self.job_card(str(added.job_id)))
+            else:
+                ctx.say("I couldn't read a job from that page.")
+            return "Done"
+        return "This button is no longer valid."
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def _friendly(exc: AppError) -> str:
+    text = str(exc) or "That didn't work."
+    return text[0].upper() + text[1:] if text else text
+
+
+def _need(args: str, usage: str) -> str:
+    if not args.strip():
+        raise ValidationFailedError(f"Usage: {usage}")
+    return args.strip()
+
+
+def _int(text: str, *, default: int, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(text.strip())))
+    except ValueError:
+        return default
+
+
+def _hex_uuid(value: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{32}", value):
+        raise ValidationFailedError("This button is no longer valid.")
+    return f"{value[:8]}-{value[8:12]}-{value[12:16]}-{value[16:20]}-{value[20:]}"
+
+
+def _score(value: float | None) -> str:
+    return "—" if value is None else f"{value:.0f}"
+
+
+def _when(value: datetime | None) -> str:
+    if value is None:
+        return "-"
+    from zoneinfo import ZoneInfo  # noqa: PLC0415
+
+    return value.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%d %b %H:%M IST")
+
+
+def _safe_url(url: str | None) -> str | None:
+    if url and re.match(r"^https?://[^\s]{4,2000}$", url):
+        return url
+    return None
+
+
+def _slug(text: str) -> str:
+    keep = "".join(ch if ch.isalnum() else "-" for ch in text)[:40]
+    return "-".join(p for p in keep.split("-") if p) or "file"
+
+
+def _cron_and_name(rest: str) -> tuple[str, str]:
+    """`'0 9 * * *' Morning` or `every_6_hours Job search`."""
+    rest = rest.strip()
+    m = re.match(r"^['\"]([^'\"]{1,100})['\"]\s*(.*)$", rest)
+    if m:
+        return m.group(1), m.group(2).strip()
+    spec, _, name = rest.partition(" ")
+    return spec, name.strip()
+
+
+def material_path(data_dir: Path, rel: str) -> Path | None:
+    """A stored file under data/, or None if the path escapes it."""
+    root = data_dir.resolve()
+    path = (data_dir / rel).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        return None
+    return path

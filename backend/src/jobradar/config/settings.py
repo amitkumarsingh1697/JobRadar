@@ -62,6 +62,15 @@ class Settings(BaseSettings):
         default=None,
         description="Secure cookies. Default: on, except plain http on this machine.",
     )
+    data_key: SecretStr | None = Field(
+        default=None,
+        description="Base64 32-byte key for secrets at rest. Default: data/secrets/data_key.",
+    )
+    telegram_api_base: str = Field(
+        default="https://api.telegram.org",
+        description="Bot API base URL (tests point this at a local stub).",
+    )
+    telegram_enabled: bool = True
     log_level: str = "INFO"
     log_json: bool = False
 

@@ -223,6 +223,8 @@ def run(
     except AppError as exc:
         _fail(exc)
         return
+    if not view.is_fixture:
+        svc.notifications.run_finished(view.id)  # sent by the server's Telegram bot
     _print_run(view)
 
 
@@ -1050,6 +1052,7 @@ def api(
     scheduler: Annotated[
         bool, typer.Option(help="Run schedules and queued work in this process")
     ] = True,
+    telegram: Annotated[bool, typer.Option(help="Run the Telegram bot in this process")] = True,
 ) -> None:
     """Start the web server (API + owner page) and the scheduler."""
     import uvicorn  # noqa: PLC0415 (only the server needs it)
@@ -1075,8 +1078,14 @@ def api(
             fg=typer.colors.YELLOW,
             err=True,
         )
+    bot = None
     if scheduler:
         svc.worker.start()
+    if telegram and svc.settings.telegram_enabled:
+        from jobradar.interfaces.telegram.bot import TelegramBotRunner  # noqa: PLC0415
+
+        bot = TelegramBotRunner(svc)
+        bot.start()
     typer.echo(f"JobRadar is running at http://{host}:{settings.api_port}")
     try:
         uvicorn.run(
@@ -1089,6 +1098,8 @@ def api(
             server_header=False,
         )
     finally:
+        if bot is not None:
+            bot.stop()
         svc.worker.stop()
 
 
@@ -1212,3 +1223,131 @@ def service_status() -> None:
     from jobradar.interfaces.cli import launchd  # noqa: PLC0415
 
     typer.echo(launchd.status())
+
+
+# ------------------------------------------------------------------- secrets
+
+secrets_app = typer.Typer(help="Keys for secrets stored at rest.", no_args_is_help=True)
+app.add_typer(secrets_app, name="secrets")
+
+
+@secrets_app.command("init")
+def secrets_init() -> None:
+    """Create the data key (data/secrets/data_key, mode 600) if it does not exist."""
+    from jobradar.infrastructure.crypto import init_data_key  # noqa: PLC0415
+
+    path, created = init_data_key(services().settings.data_dir)
+    if created:
+        typer.echo(f"Created {path}. Back it up privately: without it, stored secrets are lost.")
+    else:
+        typer.echo(f"{path} already exists; nothing changed.")
+
+
+# ------------------------------------------------------------------ telegram
+
+telegram_app = typer.Typer(
+    help="Your Telegram bot (created by you in @BotFather).", no_args_is_help=True
+)
+app.add_typer(telegram_app, name="telegram")
+
+
+def _print_tg(st: Any) -> None:
+    typer.echo(
+        f"Bot:     {st.status}"
+        + (f" · @{st.bot_username} (id {st.bot_id})" if st.bot_username else "")
+    )
+    if st.fingerprint:
+        typer.echo(f"Token:   stored encrypted · fingerprint {st.fingerprint}")
+    if st.heartbeat_at:
+        typer.echo(f"Polling: last heartbeat {_dt(st.heartbeat_at)}")
+    if st.last_error:
+        typer.echo(f"Error:   {st.last_error}")
+    if st.linked_user_id:
+        typer.echo(f"Linked:  {st.linked_name} · id {st.linked_user_id} · delivery {st.delivery}")
+    else:
+        typer.echo("Linked:  nobody yet (run `jobradar telegram pair`)")
+
+
+@telegram_app.command("set-token")
+def telegram_set_token(
+    rotate: Annotated[bool, typer.Option(help="Replace the token of the same bot")] = False,
+) -> None:
+    """Connect your bot. Paste the token from @BotFather (input is hidden)."""
+    token = typer.prompt("Bot token from @BotFather", hide_input=True)
+    try:
+        st = services().telegram.set_token(ACTOR, token, rotate=rotate)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo("Token checked with Telegram and stored encrypted.")
+    _print_tg(st)
+    typer.echo("The running server picks it up within a few seconds.")
+
+
+@telegram_app.command("status")
+def telegram_status() -> None:
+    _print_tg(services().telegram.status())
+
+
+@telegram_app.command("disconnect")
+def telegram_disconnect() -> None:
+    """Stop the bot and delete the stored token."""
+    _print_tg(services().telegram.disconnect(ACTOR))
+
+
+@telegram_app.command("unlink")
+def telegram_unlink() -> None:
+    typer.echo("Unlinked." if services().telegram.unlink(ACTOR) else "Nobody was linked.")
+
+
+@telegram_app.command("pair")
+def telegram_pair(
+    wait: Annotated[int, typer.Option(help="Seconds to wait for /start")] = 600,
+) -> None:
+    """Link your Telegram account: open the link on your phone, then confirm here."""
+    import time  # noqa: PLC0415
+
+    svc = services()
+    try:
+        code = svc.telegram.issue_pairing(ACTOR)
+    except AppError as exc:
+        _fail(exc)
+        return
+    if code.link:
+        typer.echo(f"Open this on your phone and tap Start:\n  {code.link}")
+    typer.echo(f"Or send the bot: /start {code.code}")
+    typer.echo(f"The code works once and expires at {_dt(code.expires_at)}. Waiting…")
+    deadline = time.monotonic() + max(10, min(wait, 600))
+    while time.monotonic() < deadline:
+        claims = svc.telegram.pending_claims()
+        if claims:
+            c = claims[0]
+            typer.echo(
+                f"\nTelegram account: {c.name} · id {c.user_id} · check phrase {c.check_phrase}"
+            )
+            if typer.confirm("Is this you? Link it", default=False):
+                link = svc.telegram.confirm(ACTOR, c.id)
+                svc.notifications.text(
+                    f"linked:{c.id}", "✅ Linked to JobRadar. Send /help to see what I can do."
+                )
+                typer.echo(f"Linked {link.name} (id {link.user_id}).")
+            else:
+                svc.telegram.reject(ACTOR, c.id)
+                typer.echo("Rejected. Nothing was linked.")
+            return
+        time.sleep(2)
+    typer.echo("No /start received in time. Run `jobradar telegram pair` again.")
+    raise typer.Exit(code=1)
+
+
+@telegram_app.command("test")
+def telegram_test() -> None:
+    """Queue a test message (the running server sends it)."""
+    svc = services()
+    if svc.telegram.linked() is None:
+        typer.echo("No linked account yet. Run `jobradar telegram pair`.")
+        raise typer.Exit(code=1)
+    import secrets as _secrets  # noqa: PLC0415
+
+    svc.notifications.text(f"test:{_secrets.token_hex(4)}", "🔔 Test message from JobRadar.")
+    typer.echo("Test message queued; it arrives within a few seconds if the server is running.")

@@ -63,6 +63,7 @@ _STATUS_FOR = {
     "run_already_active": 409,
     "validation_failed": 422,
     "rate_limited": 429,
+    "telegram_setup_failed": 422,
 }
 log = structlog.get_logger(__name__)
 
@@ -128,6 +129,16 @@ class DecisionIn(_Body):
 class CompanyIn(_Body):
     url: str = Field(min_length=4, max_length=2000)
     name: str | None = Field(default=None, max_length=200)
+
+
+class TokenIn(_Body):
+    token: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=256)
+    rotate: bool = False
+
+
+class PasswordIn(_Body):
+    password: str = Field(min_length=1, max_length=256)
 
 
 class ApiError(Exception):
@@ -544,6 +555,65 @@ def create_app(services: Services) -> FastAPI:
             idempotency_key=f"web:{idempotency_key}" if idempotency_key else None,
         )
         return {"result": jsonable_encoder(result)}
+
+    # --------------------------------------------------- Telegram integration
+
+    def recheck(request: Request, password: str) -> None:
+        client = request.client.host if request.client else "unknown"
+        try:
+            auth.verify_owner_password(password, client_key=f"recheck:{client}")
+        except NotAuthenticatedError as exc:
+            raise ApiError(403, "password_incorrect", "The password is not correct.") from exc
+
+    @app.get(f"{API}/integrations/telegram")
+    def telegram_status(session: Owner) -> dict[str, Any]:
+        return _enc(
+            {
+                "telegram": services.telegram.status(),
+                "pending_claims": services.telegram.pending_claims(),
+            }
+        )
+
+    @app.post(f"{API}/integrations/telegram/token")
+    def telegram_token(body: TokenIn, request: Request, session: Owner) -> dict[str, Any]:
+        recheck(request, body.password)
+        view = services.telegram.set_token(actor(session), body.token, rotate=body.rotate)
+        return {"telegram": jsonable_encoder(view)}
+
+    @app.delete(f"{API}/integrations/telegram")
+    def telegram_disconnect(session: Owner) -> dict[str, Any]:
+        return {"telegram": jsonable_encoder(services.telegram.disconnect(actor(session)))}
+
+    @app.post(f"{API}/integrations/telegram/pairing")
+    def telegram_pairing(body: PasswordIn, request: Request, session: Owner) -> dict[str, Any]:
+        recheck(request, body.password)
+        return {"pairing": jsonable_encoder(services.telegram.issue_pairing(actor(session)))}
+
+    @app.post(f"{API}/integrations/telegram/pairing/{{pairing_id}}/confirm")
+    def telegram_confirm(pairing_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        link = services.telegram.confirm(actor(session), str(pairing_id))
+        services.notifications.text(
+            f"linked:{pairing_id}", "✅ Linked to JobRadar. Send /help to see what I can do."
+        )
+        return {"linked": jsonable_encoder(link)}
+
+    @app.post(f"{API}/integrations/telegram/pairing/{{pairing_id}}/reject")
+    def telegram_reject(pairing_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        services.telegram.reject(actor(session), str(pairing_id))
+        return {"rejected": True}
+
+    @app.post(f"{API}/integrations/telegram/unlink")
+    def telegram_unlink(session: Owner) -> dict[str, Any]:
+        return {"unlinked": services.telegram.unlink(actor(session))}
+
+    @app.post(f"{API}/integrations/telegram/test")
+    def telegram_test(session: Owner) -> dict[str, Any]:
+        if services.telegram.linked() is None:
+            raise ApiError(409, "conflict", "No Telegram account is linked yet.")
+        services.notifications.text(
+            f"test:{uuid.uuid4().hex[:8]}", "🔔 Test message from JobRadar."
+        )
+        return {"queued": True}
 
     @app.get(f"{API}/materials/{{material_id}}/download")
     def download(material_id: uuid.UUID, session: Owner) -> FileResponse:
