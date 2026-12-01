@@ -139,6 +139,26 @@ mail. It keeps a label, the evidence for it and a short redacted excerpt (delete
 
 Links found in alert emails are listed as leads and are never opened by JobRadar.
 
+## Backups
+
+Every night at 2:30 AM (schedule "Nightly backup") JobRadar writes an encrypted backup to
+`data/backups/` and proves it can be restored by restoring it into a throwaway database.
+It keeps 7 daily, 4 weekly and 6 monthly backups. A failed backup or restore test is sent
+to you on Telegram.
+
+```bash
+uv run jobradar backup create         # back up now (and run a restore test)
+uv run jobradar backup list           # backups and the last successful restore test
+uv run jobradar backup verify         # restore test of the newest backup
+uv run jobradar backup restore <file> --i-understand   # replaces ALL data; stop the server first
+```
+
+Backups are encrypted with your data key (`data/secrets/data_key`), which is never put in
+a backup. Keep a private copy of that key elsewhere (for example in a password manager),
+and copy `data/backups/` to another disk now and then: a backup on the same disk does not
+survive a disk failure. On a Mac without the PostgreSQL client tools, backups run
+`pg_dump` inside the `jobradar-postgres` container (`JR_DB_CONTAINER`).
+
 ## Development
 
 ```bash

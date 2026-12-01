@@ -12,6 +12,7 @@ from functools import lru_cache
 
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.auth import AuthService
+from jobradar.application.backups import BackupService
 from jobradar.application.catalog import CatalogService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.evaluation import EvaluationService
@@ -36,6 +37,7 @@ from jobradar.infrastructure.gmail.client import GmailApi
 from jobradar.infrastructure.gmail.oauth import TokenEndpoint
 from jobradar.infrastructure.llm.client import OllamaClient
 from jobradar.infrastructure.net.safe_fetch import HostRateLimiter, SafeFetcher
+from jobradar.infrastructure.pgtools import PgTools
 from jobradar.infrastructure.sources.registry import all_adapters
 from jobradar.infrastructure.telegram.client import BotApi
 
@@ -60,6 +62,7 @@ class Services:
     telegram: TelegramService
     notifications: NotificationService
     gmail: GmailService
+    backups: BackupService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -128,6 +131,13 @@ def build_services(settings: Settings | None = None) -> Services:
         return GmailApi(access_token, base_url=settings.gmail_api_base)
 
     gmail = GmailService(sessions, data_key, TokenEndpoint, mail, tracker)
+    backups = BackupService(
+        sessions,
+        settings.database_url.get_secret_value(),
+        settings.data_dir,
+        data_key,
+        PgTools(container=settings.db_container),
+    )
 
     def bot(token: str) -> BotApi:
         return BotApi(token, base_url=settings.telegram_api_base)
@@ -156,10 +166,13 @@ def build_services(settings: Settings | None = None) -> Services:
             on_run_finished=notifications.run_finished,
             gmail=gmail,
             on_mail_synced=notifications.mail_synced,
+            backups=backups,
+            alert=notifications.text,
         ),
         telegram=TelegramService(sessions, data_key, bot),
         notifications=notifications,
         gmail=gmail,
+        backups=backups,
     )
 
 

@@ -1111,7 +1111,11 @@ app.add_typer(schedules_app, name="schedules")
 
 def _print_schedule(s: Any) -> None:
     state = "on " if s.enabled else "off"
-    nxt = _dt(s.next_run_at) if s.next_run_at else "-"
+    nxt = "-"
+    if s.next_run_at:
+        from zoneinfo import ZoneInfo  # noqa: PLC0415
+
+        nxt = s.next_run_at.astimezone(ZoneInfo(s.timezone)).strftime("%a %d %b %H:%M")
     typer.echo(f"{s.id}  {state}  {s.kind:<17} {s.cron:<15} {s.timezone:<14} next {nxt}  {s.name}")
 
 
@@ -1125,7 +1129,9 @@ def schedules_list() -> None:
 def schedules_add(
     name: str,
     cron: Annotated[str, typer.Argument(help="Preset (e.g. every_6_hours) or cron '0 9 * * *'")],
-    kind: Annotated[str, typer.Option(help="pipeline or company_discovery")] = "pipeline",
+    kind: Annotated[
+        str, typer.Option(help="pipeline, company_discovery, gmail_sync or backup")
+    ] = "pipeline",
     timezone: Annotated[str, typer.Option(help="IANA timezone")] = "Asia/Kolkata",
 ) -> None:
     try:
@@ -1564,3 +1570,95 @@ def gmail_dismiss(email_id: str) -> None:
         _fail(exc)
         return
     typer.echo("Dismissed.")
+
+
+# ------------------------------------------------------------------ backups
+
+backup_app = typer.Typer(
+    help="Encrypted backups of the database and your files, with restore tests.",
+    no_args_is_help=True,
+)
+app.add_typer(backup_app, name="backup")
+
+
+@backup_app.command("create")
+def backup_create(
+    verify: Annotated[bool, typer.Option(help="Run a restore test afterwards")] = True,
+) -> None:
+    """Back up now (data/backups, encrypted with your data key)."""
+    svc = services()
+    try:
+        made = svc.backups.create(ACTOR)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"Created {made.name} ({made.size_bytes // 1024} KB, {made.files} files).")
+    typer.echo("Rows: " + ", ".join(f"{k} {v}" for k, v in sorted(made.tables.items())))
+    if made.pruned:
+        typer.echo(
+            f"Removed {len(made.pruned)} old backup(s) (keeps 7 daily, 4 weekly, 6 monthly)."
+        )
+    if verify:
+        _print_verify(svc.backups.verify(ACTOR, made.name))
+    typer.echo(
+        "Keep a private copy of data/secrets/data_key somewhere else (for example a password "
+        "manager). Without it no backup can be opened."
+    )
+
+
+def _print_verify(result: Any) -> None:
+    if result.ok:
+        typer.echo(f"Restore test passed for {result.name} (schema {result.revision}).")
+        return
+    typer.echo(f"RESTORE TEST FAILED for {result.name}:")
+    for problem in result.problems:
+        typer.echo(f"  - {problem}")
+    raise typer.Exit(code=1)
+
+
+@backup_app.command("list")
+def backup_list() -> None:
+    svc = services()
+    items = svc.backups.all()
+    if not items:
+        typer.echo("No backups yet. Run `jobradar backup create`.")
+        return
+    for b in items:
+        typer.echo(f"{b.name}  {_dt(b.created_at)}  {b.size_bytes // 1024} KB")
+    last = svc.backups.last_verified()
+    typer.echo(f"Last restore test: {last[0]} at {_dt(last[1])}" if last else
+               "Last restore test: never")  # fmt: skip
+
+
+@backup_app.command("verify")
+def backup_verify(
+    name: Annotated[str | None, typer.Argument(help="Backup file name; default: newest")] = None,
+) -> None:
+    """Restore a backup into a throwaway database and check it."""
+    try:
+        _print_verify(services().backups.verify(ACTOR, name))
+    except AppError as exc:
+        _fail(exc)
+
+
+@backup_app.command("restore")
+def backup_restore(
+    name: Annotated[str, typer.Argument(help="Backup file name from `jobradar backup list`")],
+    i_understand: Annotated[
+        bool, typer.Option("--i-understand", help="Confirm: replaces ALL current data")
+    ] = False,
+    files: Annotated[bool, typer.Option(help="Also restore materials and profile files")] = True,
+) -> None:
+    """Replace the database with a backup. Stop the server first (`jobradar service uninstall`
+    or `launchctl bootout`), then start it again afterwards."""
+    if not i_understand:
+        typer.echo("This replaces ALL current JobRadar data with the backup. Take a fresh backup "
+                   "first, stop the server, then run again with --i-understand.")  # fmt: skip
+        raise typer.Exit(code=2)
+    try:
+        result = services().backups.restore(ACTOR, name, files=files)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"Restored {result.name}. Rows: "
+               + ", ".join(f"{k} {v}" for k, v in sorted(result.tables.items())))  # fmt: skip
