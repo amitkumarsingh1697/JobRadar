@@ -239,15 +239,28 @@ def test_cover_letter_structure() -> None:
     assert "Initech" in plain_text(doc)
 
 
-def test_cover_letter_uses_tailored_paragraphs() -> None:
+def test_cover_letter_adds_tailored_paragraphs_to_the_owners_evidence() -> None:
     tailored = [
         Sentence("My Java services process 2 million transactions a day.", ("cl.payments",), "llm")
     ]
     doc = build_cover_letter(PROFILE, JAVA_JOB, Tailoring(cover=tailored))
+    cited = [s.claims for _h, s in doc.paragraphs]
     assert tailored[0] in [s for _h, s in doc.paragraphs]
-    assert all(h is None for h, s in doc.paragraphs if s.claims == ("cl.team",)) or not any(
-        s.claims == ("cl.team",) for _h, s in doc.paragraphs
+    assert ("cl.team",) in cited  # the owner's other evidence stays
+    assert cited.count(("cl.payments",)) == 1  # the cited claim is not said twice
+
+
+def test_cover_letter_caps_and_dedupes_model_paragraphs() -> None:
+    a = Sentence("My Java services process 2 million transactions a day.", ("cl.payments",), "llm")
+    again = Sentence(
+        "My Java services process 2 million transactions daily.", ("cl.payments",), "llm"
     )
+    b = Sentence("I lead 6 engineers and plan sprints.", ("exp.initech.lead",), "llm")
+    c = Sentence("I cut p95 latency by 40% with Redis.", ("exp.initech.latency",), "llm")
+    doc = build_cover_letter(PROFILE, JAVA_JOB, Tailoring(cover=[a, again, b, c]))
+    llm = [s for _h, s in doc.paragraphs if s.origin == "llm"]
+    assert llm == [a, b]  # the repeat is dropped and at most 2 model paragraphs are kept
+    assert ("cl.team",) in [s.claims for _h, s in doc.paragraphs]
 
 
 # ------------------------------------------------------------------ evaluation fixes
