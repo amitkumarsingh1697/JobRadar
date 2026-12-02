@@ -14,7 +14,7 @@ from jobradar.infrastructure.enrich.robots import RobotsCache
 from jobradar.infrastructure.enrich.wikidata import parse_entities, search_ids
 from jobradar.infrastructure.net.safe_fetch import HostRateLimiter, SafeFetcher
 from jobradar.infrastructure.sources.fixtures import load_fixture_payloads
-from jobradar.infrastructure.sources.hackernews import latest_thread_id
+from jobradar.infrastructure.sources.hackernews import latest_thread_id, parse_post
 from jobradar.infrastructure.sources.registry import get_adapter
 
 
@@ -235,3 +235,30 @@ def test_hackernews_fetch_without_thread_returns_nothing() -> None:
             return len(await get_adapter("hackernews").fetch(fetcher, []))
 
     assert asyncio.run(fetch()) == 0
+
+
+@pytest.mark.parametrize(
+    ("first_line", "title"),
+    [
+        ("Acme | Senior AI Engineer (Full Time) | NYC | Hybrid", "Senior AI Engineer"),
+        ("Acme | Backend Engineer [contract, 6 months] | Remote", "Backend Engineer"),
+        ("Acme | Staff Engineer | Remote | Full-time", "Staff Engineer"),
+    ],
+)
+def test_hackernews_role_with_employment_type(first_line: str, title: str) -> None:
+    job, reason = parse_post({"id": 1, "text": f"{first_line}<p>Details</p>"}, "HN")
+    assert job is not None, reason
+    assert job.title == title and job.company_name == "Acme"
+
+
+@pytest.mark.parametrize(
+    "first_line",
+    [
+        "Acme | Software Engineer Intern | SF | ONSITE",
+        "Acme | Engineer https://acme.example/jobs | Remote",
+        "Acme | Multiple roles | Canada | Full-time",
+    ],
+)
+def test_hackernews_still_rejects_non_role_segments(first_line: str) -> None:
+    job, _ = parse_post({"id": 1, "text": f"{first_line}<p>Details</p>"}, "HN")
+    assert job is None
