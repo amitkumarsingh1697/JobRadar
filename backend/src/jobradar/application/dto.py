@@ -96,3 +96,36 @@ class JobView:
     verification_state: str = "unverified"
     # Other open postings with the same company and title (grouped listings only).
     similar_ids: list[str] = field(default_factory=list)
+    # The owner's tracker status for this job, if any (None = not tracked).
+    application_status: str | None = None
+    experience_min: float | None = None
+    experience_max: float | None = None
+    seniority: str = "unknown"
+    employment_type: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class JobPostingView:
+    """The posting text and facts shown on the job detail page."""
+
+    description: str
+    tags: list[str]
+    department: str | None
+    employment_type: str | None
+    seniority: str
+    experience_min: float | None
+    experience_max: float | None
+    experience_evidence: str | None
+    last_seen_at: datetime | None
+    closed_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class JobCounts:
+    """Counts behind the Discover quick views (grouped like the list)."""
+
+    top: int
+    new: int
+    review: int
+    saved: int
+    all: int

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -90,8 +91,13 @@ def test_owner_page_and_assets_are_served(client: TestClient) -> None:
     page = client.get("/")
     assert page.status_code == 200 and "<title>JobRadar</title>" in page.text
     assert "<script>" not in page.text  # no inline script (CSP)
-    js = client.get("/static/app.js")
-    assert js.status_code == 200 and ".innerHTML" not in js.text
+    # The web app is the Vite build: hashed assets under /static/assets/, loaded from 'self'.
+    assets = re.findall(r'(?:src|href)="(/static/[^"]+)"', page.text)
+    assert any(a.startswith("/static/assets/") and a.endswith(".js") for a in assets)
+    assert not re.search(r'(?:src|href)="(?:https?:)?//', page.text)  # nothing from a CDN
+    for asset in assets:
+        r = client.get(asset)
+        assert r.status_code == 200, asset
     assert client.get("/static/../app.py").status_code == 404
 
 

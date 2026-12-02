@@ -32,6 +32,7 @@ from jobradar.application.auth import (
     SessionView,
 )
 from jobradar.application.errors import AppError, ConflictError, NotFoundError
+from jobradar.application.runs import JobFilters
 from jobradar.application.schedules import PRESETS
 from jobradar.bootstrap import Services
 
@@ -362,17 +363,47 @@ def create_app(services: Services) -> FastAPI:
         sort: Annotated[str, Query(pattern="^(priority|recent)$")] = "priority",
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
         q: Annotated[str | None, Query(max_length=100)] = None,
+        remote_type: Annotated[list[str] | None, Query(max_length=4)] = None,
+        location: Annotated[list[str] | None, Query(max_length=6)] = None,
+        posted_within_days: Annotated[int | None, Query(ge=1, le=365)] = None,
+        first_seen_after: datetime | None = None,
+        min_priority: Annotated[float | None, Query(ge=0, le=100)] = None,
+        source: Annotated[
+            list[Annotated[str, Query(pattern=r"^[a-z0-9_]{1,40}$")]] | None,
+            Query(max_length=50),
+        ] = None,
+        status: Annotated[list[str] | None, Query(max_length=13)] = None,
+        exclude_status: Annotated[list[str] | None, Query(max_length=13)] = None,
+        company_id: uuid.UUID | None = None,
     ) -> dict[str, Any]:
+        filters = JobFilters(
+            remote_types=tuple(remote_type or ()),
+            locations=tuple(location or ()),
+            posted_within_days=posted_within_days,
+            first_seen_after=first_seen_after,
+            min_priority=min_priority,
+            sources=tuple(source or ()),
+            statuses=tuple(status or ()),
+            exclude_statuses=tuple(exclude_status or ()),
+            company_id=str(company_id) if company_id else None,
+        )
         rows = services.runs.list_jobs(
-            200 if q else limit,
+            500 if q else limit,
             eligibility=eligibility or ["eligible", "uncertain"],
             sort=sort,
             group=True,
+            filters=filters,
         )
         if q:
             needle = q.casefold()
             rows = [j for j in rows if needle in f"{j.title} {j.company}".casefold()][:limit]
         return {"items": jsonable_encoder(rows), "next_cursor": None}
+
+    @app.get(f"{API}/jobs/counts")
+    def job_counts(session: Owner, since: datetime | None = None) -> dict[str, Any]:
+        if since is not None and since.tzinfo is None:
+            raise ApiError(422, "validation_failed", "since must include a timezone.")
+        return {"counts": jsonable_encoder(services.runs.job_counts(since))}
 
     @app.get(f"{API}/jobs/{{job_id}}")
     def job(job_id: uuid.UUID, session: Owner) -> dict[str, Any]:
@@ -384,6 +415,7 @@ def create_app(services: Services) -> FastAPI:
         return _enc(
             {
                 "job": view,
+                "posting": services.runs.get_posting(str(job_id)),
                 "explanation": services.evaluation.explain(str(job_id)),
                 "application": application,
                 "materials": services.materials.list_materials(str(job_id)),
@@ -699,12 +731,37 @@ def create_app(services: Services) -> FastAPI:
             filename=name,
         )
 
+    # ------------------------------------------------- read-only catalogues
+
+    @app.get(f"{API}/materials")
+    def materials(
+        session: Owner, limit: Annotated[int, Query(ge=1, le=500)] = 200
+    ) -> dict[str, Any]:
+        return {"items": jsonable_encoder(services.materials.list_materials(None, limit=limit))}
+
+    @app.get(f"{API}/profile")
+    def profile(session: Owner) -> dict[str, Any]:
+        return {"revisions": jsonable_encoder(services.materials.profiles())}
+
+    @app.get(f"{API}/sources")
+    def sources(session: Owner) -> dict[str, Any]:
+        return {"items": jsonable_encoder(services.sources.list_sources())}
+
     # ------------------------------------------------------------------ page
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+
+    # The web app routes in the browser (/jobs/<id>, /applications, ...): any other
+    # page path gets the same page. API and static paths keep their own 404s.
+    @app.api_route("/{page:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def spa(page: str) -> FileResponse:
+        first = page.split("/", 1)[0]
+        if first in ("api", "static") or "." in page.rsplit("/", 1)[-1]:
+            raise ApiError(404, "not_found", "Not found.")
         return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
 
     return app

@@ -1,80 +1,16 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>JobRadar</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/app.js" defer></script>
-</head>
-<body>
-  <div class="grid-bg" aria-hidden="true"></div>
-  <header class="top">
-    <div class="brand"><span class="dot" aria-hidden="true"></span>JobRadar</div>
-    <nav id="nav" hidden>
-      <button class="link" data-view="jobs" aria-current="page">Jobs</button>
-      <button class="link" data-view="applications">Tracker</button>
-      <button class="link" data-view="runs">Runs</button>
-      <button class="link" id="signout">Sign out</button>
-    </nav>
-  </header>
-
-  <main>
-    <section id="login" class="card narrow" hidden>
-      <h1>Sign in</h1>
-      <p class="muted" id="login-hint">Private to the owner of this machine.</p>
-      <form id="login-form" autocomplete="on" novalidate>
-        <label>Username <input name="username" autocomplete="username" required maxlength="64"></label>
-        <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
-        <button type="submit" class="primary">Sign in</button>
-        <p class="error" id="login-error" role="alert"></p>
-      </form>
-    </section>
-
-    <section id="dash" hidden>
-      <div class="stats" id="stats"></div>
-
-      <div class="view" id="view-jobs">
-        <div class="toolbar">
-          <input id="q" type="search" placeholder="Filter by title or company" maxlength="100" aria-label="Filter jobs">
-          <select id="elig" aria-label="Eligibility">
-            <option value="eligible">Eligible</option>
-            <option value="eligible,uncertain">Eligible + uncertain</option>
-            <option value="uncertain">Uncertain</option>
-            <option value="rejected">Rejected</option>
-          </select>
-          <select id="sort" aria-label="Sort">
-            <option value="priority">Priority</option>
-            <option value="recent">Newest</option>
-          </select>
-        </div>
-        <table class="jobs">
-          <thead><tr><th>Priority</th><th>Role</th><th>Company</th><th>India</th><th>Tier</th></tr></thead>
-          <tbody id="jobs-body"></tbody>
-        </table>
-      </div>
-
-      <div class="view" id="view-applications" hidden>
-        <table class="jobs">
-          <thead><tr><th>Status</th><th>Role</th><th>Company</th><th>Changed</th></tr></thead>
-          <tbody id="apps-body"></tbody>
-        </table>
-      </div>
-
-      <div class="view" id="view-runs" hidden>
-        <table class="jobs">
-          <thead><tr><th>Started</th><th>Status</th><th>Trigger</th><th>Retained</th></tr></thead>
-          <tbody id="runs-body"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <aside id="detail" class="drawer" hidden aria-label="Job details">
-      <button class="close" id="detail-close" aria-label="Close">×</button>
-      <div id="detail-body"></div>
-    </aside>
-  </main>
-  <footer class="muted small">JobRadar never applies for you. Every status change is yours.</footer>
-</body>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0d0f14" />
+    <title>JobRadar</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+    <script type="module" crossorigin src="/static/assets/index-DEH3ie9M.js"></script>
+    <link rel="stylesheet" crossorigin href="/static/assets/index-CXhTdS01.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
 </html>

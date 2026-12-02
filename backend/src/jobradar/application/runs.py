@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import CursorResult, delete, func, select, update
+from sqlalchemy import ColumnElement, CursorResult, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application import audit, refs
 from jobradar.application.actor import Actor
 from jobradar.application.company_registry import company_for
-from jobradar.application.dto import JobView, RunSourceView, RunView
+from jobradar.application.dto import JobCounts, JobPostingView, JobView, RunSourceView, RunView
 from jobradar.application.errors import NotFoundError, RunAlreadyActiveError, ValidationFailedError
 from jobradar.application.evaluation import EvaluationService
 from jobradar.domain.dedupe import JobFingerprint, similarity
@@ -43,6 +43,7 @@ from jobradar.domain.verification import (
     from_listing,
 )
 from jobradar.infrastructure.db.models import (
+    Application,
     Company,
     CompanyBoard,
     DedupeCandidate,
@@ -750,6 +751,7 @@ class RunService:
         eligibility: Sequence[str] | None = None,
         sort: str = "recent",
         group: bool = False,
+        filters: JobFilters | None = None,
     ) -> list[JobView]:
         """Jobs, best first. ``group`` folds postings with the same company and title
         (e.g. one role posted for two cities) into one entry listing the others."""
@@ -759,10 +761,13 @@ class RunService:
         allowed = {"eligible", "uncertain", "rejected", "unevaluated"}
         if eligibility and not set(eligibility) <= allowed:
             raise ValidationFailedError(f"eligibility must be from: {', '.join(sorted(allowed))}")
+        f = filters or JobFilters()
+        f.validate()
         with self._sessions() as session:
             query = (
-                select(Job, Company.name)
+                select(Job, Company.name, Application.status)
                 .join(Company, Company.id == Job.company_id)
+                .outerjoin(Application, Application.job_id == Job.id)
                 .limit(min(limit * 4, 2000) if group else limit)
             )
             if sort == "priority":
@@ -773,22 +778,80 @@ class RunService:
                 query = query.where(Job.is_fixture.is_(False))
             if eligibility:
                 query = query.where(Job.eligibility.in_(list(eligibility)))
+            query = _apply_filters(query, f, datetime.now(UTC))
             rows = list(session.execute(query))
         if not group:
-            return [_job_view(j, name) for j, name in rows]
-        firsts: dict[tuple[uuid.UUID, str], tuple[Job, str]] = {}
+            return [_job_view(j, name, status) for j, name, status in rows]
+        firsts: dict[tuple[uuid.UUID, str], tuple[Job, str, str | None]] = {}
         others: dict[tuple[uuid.UUID, str], list[str]] = {}
-        for j, name in rows:
+        for j, name, status in rows:
             key = (j.company_id, j.normalized_title)
             if key in firsts:
                 others[key].append(str(j.id))
             else:
-                firsts[key], others[key] = (j, name), []
+                firsts[key], others[key] = (j, name, status), []
         out = [
-            replace(_job_view(j, name), similar_ids=others[key][:20])
-            for key, (j, name) in firsts.items()
+            replace(_job_view(j, name, status), similar_ids=others[key][:20])
+            for key, (j, name, status) in firsts.items()
         ]
         return out[:limit]
+
+    def job_counts(self, since: datetime | None = None) -> JobCounts:
+        """Counts for the Discover quick views, grouped by company + title like the list."""
+        cutoff = since or (datetime.now(UTC) - timedelta(hours=48))
+        with self._sessions() as session:
+            rows = session.execute(
+                select(
+                    Job.company_id,
+                    Job.normalized_title,
+                    Job.eligibility,
+                    Job.first_seen_at,
+                    Application.status,
+                )
+                .outerjoin(Application, Application.job_id == Job.id)
+                .where(Job.is_fixture.is_(False), Job.eligibility.in_(["eligible", "uncertain"]))
+                .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
+            ).all()
+        seen: set[tuple[uuid.UUID, str]] = set()
+        top = new = review = saved = total = 0
+        for company_id, title, elig, first_seen, status in rows:
+            key = (company_id, title)
+            if key in seen:
+                continue
+            seen.add(key)
+            total += 1
+            untouched = status in (None, "new")
+            if elig == "eligible" and untouched:
+                top += 1
+            if elig == "uncertain" and untouched:
+                review += 1
+            if status == "shortlisted":
+                saved += 1
+            if first_seen >= cutoff and status not in ("skipped",):
+                new += 1
+        return JobCounts(top=top, new=new, review=review, saved=saved, all=total)
+
+    def get_posting(self, job_id: str) -> JobPostingView:
+        try:
+            key = uuid.UUID(job_id)
+        except ValueError as exc:
+            raise NotFoundError("job not found") from exc
+        with self._sessions() as session:
+            j = session.get(Job, key)
+            if j is None:
+                raise NotFoundError("job not found")
+            return JobPostingView(
+                description=j.description_text or "",
+                tags=list(j.tags or []),
+                department=j.department,
+                employment_type=j.employment_type,
+                seniority=j.seniority,
+                experience_min=None if j.experience_min is None else float(j.experience_min),
+                experience_max=None if j.experience_max is None else float(j.experience_max),
+                experience_evidence=j.experience_evidence,
+                last_seen_at=j.last_seen_at,
+                closed_at=j.closed_at,
+            )
 
     def get_job(self, job_id: str) -> JobView:
         try:
@@ -797,16 +860,17 @@ class RunService:
             raise NotFoundError("job not found") from exc
         with self._sessions() as session:
             row = session.execute(
-                select(Job, Company.name)
+                select(Job, Company.name, Application.status)
                 .join(Company, Company.id == Job.company_id)
+                .outerjoin(Application, Application.job_id == Job.id)
                 .where(Job.id == key)
             ).first()
             if row is None:
                 raise NotFoundError("job not found")
-            return _job_view(row[0], row[1])
+            return _job_view(row[0], row[1], row[2])
 
 
-def _job_view(j: Job, company: str) -> JobView:
+def _job_view(j: Job, company: str, status: str | None = None) -> JobView:
     return JobView(
         str(j.id),
         j.title,
@@ -826,7 +890,102 @@ def _job_view(j: Job, company: str) -> JobView:
         j.india_eligibility,
         j.location_tier,
         j.verification_state,
+        application_status=status,
+        experience_min=None if j.experience_min is None else float(j.experience_min),
+        experience_max=None if j.experience_max is None else float(j.experience_max),
+        seniority=j.seniority,
+        employment_type=j.employment_type,
     )
+
+
+# Location-fit groups shown in the UI, as location tiers (domain/eligibility.py).
+LOCATION_GROUPS: dict[str, tuple[int, ...]] = {
+    "remote_india": (1, 2),
+    "noida": (3,),
+    "ncr": (4, 5),
+    "india": (6,),
+    "abroad": (7,),
+}
+REMOTE_TYPES = frozenset({"remote", "hybrid", "onsite", "unknown"})
+TRACKER_STATUSES = frozenset(
+    {
+        "new", "shortlisted", "applied", "assessment", "interview", "offer", "rejected",
+        "skipped", "withdrawn", "closed", "follow_up_due", "no_response",
+    }
+)  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class JobFilters:
+    """Optional list filters from the web UI. Every field narrows the list."""
+
+    remote_types: tuple[str, ...] = ()
+    locations: tuple[str, ...] = ()  # LOCATION_GROUPS keys, plus "unknown"
+    posted_within_days: int | None = None
+    first_seen_after: datetime | None = None
+    min_priority: float | None = None
+    sources: tuple[str, ...] = ()
+    statuses: tuple[str, ...] = ()  # tracker statuses; "untracked" = no application
+    exclude_statuses: tuple[str, ...] = ()
+    company_id: str | None = None
+
+    def validate(self) -> None:
+        if self.company_id is not None:
+            try:
+                uuid.UUID(self.company_id)
+            except ValueError as exc:
+                raise ValidationFailedError("company_id must be a UUID") from exc
+        if not set(self.remote_types) <= REMOTE_TYPES:
+            raise ValidationFailedError("remote_type must be remote, hybrid, onsite or unknown")
+        if not set(self.locations) <= {*LOCATION_GROUPS, "unknown"}:
+            groups = ", ".join([*LOCATION_GROUPS, "unknown"])
+            raise ValidationFailedError(f"location must be from: {groups}")
+        for value in (*self.statuses, *self.exclude_statuses):
+            if value != "untracked" and value not in TRACKER_STATUSES:
+                raise ValidationFailedError(f"unknown status filter: {value}")
+        if self.posted_within_days is not None and not 1 <= self.posted_within_days <= 365:
+            raise ValidationFailedError("posted_within_days must be 1 to 365")
+        if self.min_priority is not None and not 0 <= self.min_priority <= 100:
+            raise ValidationFailedError("min_priority must be 0 to 100")
+        if self.first_seen_after is not None and self.first_seen_after.tzinfo is None:
+            raise ValidationFailedError("first_seen_after must include a timezone")
+
+
+def _apply_filters(query: Any, f: JobFilters, now: datetime) -> Any:
+    if f.company_id:
+        query = query.where(Job.company_id == uuid.UUID(f.company_id))
+    if f.remote_types:
+        query = query.where(Job.remote_type.in_(list(f.remote_types)))
+    if f.locations:
+        tiers = [t for key in f.locations if key != "unknown" for t in LOCATION_GROUPS[key]]
+        clauses: list[ColumnElement[bool]] = [Job.location_tier.in_(tiers)] if tiers else []
+        if "unknown" in f.locations:
+            clauses.append(Job.location_tier.is_(None))
+        query = query.where(or_(*clauses))
+    if f.posted_within_days is not None:
+        cutoff = now - timedelta(days=f.posted_within_days)
+        # A job with no posted date counts from when JobRadar first saw it.
+        query = query.where(func.coalesce(Job.posted_at, Job.first_seen_at) >= cutoff)
+    if f.first_seen_after is not None:
+        query = query.where(Job.first_seen_at >= f.first_seen_after)
+    if f.min_priority is not None:
+        query = query.where(Job.priority >= f.min_priority)
+    if f.sources:
+        query = query.where(Job.sources.overlap(list(f.sources)))
+    if f.statuses:
+        named = [s for s in f.statuses if s != "untracked"]
+        status_clauses: list[ColumnElement[bool]] = [Application.status.in_(named)] if named else []
+        if "untracked" in f.statuses:
+            status_clauses.append(Application.status.is_(None))
+            status_clauses.append(Application.status == "new")
+        query = query.where(or_(*status_clauses))
+    if f.exclude_statuses:
+        named = [s for s in f.exclude_statuses if s != "untracked"]
+        if named:
+            query = query.where(or_(Application.status.is_(None), Application.status.not_in(named)))
+        if "untracked" in f.exclude_statuses:
+            query = query.where(Application.status.is_not(None), Application.status != "new")
+    return query
 
 
 # --------------------------------------------------------------------- persist

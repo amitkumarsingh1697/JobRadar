@@ -1,0 +1,132 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Components use these names only, never raw colours. */
+:root {
+  --bg: #f6f7f9;
+  --surface-1: #ffffff;
+  --surface-2: #f1f2f5;
+  --surface-3: #e8eaef;
+  --border: #e3e5ea;
+  --border-strong: #d2d6de;
+  --text: #14161c;
+  --text-muted: #5b6170;
+  --text-faint: #8a909d;
+  --accent: #5b4ee6;
+  --accent-hover: #4c3fd6;
+  --accent-soft: rgb(91 78 230 / 0.1);
+  --accent-fg: #ffffff;
+  --success: #17915a;
+  --warning: #b7791f;
+  --danger: #d1372f;
+  --info: #2f78d0;
+  --ring: rgb(91 78 230 / 0.55);
+  --shadow-overlay: 0 8px 24px rgb(16 18 27 / 0.12), 0 1px 3px rgb(16 18 27 / 0.08);
+}
+
+.dark {
+  --bg: #0d0f14;
+  --surface-1: #13161d;
+  --surface-2: #191d26;
+  --surface-3: #20242f;
+  --border: #232733;
+  --border-strong: #2f3442;
+  --text: #e7e9ee;
+  --text-muted: #9aa0ae;
+  --text-faint: #666c7a;
+  --accent: #7b6ef6;
+  --accent-hover: #8e83f8;
+  --accent-soft: rgb(123 110 246 / 0.14);
+  --accent-fg: #ffffff;
+  --success: #3dbe7f;
+  --warning: #e2a63b;
+  --danger: #e5534b;
+  --info: #5a9be6;
+  --ring: rgb(123 110 246 / 0.6);
+  --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-bg: var(--bg);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-fg: var(--accent-fg);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-ring: var(--ring);
+
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-md: 15px;
+  --text-md--line-height: 22px;
+  --text-lg: 18px;
+  --text-lg--line-height: 26px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 30px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --shadow-overlay: var(--shadow-overlay);
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-slide-in-right: slide-in-right 180ms ease-out;
+  --animate-slide-up: slide-up 180ms ease-out;
+}
+
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slide-in-right { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes slide-up { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  ::selection { background: var(--accent-soft); }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+}
+
+@layer utilities {
+  .tabular { font-variant-numeric: tabular-nums; }
+  .eyebrow { font-size: 11px; line-height: 16px; letter-spacing: 0.04em; text-transform: uppercase; font-weight: 500; color: var(--text-faint); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
