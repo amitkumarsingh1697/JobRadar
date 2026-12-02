@@ -7,6 +7,7 @@ import { Monogram } from "@/components/ui/monogram";
 import { ScoreRing } from "@/components/ui/score-ring";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ApplyAssist } from "@/features/jobs/ApplyAssist";
 import { JobMaterials } from "@/features/jobs/Materials";
 import { Tracking } from "@/features/jobs/Tracking";
 import { useSetStatus } from "@/features/jobs/useSetStatus";
@@ -127,6 +128,10 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
             <section>
               <p className="mb-3 eyebrow">Tailored documents</p>
               <JobMaterials jobId={job.id} materials={d.materials} />
+            </section>
+            <section>
+              <p className="mb-3 eyebrow">Apply assist</p>
+              <ApplyAssist jobId={job.id} jobTitle={job.title} materials={d.materials} appStatus={job.application_status} />
             </section>
             <section>
               <p className="mb-3 eyebrow">Tracking</p>

@@ -1080,6 +1080,7 @@ def api(
             err=True,
         )
     bot = None
+    svc.apply_assist.recover()  # a browser window never survives a restart
     if scheduler:
         svc.worker.start()
     if telegram and svc.settings.telegram_enabled:

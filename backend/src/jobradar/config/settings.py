@@ -71,6 +71,11 @@ class Settings(BaseSettings):
         description="Bot API base URL (tests point this at a local stub).",
     )
     telegram_enabled: bool = True
+    apply_browser_channel: str = Field(
+        default="chrome",
+        description="Browser for apply assist: an installed channel (chrome, msedge), or "
+        "empty for Playwright's own Chromium.",
+    )
     gmail_api_base: str = Field(
         default="https://gmail.googleapis.com/gmail/v1/users/me",
         description="Gmail REST base URL (tests point this at a local stub).",

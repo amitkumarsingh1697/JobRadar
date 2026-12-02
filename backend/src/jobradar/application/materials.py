@@ -155,6 +155,7 @@ class MaterialView:
     keyword_coverage: dict[str, Any]
     created_at: datetime | None
     cached: bool = False
+    reviewed_at: datetime | None = None
 
 
 # ------------------------------------------------------------------ service
@@ -586,6 +587,29 @@ class MaterialsService:
                 query = query.where(Material.job_id == _uuid(job_id))
             return [_material_view(session, m) for m in session.scalars(query)]
 
+    def mark_reviewed(self, actor: Actor, material_id: str, reviewed: bool = True) -> MaterialView:
+        """The owner confirms they read this document. Apply assist uses only reviewed,
+        valid documents (spec Phase 8: "uses generated documents only after user review")."""
+        _require_owner(actor)
+        with transaction(self._sessions) as session:
+            row = session.get(Material, _uuid(material_id))
+            if row is None:
+                raise NotFoundError("material not found")
+            if reviewed and row.status != "valid":
+                raise ValidationFailedError(
+                    "only a document that passed validation can be marked reviewed"
+                )
+            row.reviewed_at = now() if reviewed else None
+            audit.record(
+                session,
+                actor,
+                "material.reviewed" if reviewed else "material.unreviewed",
+                "material",
+                str(row.id),
+            )
+            session.flush()
+            return _material_view(session, row)
+
     def show(self, material_id: str) -> MaterialView:
         with self._sessions() as session:
             row = session.get(Material, _uuid(material_id))
@@ -759,6 +783,7 @@ def _material_view(session: Session, row: Material, *, cached: bool = False) -> 
         dict(row.keyword_coverage or {}),
         row.created_at,
         cached,
+        row.reviewed_at,
     )
 
 

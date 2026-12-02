@@ -132,6 +132,40 @@ export interface Material {
   validation: Record<string, unknown>;
   keyword_coverage: { covered?: string[]; in_profile_not_used?: string[]; not_in_profile?: string[] };
   created_at: string | null;
+  reviewed_at: string | null;
+}
+
+export type AssistStatus = "queued" | "running" | "ready" | "needs_you" | "closed" | "failed";
+
+export interface Assist {
+  id: string;
+  job_id: string;
+  job_title: string;
+  company: string;
+  ats: "greenhouse" | "lever" | "ashby";
+  form_url: string;
+  status: AssistStatus;
+  filled: string[];
+  left_for_you: string[];
+  note: string | null;
+  final_url: string | null;
+  has_screenshot: boolean;
+  resume_material_id: string | null;
+  cover_letter_material_id: string | null;
+  created_at: string | null;
+  ready_at: string | null;
+  finished_at: string | null;
+}
+
+export interface AssistReadiness {
+  enabled: boolean;
+  allowed: boolean;
+  reason: string | null;
+  ats: Assist["ats"] | null;
+  form_url: string | null;
+  resumes: string[];
+  cover_letters: string[];
+  active: Assist | null;
 }
 
 export interface JobDetail {

@@ -48,6 +48,8 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y -q --no-install-recommends postgresql-client-16
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+      - name: Chromium for the apply-assist browser tests (headless, served fixture pages)
+        run: uv run playwright install --with-deps chromium
       - name: Lint and format
         run: |
           uv run ruff check src tests migrations

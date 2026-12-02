@@ -6,7 +6,8 @@ JobRadar is a self-hosted, single-user job discovery and application tracker. It
 computer at no cost. It finds jobs from permitted sources (public ATS APIs, documented remote-job
 feeds, your own alert emails and anything you paste in), scores each job against your profile and
 preferences, and explains every score. It tracks your applications and writes tailored resumes and
-cover letters, using only facts you have approved. It never applies on your behalf.
+cover letters, using only facts you have approved. It never submits an application: the optional
+apply assist fills a form in a window on your Mac, and you check it and press Submit yourself.
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -35,6 +36,7 @@ cover letters, using only facts you have approved. It never applies on your beha
 | **Track** | A pipeline from Saved through Applied, Assessment, Interview and Offer, with follow-up reminders, notes and history. Replies in Gmail become suggested status updates that you accept or dismiss. |
 | **Write** | Tailored resumes (India two-page and US one-page) and cover letters as DOCX. Every sentence cites a claim from your approved profile, and anything it can't back up is rejected. The language model runs locally through Ollama. |
 | **Find companies** | Company discovery finds employers that hire for your profile, locates their job boards, scores their relevance and suggests them. Nothing is searched until you approve it. |
+| **Apply assist** (optional, off by default) | Opens a job's Greenhouse, Lever or Ashby application form in a browser window on your Mac, fills in your name, contact details, links and the resume and cover letter you reviewed, and stops. You answer the screening questions and press Submit. It never submits, signs in, creates accounts or gets past a CAPTCHA, and it never opens LinkedIn, Naukri, Indeed, Instahyre or other sites whose terms forbid automation. |
 | **Automate** | Scheduled searches, an hourly Gmail sync, nightly encrypted backups with a restore test, and Telegram alerts for strong matches. |
 | **Everywhere** | A web app on your Mac (desktop, tablet and phone layouts), a full Telegram bot, and a command line. All three use the same services and data. |
 
@@ -203,6 +205,12 @@ Gmail, Ollama and disk space) and gives a hint for anything that needs attention
    it from the job's *Application & resume* tab. Each document shows which keywords it covers
    and which are missing from your profile.
 
+5. **Apply assist** (optional). In **Settings → Apply assist**, turn it on. Then, on a job's
+   *Application & resume* tab, mark the resume (and cover letter) you've read as **Reviewed** and
+   choose **Open and fill on my Mac**. A browser window opens with the form filled; the tab and
+   Telegram list what was filled and what is left for you, with a screenshot. Check everything,
+   answer the remaining questions and press Submit yourself, then choose **I submitted it**.
+
 ### Screens
 
 | Screen | What it's for |
@@ -245,6 +253,8 @@ examples:
 - `/materials <id>` sends a resume and cover letter as DOCX files.
 - `/schedules`, `/companies`, `/approve`, `/addcompany <url>` and `/discover` manage searches and companies.
 - `/emails`, `/email <id>` and `/gmail` show suggested updates from Gmail, with buttons to accept or dismiss.
+- `/reviewed <id>` marks a job's latest documents as reviewed, and `/assist <id>` opens and fills
+  its application form on the Mac (`/assist <id> stop` closes the window). You submit it yourself.
 - `/prefs set alerts.min_priority 80` changes a preference.
 
 After each search you get a short summary and an alert for each new job above your alert threshold
@@ -308,6 +318,7 @@ If the Mac was asleep through a slot, that schedule runs once when it wakes.
 ```bash
 cd ~/JobRadar && git pull
 cd backend && uv sync && uv run jobradar db upgrade
+uv run playwright install chromium   # only for apply assist, and only if Google Chrome isn't installed
 launchctl kickstart -k gui/$(id -u)/com.jobradar.server   # or restart `jobradar api`
 ```
 
@@ -344,6 +355,7 @@ Settings come from environment variables with the `JR_` prefix, or from `backend
 | `JR_LLM_BASE_URL` / `JR_LLM_MODEL` | `http://localhost:11434` / `llama3.1:8b` | Ollama (remote model servers are refused) |
 | `JR_LLM_COVER_LETTERS` | `false` | Let the model write one extra cover-letter paragraph |
 | `JR_TELEGRAM_ENABLED` | `true` | Run the bot inside the server |
+| `JR_APPLY_BROWSER_CHANNEL` | `chrome` | Browser for apply assist: your installed Chrome, or empty for Playwright's Chromium |
 | `JR_DB_CONTAINER` | `jobradar-postgres` | Container used for `pg_dump` when the client tools aren't installed |
 | `JR_LOG_LEVEL` / `JR_LOG_JSON` | `INFO` / `false` | Logging |
 
@@ -393,7 +405,7 @@ are in [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and [docs/SCREEN_SPECS.md]
 | Topic | Document |
 |---|---|
 | Design and plan | [PHASE0_REPORT](docs/PHASE0_REPORT.md), [PLAN](docs/PLAN.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [DATA_MODEL](docs/DATA_MODEL.md), [DECISIONS](docs/DECISIONS.md) |
-| What each phase built | [Phase 1](docs/PHASE1_REPORT.md), [2](docs/PHASE2_REPORT.md), [2B](docs/PHASE2B_REPORT.md), [3](docs/PHASE3_REPORT.md), [4](docs/PHASE4_REPORT.md), [7](docs/PHASE7_REPORT.md) |
+| What each phase built | [Phase 1](docs/PHASE1_REPORT.md), [2](docs/PHASE2_REPORT.md), [2B](docs/PHASE2B_REPORT.md), [3](docs/PHASE3_REPORT.md), [4](docs/PHASE4_REPORT.md), [7](docs/PHASE7_REPORT.md), [8](docs/PHASE8_REPORT.md) |
 | Sources and companies | [SOURCE_FEASIBILITY](docs/SOURCE_FEASIBILITY.md), [COMPANY_DISCOVERY](docs/COMPANY_DISCOVERY.md) |
 | Telegram | [TELEGRAM_SETUP](docs/TELEGRAM_SETUP.md), [TELEGRAM_INTERFACE](docs/TELEGRAM_INTERFACE.md) |
 | Security and testing | [SECURITY](docs/SECURITY.md), [TEST_STRATEGY](docs/TEST_STRATEGY.md), [API_CONVENTIONS](docs/API_CONVENTIONS.md) |

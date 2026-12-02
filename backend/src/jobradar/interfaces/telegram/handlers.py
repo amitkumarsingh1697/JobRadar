@@ -61,6 +61,8 @@ COMMANDS: list[tuple[str, str]] = [
     ("why", "Why a job scored as it did: /why <id>"),
     ("materials", "Tailored resumes and cover letter: /materials <id>"),
     ("docs", "Send the documents already made: /docs <id>"),
+    ("reviewed", "Mark a job's latest documents as reviewed: /reviewed <id>"),
+    ("assist", "Open and fill the application form on your Mac: /assist <id> [stop]"),
     ("applications", "Your tracker: /applications [status]"),
     ("schedules", "Recurring runs; /schedule add|pause|resume|delete"),
     ("companies", "Companies: /companies [suggested|approved|...]"),
@@ -228,6 +230,8 @@ class Dispatcher:
             "why": self._why,
             "materials": self._materials,
             "docs": self._docs,
+            "reviewed": self._reviewed,
+            "assist": self._assist,
             "applications": self._applications,
             "schedules": self._schedules,
             "schedule": self._schedule,
@@ -479,6 +483,41 @@ class Dispatcher:
         for m in latest.values():
             self.queue_material(m.id, f"docs:{m.id}:{secrets.token_hex(4)}")
         ctx.say(f"Sending {len(latest)} document(s).")
+
+    def _reviewed(self, ctx: _Ctx, args: str) -> None:
+        job_id = self.s.runs.resolve_job(_need(args, "/reviewed <job id>"))
+        latest: dict[str, Any] = {}
+        for m in self.s.materials.list_materials(job_id):
+            if m.status == "valid":
+                latest.setdefault(m.kind, m)
+        if not latest:
+            ctx.say(f"No documents for this job yet. Make them with /materials {short(job_id)}")
+            return
+        for m in latest.values():
+            self.s.materials.mark_reviewed(ctx.actor, m.id)
+        names = ", ".join(k.replace("_", " ") for k in latest)
+        ctx.say(
+            f"Marked as reviewed: {names}. Apply assist will use these. "
+            f"Start it with /assist {short(job_id)}"
+        )
+
+    def _assist(self, ctx: _Ctx, args: str) -> None:
+        ref, _, rest = _need(args, "/assist <job id> [stop]").partition(" ")
+        job_id = self.s.runs.resolve_job(ref)
+        if rest.strip().lower() == "stop":
+            ready = self.s.apply_assist.readiness(job_id)
+            if ready.active is None:
+                ctx.say("No apply assist for this job.")
+                return
+            view = self.s.apply_assist.stop(ctx.actor, ready.active.id)
+            ctx.say(f"Apply assist stopped ({view.status}).")
+            return
+        view = self.s.apply_assist.start(ctx.actor, job_id)
+        ctx.say(
+            f"Opening the {view.ats.title()} application form for {view.job_title} at "
+            f"{view.company} in a browser window on your Mac. I'll message you when it's "
+            "filled. JobRadar never submits: you check the form and press Submit yourself."
+        )
 
     # ---------------------------------------------------------------- tracker
 

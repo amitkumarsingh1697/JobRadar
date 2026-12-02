@@ -372,6 +372,16 @@ class Alerts(_Strict):
     run_summaries: bool = True
 
 
+class ApplyAssist(_Strict):
+    """Phase 8: open and fill an application form on this computer, never submit it.
+
+    Off by default (spec rule 8). Even when on, each assist is started by the owner."""
+
+    enabled: bool = False
+    # How long the filled form stays open for the owner before the window is closed.
+    hold_minutes: Annotated[int, Field(ge=5, le=240)] = 60
+
+
 class Preferences(_Strict):
     schema_version: int = 1
     roles: RoleTargets = RoleTargets()
@@ -384,4 +394,5 @@ class Preferences(_Strict):
     profile: ProfileSignals = ProfileSignals()
     discovery: Discovery = Discovery()
     alerts: Alerts = Alerts()
+    apply_assist: ApplyAssist = ApplyAssist()
     low_evidence_coverage: Annotated[float, Field(ge=0, le=1)] = 0.6

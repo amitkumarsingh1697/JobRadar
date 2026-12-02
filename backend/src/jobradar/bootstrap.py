@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 
 from jobradar.application.actor import Actor, ActorKind
+from jobradar.application.apply_assist import ApplyAssistService
 from jobradar.application.auth import AuthService
 from jobradar.application.backups import BackupService
 from jobradar.application.catalog import CatalogService
@@ -36,6 +37,7 @@ from jobradar.application.tracker import TrackerService
 from jobradar.application.worker import Worker
 from jobradar.config.settings import Settings, get_settings
 from jobradar.domain.intake import MANUAL_SOURCE
+from jobradar.infrastructure.browser.apply_browser import PlaywrightApplyBrowser
 from jobradar.infrastructure.crypto import DataKey, load_data_key
 from jobradar.infrastructure.db.session import session_factory
 from jobradar.infrastructure.gmail.client import GmailApi
@@ -70,6 +72,7 @@ class Services:
     backups: BackupService
     doctor: DoctorService
     retention: RetentionService
+    apply_assist: ApplyAssistService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -152,6 +155,21 @@ def build_services(settings: Settings | None = None) -> Services:
     telegram = TelegramService(sessions, data_key, bot)
     retention = RetentionService(sessions)
 
+    def apply_browser() -> PlaywrightApplyBrowser:
+        return PlaywrightApplyBrowser(
+            settings.data_dir / "apply-assist" / "browser-profile",
+            channel=settings.apply_browser_channel or None,
+        )
+
+    apply_assist = ApplyAssistService(
+        sessions,
+        settings.data_dir,
+        preferences,
+        apply_browser,
+        notify=notifications.text,
+        notify_file=notifications.document,
+    )
+
     def server_up() -> bool:
         host = settings.api_host if settings.api_host not in ("0.0.0.0", "::") else "127.0.0.1"  # noqa: S104
         try:
@@ -207,6 +225,7 @@ def build_services(settings: Settings | None = None) -> Services:
         backups=backups,
         doctor=doctor,
         retention=retention,
+        apply_assist=apply_assist,
     )
 
 

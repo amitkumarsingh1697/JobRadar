@@ -21,6 +21,7 @@ const SECTIONS = [
   { key: "matching", label: "Match score" },
   { key: "notifications", label: "Notifications" },
   { key: "integrations", label: "Integrations" },
+  { key: "apply", label: "Apply assist" },
   { key: "appearance", label: "Appearance" },
   { key: "account", label: "Account" },
 ] as const;
@@ -163,6 +164,41 @@ function Notifications({ prefs }: { prefs: Prefs | undefined }) {
   );
 }
 
+function ApplyAssistSettings({ prefs }: { prefs: Prefs | undefined }) {
+  return (
+    <div className="space-y-5">
+      <Panel title="Apply assist">
+        <Rows>
+          <BoolPref
+            prefs={prefs}
+            path="apply_assist.enabled"
+            label="Turn on apply assist"
+            hint="Lets you open a job's application form in a browser window on this Mac, filled with your details and reviewed documents. Off until you turn it on."
+          />
+          <NumberPref prefs={prefs} path="apply_assist.hold_minutes" label="Keep the window open for" hint="Then the window closes by itself." min={5} max={240} suffix="minutes" />
+        </Rows>
+      </Panel>
+      <Panel title="What it does and never does" bodyClassName="space-y-2 p-4 text-sm text-muted">
+        <p>
+          <span className="text-fg">It fills</span> your name, email, phone, location, LinkedIn, GitHub and website from your approved profile, and uploads the resume and cover letter you marked as reviewed.
+        </p>
+        <p>
+          <span className="text-fg">You do</span> the screening questions (notice period, pay, work authorization), check every field, and press Submit.
+        </p>
+        <p>
+          <span className="text-fg">It never</span> submits a form, creates an account, signs in, or gets past a CAPTCHA or other check. It stops and tells you instead.
+        </p>
+        <p>
+          <span className="text-fg">Sites:</span> only company application forms on Greenhouse, Lever and Ashby. LinkedIn, Naukri, Indeed, Instahyre and other sites whose terms forbid automation are never opened.
+        </p>
+        <p>
+          <span className="text-fg">Start it</span> from a job's Application & resume tab, or with <span className="font-mono">/assist</span> in Telegram. The window uses its own browser profile, separate from yours.
+        </p>
+      </Panel>
+    </div>
+  );
+}
+
 function Appearance() {
   const [theme, setTheme] = useState<ThemeChoice>(themeChoice());
   return (
@@ -235,7 +271,7 @@ export function SettingsPage() {
   if (!section) return <Navigate to="/settings/preferences" replace />;
   if (!SECTIONS.some((s) => s.key === section)) return <Navigate to="/settings/preferences" replace />;
   const current = section as Section;
-  const needsPrefs = current === "preferences" || current === "matching" || current === "notifications";
+  const needsPrefs = current === "preferences" || current === "matching" || current === "notifications" || current === "apply";
   const p = prefs.data?.preferences;
 
   return (
@@ -277,6 +313,8 @@ export function SettingsPage() {
             <TelegramPanel />
             <GmailPanel />
           </div>
+        ) : current === "apply" ? (
+          <ApplyAssistSettings prefs={p} />
         ) : current === "appearance" ? (
           <Appearance />
         ) : (
