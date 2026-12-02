@@ -128,16 +128,28 @@ for **read-only** access (`gmail.readonly`): it can never send, change, label or
 mail. It keeps a label, the evidence for it and a short redacted excerpt (deleted after
 30 days); unrelated emails leave only their Gmail id behind.
 
-1. In your own Google Cloud project: enable the Gmail API, set the OAuth audience to
-   **Personal** (avoids sign-ins expiring every 7 days), create an OAuth client of type
-   **Desktop app** and save its JSON as `data/secrets/gmail_client.json`.
+1. In your own Google Cloud project: enable the Gmail API, set up the consent screen with
+   only the `gmail.readonly` scope and yourself as a test user, create an OAuth client of
+   type **Desktop app** and save its JSON as `data/secrets/gmail_client.json`. A personal
+   Gmail account can only use the "External" audience, and an app stays in "Testing"
+   unless it has its own website and privacy page, so Google ends the sign-in after
+   7 days. JobRadar then tells you on Telegram; run `gmail connect` again.
 2. `uv run jobradar gmail connect` opens Google's sign-in page; approve read-only access.
 3. `uv run jobradar gmail sync` checks now; the server also checks every hour
    (schedule "Gmail sync"). `jobradar gmail emails --review` lists emails that suggest a
    tracker change; `gmail accept <id>` or `gmail dismiss <id>` decides. Telegram offers
    the same as buttons, plus `/emails`, `/email <id>` and `/gmail`.
 
-Links found in alert emails are listed as leads and are never opened by JobRadar.
+Jobs in foundit, Cutshort and Wellfound emails are read with their title, company,
+location, experience and salary; other alerts give a title and link. Links are never
+opened by JobRadar, and tracking or automatic sign-in links are not kept. Mail from job
+boards and newsletters never suggests a tracker change (only employers and their
+applicant-tracking systems do), and recruiters' names in job-board mail are not stored.
+
+```bash
+uv run jobradar gmail parse saved.eml   # how JobRadar reads a saved email (nothing stored)
+uv run jobradar gmail reclassify        # label stored emails again after a rules update
+```
 
 ## Backups
 
