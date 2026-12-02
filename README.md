@@ -1,190 +1,351 @@
 # JobRadar
-Your AI-Powered Career Command Center - Discover smarter | Prioritize better | Move faster
 
-JobRadar is a self-hosted, single-user job discovery and application tracker. It runs on
-your own machine at no cost, uses only permitted sources (public ATS APIs, documented
-remote-job feeds, your own alert emails and manual input), and never applies on your behalf.
+**Your private career command center.** Discover smarter, prioritise better, move faster.
 
-> **Status:** Phase 1 (discovery foundation). The CLI can fetch, normalize, deduplicate
-> and store jobs from 7 sources. The scheduler, API, Telegram bot and web UI arrive in
-> later phases (see `docs/PLAN.md`).
+JobRadar is a self-hosted, single-user job discovery and application tracker. It runs on your own
+computer at no cost. It finds jobs from permitted sources (public ATS APIs, documented remote-job
+feeds, your own alert emails and anything you paste in), scores each job against your profile and
+preferences, and explains every score. It tracks your applications and writes tailored resumes and
+cover letters, using only facts you have approved. It never applies on your behalf.
 
-## Quick start (development)
+![Overview](docs/screenshots/overview.png)
 
-Requirements: Python 3.12, [uv](https://docs.astral.sh/uv/), PostgreSQL 16.
+<sub>All screenshots use the sample data from the test fixtures, not real applications.</sub>
 
-```bash
-cd backend
-uv sync
-export JR_DATABASE_URL=postgresql+psycopg://jobradar:<password>@localhost:5432/jobradar
-uv run jobradar db upgrade            # migrations + source registry
-uv run jobradar sources list
+## Contents
 
-# Try it offline with the labelled synthetic fixtures (stored as FIXTURE, never shown as live)
-uv run jobradar run --fixtures tests/fixtures/sources
+- [What it does](#what-it-does)
+- [Screenshots](#screenshots)
+- [How it works](#how-it-works)
+- [Setup guide](#setup-guide)
+- [User guide](#user-guide)
+- [Command line reference](#command-line-reference)
+- [Operations: updates, backups, health](#operations)
+- [Configuration](#configuration)
+- [Development](#development)
+- [Privacy and security](#privacy-and-security)
+- [Documentation](#documentation)
 
-# Live: add a company board, verify it, then run
-uv run jobradar companies add "Stripe" --ats greenhouse --board stripe
-uv run jobradar companies verify
-uv run jobradar run
-uv run jobradar jobs list                       # ranked by Priority; rejected jobs hidden
-uv run jobradar jobs explain <job-id>           # why: eligibility evidence, Fitness, Priority, Confidence
-uv run jobradar runs report <run-id>
+## What it does
+
+| | |
+|---|---|
+| **Discover** | Pulls jobs from company boards on Greenhouse and Ashby, from remote-job feeds (Remotive, Himalayas, RemoteOK, We Work Remotely), from your own job-alert emails and from anything you paste in. Lever, Workable and Hacker News "Who is hiring" are built in but stay off until a live probe passes (`jobradar probe`, then `jobradar sources enable`). Duplicates are merged, and closed or stale postings are flagged. |
+| **Score and explain** | Every job gets a Match score (0–100) built from fit with your profile, location, pay, freshness, whether you can apply from India, and the company. Each part is shown with its evidence, and a low-evidence warning appears when too little could be checked. |
+| **Track** | A pipeline from Saved through Applied, Assessment, Interview and Offer, with follow-up reminders, notes and history. Replies in Gmail become suggested status updates that you accept or dismiss. |
+| **Write** | Tailored resumes (India two-page and US one-page) and cover letters as DOCX. Every sentence cites a claim from your approved profile, and anything it can't back up is rejected. The language model runs locally through Ollama. |
+| **Find companies** | Company discovery finds employers that hire for your profile, locates their job boards, scores their relevance and suggests them. Nothing is searched until you approve it. |
+| **Automate** | Scheduled searches, an hourly Gmail sync, nightly encrypted backups with a restore test, and Telegram alerts for strong matches. |
+| **Everywhere** | A web app on your Mac (desktop, tablet and phone layouts), a full Telegram bot, and a command line. All three use the same services and data. |
+
+## Screenshots
+
+**Discover:** quick views, filters and a split list with the job's full analysis.
+![Discover](docs/screenshots/discover.png)
+
+**Applications:** drag cards through the pipeline, or switch to a table.
+![Applications](docs/screenshots/applications.png)
+
+| Command palette (⌘K / Ctrl K) | Company detail |
+|---|---|
+| ![Command palette](docs/screenshots/command-palette.png) | ![Company detail](docs/screenshots/company-detail.png) |
+| **Automation** | **Settings: match score weights** |
+| ![Automation](docs/screenshots/automation.png) | ![Settings](docs/screenshots/settings.png) |
+| **Resume Studio** | **Companies** |
+| ![Resume Studio](docs/screenshots/resume-studio.png) | ![Companies](docs/screenshots/companies.png) |
+
+<p align="center"><img src="docs/screenshots/discover-mobile.png" alt="Discover on a phone" width="300"></p>
+
+## How it works
+
+```
+ Sources (ATS APIs, feeds, Gmail, manual)
+        │  fetch → normalise → deduplicate → verify links
+        ▼
+ PostgreSQL ── eligibility, scoring, company relevance ── preferences (versioned)
+        │
+        ├── Web app (React, served by FastAPI on 127.0.0.1:8765)
+        ├── Telegram bot (your own bot, your account only)
+        ├── Command line (`jobradar …`)
+        └── Scheduler + worker (searches, Gmail sync, backups, alerts)
+
+ Materials: approved claim profile ──► local LLM (Ollama) ──► provenance check ──► DOCX
 ```
 
-Preferences, tracking, exports and manual intake (Phase 2):
+Everything runs in one Python process (`jobradar api`) next to PostgreSQL. There are no paid APIs,
+no cloud services and no telemetry. More detail is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Setup guide
+
+These steps are for macOS (they were written on an Apple-silicon MacBook). Linux works the same
+way except for the launch-at-login step.
+
+### 1. Install the prerequisites
+
+| Tool | Why | Install |
+|---|---|---|
+| Python 3.12 and [uv](https://docs.astral.sh/uv/) | Runs JobRadar | `brew install uv` |
+| PostgreSQL 16 | The database | Docker Desktop (below), or `brew install postgresql@16` |
+| [Ollama](https://ollama.com) (optional) | Local model for resumes and cover letters | `brew install ollama && ollama pull llama3.1:8b` |
+| LibreOffice (optional) | Checks page counts of generated documents | `brew install --cask libreoffice` |
+
+You don't need Node unless you want to change the web app, because the built web app is committed
+to this repository.
+
+### 2. Get the code and start the database
 
 ```bash
-# Personal values live in a private file outside the repo (see docs/examples/prefs.example.yaml)
-uv run jobradar prefs import ~/jobradar-private/prefs.yaml
-uv run jobradar prefs set freshness.flag_days 21
+git clone https://github.com/amitkumarsingh1697/JobRadar.git ~/JobRadar
+cd ~/JobRadar/backend
+uv sync
+
+# PostgreSQL in Docker, reachable only from this Mac
+docker run -d --name jobradar-postgres --restart unless-stopped \
+  -e POSTGRES_USER=jobradar -e POSTGRES_PASSWORD='<choose-a-password>' -e POSTGRES_DB=jobradar \
+  -p 127.0.0.1:5544:5432 -v jobradar_pgdata:/var/lib/postgresql/data postgres:16
+
+# Tell JobRadar where it is: put this line in backend/.env (git-ignored)
+echo "JR_DATABASE_URL=postgresql+psycopg://jobradar:<choose-a-password>@127.0.0.1:5544/jobradar" >> .env
+```
+
+In Docker Desktop, turn on **Settings → General → Start Docker Desktop when you sign in**, so the
+database comes back after a restart.
+
+### 3. Create the database and your sign-in
+
+```bash
+uv run jobradar db upgrade          # tables and the source registry
+uv run jobradar secrets init        # the key that encrypts stored secrets (data/secrets/data_key)
+uv run jobradar auth set-password   # web sign-in: a username and a password of 12+ characters
+```
+
+Keep a private copy of `data/secrets/data_key` (for example in a password manager). Backups and
+stored tokens can't be read without it.
+
+### 4. Start JobRadar
+
+```bash
+uv run jobradar service install     # macOS: start at login and restart if it stops
+# or, in the foreground:
+uv run jobradar api
+```
+
+Open **http://127.0.0.1:8765** and sign in. The server also runs the scheduler: by default it runs a
+job search every 6 hours, company discovery on Sundays at 7 AM, a Gmail sync every hour and a
+backup every night at 2:30 AM (Asia/Kolkata time).
+
+### 5. Tell JobRadar about you
+
+Personal data never goes in the repository. Keep it in git-ignored files under `backend/data/`.
+
+```bash
+# Preferences: target roles, locations, pay floor, skills (start from the example)
+mkdir -p data/profile
+cp ../docs/examples/prefs.example.yaml data/profile/prefs.yaml   # then edit it
+uv run jobradar prefs import data/profile/prefs.yaml
+
+# Claim profile: the facts your resumes may use (start from the example)
+cp ../docs/examples/profile.example.yaml data/profile/profile.yaml   # then edit it
+uv run jobradar profile import data/profile/profile.yaml
+uv run jobradar profile approve 1   # only the approved revision is used
+```
+
+After that, the numbers (pay floor, experience, freshness, match weights and alerts) can be changed
+in the web app under **Settings**.
+
+### 6. Connect Telegram (optional, recommended)
+
+JobRadar never creates bots. You create one: in Telegram, open **@BotFather**, send `/newbot`,
+choose a name and a username ending in `bot`, and copy the token.
+
+In the web app, go to **Settings → Integrations → Telegram → Set up the bot** and paste the token.
+Then choose **Link your Telegram**, open the link on your phone and tap Start. If the check phrase
+matches, confirm the link. From the terminal, use
+`uv run jobradar telegram set-token`, then `uv run jobradar telegram pair`.
+
+### 7. Connect Gmail (optional, read-only)
+
+JobRadar asks Google only for **read-only** access (`gmail.readonly`). It can never send, change,
+label or delete mail.
+
+1. In your own Google Cloud project, enable the Gmail API. On the consent screen, add only the
+   `gmail.readonly` scope and yourself as a test user. Then create an OAuth client of type
+   **Desktop app** and save its JSON as `backend/data/secrets/gmail_client.json`.
+2. Run `uv run jobradar gmail connect` on the Mac, and approve read-only access in the browser.
+
+A personal Gmail account can only use the "External" audience, and the app stays in "Testing", so
+Google ends the sign-in after 7 days. When that happens, JobRadar tells you on Telegram, and you run
+`gmail connect` again.
+
+### 8. Check everything
+
+```bash
+uv run jobradar doctor
+```
+
+`doctor` prints one line per check (database, data key, server, schedules, backups, Telegram,
+Gmail, Ollama and disk space) and gives a hint for anything that needs attention.
+
+## User guide
+
+### A typical day
+
+1. **Overview** shows what changed: new jobs since your last visit, follow-ups that are due,
+   your best matches, your pipeline and recent searches.
+2. **Discover** is where you triage. Start with **Top matches** or **New**. For each job, read the
+   analysis, then **Save** it (S) or **Dismiss** it (X), or open the posting (O). Move between jobs
+   with J and K. Dismissing shows an Undo.
+3. **Applications** holds everything you saved or applied to. When you apply, choose
+   **Mark applied** on the job, optionally with a follow-up date. Drag cards as things move
+   forward. **Email updates** lists replies JobRadar found in Gmail, each with a suggested status
+   to accept or dismiss.
+4. **Resume Studio** tailors a resume and cover letter for a saved or applied job. You can also do
+   it from the job's *Application & resume* tab. Each document shows which keywords it covers
+   and which are missing from your profile.
+
+### Screens
+
+| Screen | What it's for |
+|---|---|
+| **Overview** | Today at a glance. Nothing here is a placeholder: every number links to the list behind it. |
+| **Discover** | Quick views: *Top matches* (eligible and not yet acted on), *New* (first seen since your last visit), *Needs review* (India eligibility unclear), *Saved* and *All*. Filters for work mode, location fit, posted date, match score, source and text are kept in the URL, so you can bookmark or share a view. |
+| **Applications** | Board or table, a follow-up-due filter and the email suggestions. Each application has notes, history and follow-ups. |
+| **Automation** | Your scheduled searches: create, edit, pause, run now or delete. *Run history* shows each run, and its detail page shows every stage and every source's result. |
+| **Resume Studio** | Profile status, tailoring for a job, and every generated document (download as DOCX). |
+| **Companies** | *Watchlist* (companies whose boards every search checks), *Suggestions* (from company discovery, waiting for your decision) and *Rejected*. A company page shows open roles over time, why it is relevant, its boards, facts with sources, and your decisions. |
+| **Settings** | Search preferences, match score weights, alerts, Telegram and Gmail, theme (dark, light or system) and account. |
+
+### What the Match score means
+
+The Match score is a weighted average of fit with your profile, location, pay, freshness,
+eligibility from India and the company. The weights are in **Settings → Match score**. Bands:
+**80+ strong**, **65+ good**, below that **fair**. *Location fit* reads like "Remote, India OK",
+"Noida · hybrid" or "Abroad". When less than 60% of a job's score could be checked, the job is
+marked as low evidence.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| ⌘K / Ctrl K | Search jobs and companies, run commands |
+| / | Filter the current list |
+| J / K (or ↓ / ↑) | Next / previous job |
+| S · X · O | Save · dismiss · open the posting |
+| G then O, D, A, R, M, C, S | Go to Overview, Discover, Applications, Automation, Resume Studio, Companies, Settings |
+| ? | Show all shortcuts |
+
+### Telegram
+
+The bot answers only your linked account, in a private chat. Send `/help` for the full list. Some
+examples:
+
+- `/status`, `/run` and `/top` show the server status, start a search and list your best matches.
+- `/jobs`, `/job <id>` and `/why <id>` list and explain jobs.
+- `/applied <id>` and the other status commands update your tracker.
+- `/materials <id>` sends a resume and cover letter as DOCX files.
+- `/schedules`, `/companies`, `/approve`, `/addcompany <url>` and `/discover` manage searches and companies.
+- `/emails`, `/email <id>` and `/gmail` show suggested updates from Gmail, with buttons to accept or dismiss.
+- `/prefs set alerts.min_priority 80` changes a preference.
+
+After each search you get a short summary and an alert for each new job above your alert threshold
+(70 by default).
+
+### On your phone
+
+Telegram is the main way to use JobRadar away from the Mac. The web app also works at phone width,
+with bottom navigation and filters in a sheet, wherever it can reach the Mac (it listens on
+127.0.0.1 only).
+
+## Command line reference
+
+Every command takes `--help`. These are the ones you'll use most:
+
+```bash
+# Searches and jobs
+uv run jobradar run                              # search all enabled sources now
+uv run jobradar run --fixtures tests/fixtures/sources   # offline demo with labelled sample data
+uv run jobradar jobs list                        # ranked by Match score; rejected jobs hidden
+uv run jobradar jobs explain <job-id>            # eligibility evidence and the score breakdown
 uv run jobradar jobs status <job-id> applied --note "referral"
-uv run jobradar applications list
-uv run jobradar export --format xlsx            # written to data/exports (mode 600)
 uv run jobradar intake url https://careers.example.com/jobs/123
 uv run jobradar intake text --title "Java Lead" --company "Acme" < posting.txt
+uv run jobradar export --format xlsx             # written to data/exports (mode 600)
 
-# Company discovery (Phase 2B): find, verify and score companies; you approve
-uv run jobradar discover run                    # harvest signals, look up ATS boards, probe them, websites, Wikidata, score
-uv run jobradar discover list                   # review queue, by relevance (nothing is auto-approved)
-uv run jobradar discover show <company-id>      # facts with sources and quotes, relevance breakdown
-uv run jobradar discover approve <company-id> --as priority
-uv run jobradar discover reject <company-id> --reason no_india
-uv run jobradar discover add https://jobs.lever.co/<company>   # seed a company yourself
-uv run jobradar discover merges                 # possible duplicates to merge or keep separate
+# Companies
+uv run jobradar companies add "Stripe" --ats greenhouse --board stripe
+uv run jobradar discover run | list | show <id> | approve <id> --as priority | reject <id> --reason no_india
 
-# Career materials (Phase 3): only facts from your approved claim profile
-uv run jobradar profile import data/profile/profile.yaml   # private; see docs/examples/profile.example.yaml
-uv run jobradar profile approve 1               # only the approved revision feeds materials
-uv run jobradar materials llm                   # is the local model (Ollama) reachable?
-uv run jobradar materials generate <job-id>     # India 2-page + US 1-page resume + cover letter (DOCX)
-uv run jobradar materials generate <job-id> --no-llm   # your approved wording only, no model
-# Cover letters use your own paragraphs (ranked for the job). Set JR_LLM_COVER_LETTERS=true
-# to let the local model write one extra paragraph as well.
-uv run jobradar materials eval --top 10         # top eligible jobs, one per company, with a summary
+# Preferences and profile
+uv run jobradar prefs show | set freshness.flag_days 21 | history | export
+uv run jobradar profile import <file> | approve <revision> | show
 
-# Web (Phase 4): http://127.0.0.1:8765, this machine only
-uv run jobradar auth set-password               # once; asks for a username and a 12+ char password
-uv run jobradar api                             # serves the API (/api/v1), the owner page and the scheduler
-uv run jobradar auth sign-out-all               # end every browser session
-uv run jobradar service install                 # macOS: start at login, restart if it stops
-uv run jobradar service status | uninstall
+# Materials
+uv run jobradar materials llm                    # is Ollama reachable?
+uv run jobradar materials generate <job-id> [--no-llm]
 
-# Schedules (Asia/Kolkata by default; run by the server while it is up)
-uv run jobradar schedules list                  # defaults: job search every 6 h, company discovery Sun 7 AM
-uv run jobradar schedules add "Evening search" "0 19 * * *"
-uv run jobradar schedules pause|resume|delete <id>
-uv run jobradar schedules preview every_6_hours # next 5 times
+# Schedules (Asia/Kolkata by default)
+uv run jobradar schedules list | add "Evening search" "0 19 * * *" | pause|resume|delete <id>
+
+# Integrations
+uv run jobradar telegram set-token | pair | test | status | unlink | disconnect
+uv run jobradar gmail connect | sync | emails --review | accept <id> | dismiss <id> | disconnect
+
+# Server and operations
+uv run jobradar api | service install|status|uninstall
+uv run jobradar auth set-password | sign-out-all
+uv run jobradar backup create | list | verify | restore <file> --i-understand
+uv run jobradar doctor | purge
 ```
 
-Presets: hourly, every_3_hours, every_6_hours, every_12_hours, daily_9am, twice_daily,
-weekdays_9am, weekly_sunday_7am, or any 5-field cron (at most every 30 minutes). If the Mac
-was asleep through a slot, the schedule runs once when it wakes. Only one scheduler is
-active at a time, and runs left running by a crash are marked failed at the next start.
+Schedule presets: `hourly`, `every_3_hours`, `every_6_hours`, `every_12_hours`, `daily_9am`,
+`twice_daily`, `weekdays_9am`, `weekly_sunday_7am`, or any 5-field cron (at most every 30 minutes).
+If the Mac was asleep through a slot, that schedule runs once when it wakes.
 
-## Telegram (your own bot)
+## Operations
 
-JobRadar never creates bots. Create one yourself in Telegram: open **@BotFather**, send
-`/newbot`, pick a name and a username ending in `bot`, and keep the token private. Then on
-the machine that runs JobRadar:
+### Updating
 
 ```bash
-uv run jobradar secrets init        # once: the key that encrypts stored secrets (data/secrets/)
-uv run jobradar telegram set-token  # paste the token (hidden); checked with Telegram, stored encrypted
-uv run jobradar telegram pair       # open the link on your phone, tap Start, confirm here
-uv run jobradar telegram test       # a test message
-uv run jobradar telegram status | disconnect | unlink
-uv run jobradar telegram set-token --rotate   # after /revoke in BotFather (same bot only)
+cd ~/JobRadar && git pull
+cd backend && uv sync && uv run jobradar db upgrade
+launchctl kickstart -k gui/$(id -u)/com.jobradar.server   # or restart `jobradar api`
 ```
 
-The bot runs inside `jobradar api` and answers only your linked Telegram account, in a
-private chat. Send `/help` for the commands: `/status`, `/run`, `/top`, `/jobs`, `/job`, `/why`,
-status changes such as `/applied <id>`, `/materials <id>` (files sent as DOCX), `/schedules`,
-`/companies`, `/approve`, `/addcompany <url>`, `/discover`, `/prefs`, `/sheet`. After each run
-you get a summary and alerts for new jobs at priority 70+ (change it with
-`/prefs set alerts.min_priority 80`).
+### Backups
 
-The web server listens on 127.0.0.1 only (change the port with `JR_API_PORT`). Sign-in uses
-an HttpOnly, SameSite=Strict session cookie; every write needs a CSRF token and a same-origin
-request; failed sign-ins are rate limited. The password can only be set from the host shell.
+Every night at 2:30 AM, JobRadar writes an encrypted backup to `data/backups/`. It then restores
+that backup into a throwaway database to prove it works. It keeps 7 daily, 4 weekly and 6 monthly
+backups, and a failure is sent to you on Telegram. Backups are encrypted with
+`data/secrets/data_key`, which is never included in a backup. Copy `data/backups/` to another disk
+now and then.
 
-Every generated sentence must cite claims from your profile. Numbers, employers and
-technologies it names must appear in those claims; anything else is rejected and replaced
-by your approved wording. The model runs locally (`JR_LLM_BASE_URL`, default
-`http://localhost:11434`, model `JR_LLM_MODEL`, default `llama3.1:8b`); remote model
-servers are refused. LibreOffice, if installed, checks page counts; otherwise pages are
-reported as "not checked".
+### Health and housekeeping
 
-Live probe of every source (writes a timestamped report to `probe-reports/`):
+`jobradar doctor` only reads, and it exits with code 1 when something is broken. `jobradar purge`
+removes only data that is temporary by design:
+- raw source payloads and cached model answers, after they expire
+- email excerpts and finished Telegram messages, after 30 days
+- pairing codes, after 7 days
+- schedule history, after 90 days
+- expired web sessions
 
-```bash
-uv run jobradar probe --board greenhouse:stripe --board ashby:<company> --board lever:<company>
-```
+Your jobs, applications, materials, profile, preferences and audit trail are never touched.
 
-## Gmail (read-only)
+## Configuration
 
-JobRadar can read your job-alert emails and replies from employers. It asks Google only
-for **read-only** access (`gmail.readonly`): it can never send, change, label or delete
-mail. It keeps a label, the evidence for it and a short redacted excerpt (deleted after
-30 days); unrelated emails leave only their Gmail id behind.
+Settings come from environment variables with the `JR_` prefix, or from `backend/.env`.
 
-1. In your own Google Cloud project: enable the Gmail API, set up the consent screen with
-   only the `gmail.readonly` scope and yourself as a test user, create an OAuth client of
-   type **Desktop app** and save its JSON as `data/secrets/gmail_client.json`. A personal
-   Gmail account can only use the "External" audience, and an app stays in "Testing"
-   unless it has its own website and privacy page, so Google ends the sign-in after
-   7 days. JobRadar then tells you on Telegram; run `gmail connect` again.
-2. `uv run jobradar gmail connect` opens Google's sign-in page; approve read-only access.
-3. `uv run jobradar gmail sync` checks now; the server also checks every hour
-   (schedule "Gmail sync"). `jobradar gmail emails --review` lists emails that suggest a
-   tracker change; `gmail accept <id>` or `gmail dismiss <id>` decides. Telegram offers
-   the same as buttons, plus `/emails`, `/email <id>` and `/gmail`.
-
-Jobs in foundit, Cutshort and Wellfound emails are read with their title, company,
-location, experience and salary; other alerts give a title and link. Links are never
-opened by JobRadar, and tracking or automatic sign-in links are not kept. Mail from job
-boards and newsletters never suggests a tracker change (only employers and their
-applicant-tracking systems do), and recruiters' names in job-board mail are not stored.
-
-```bash
-uv run jobradar gmail parse saved.eml   # how JobRadar reads a saved email (nothing stored)
-uv run jobradar gmail reclassify        # label stored emails again after a rules update
-```
-
-## Backups
-
-Every night at 2:30 AM (schedule "Nightly backup") JobRadar writes an encrypted backup to
-`data/backups/` and proves it can be restored by restoring it into a throwaway database.
-It keeps 7 daily, 4 weekly and 6 monthly backups. A failed backup or restore test is sent
-to you on Telegram.
-
-```bash
-uv run jobradar backup create         # back up now (and run a restore test)
-uv run jobradar backup list           # backups and the last successful restore test
-uv run jobradar backup verify         # restore test of the newest backup
-uv run jobradar backup restore <file> --i-understand   # replaces ALL data; stop the server first
-```
-
-Backups are encrypted with your data key (`data/secrets/data_key`), which is never put in
-a backup. Keep a private copy of that key elsewhere (for example in a password manager),
-and copy `data/backups/` to another disk now and then: a backup on the same disk does not
-survive a disk failure. On a Mac without the PostgreSQL client tools, backups run
-`pg_dump` inside the `jobradar-postgres` container (`JR_DB_CONTAINER`).
-
-## Health check and housekeeping
-
-```bash
-uv run jobradar doctor   # database, data key, server, schedules, backups, Telegram, Gmail, Ollama, disk
-uv run jobradar purge    # delete expired transient data now (also runs before each nightly backup)
-```
-
-`doctor` only reads. It prints one line per check (OK, WARN, FAIL or `--` for "not set up")
-with a hint for anything that needs attention, and exits with code 1 when something is
-broken. `purge` removes only data that is temporary by design: raw source payloads and
-cached model answers after they expire, email excerpts after 30 days, finished Telegram
-messages after 30 days, pairing codes after 7 days, schedule history after 90 days and
-expired web sessions. Your jobs, applications, materials, profile, preferences, exports
-and the audit trail are never touched.
+| Variable | Default | Meaning |
+|---|---|---|
+| `JR_DATABASE_URL` | — | PostgreSQL connection URL (required) |
+| `JR_DATA_DIR` | `data` | Exports, materials, backups and secrets |
+| `JR_API_HOST` / `JR_API_PORT` | `127.0.0.1` / `8765` | Where the web server listens |
+| `JR_LLM_ENABLED` | `true` | Use the local model for materials |
+| `JR_LLM_BASE_URL` / `JR_LLM_MODEL` | `http://localhost:11434` / `llama3.1:8b` | Ollama (remote model servers are refused) |
+| `JR_LLM_COVER_LETTERS` | `false` | Let the model write one extra cover-letter paragraph |
+| `JR_TELEGRAM_ENABLED` | `true` | Run the bot inside the server |
+| `JR_DB_CONTAINER` | `jobradar-postgres` | Container used for `pg_dump` when the client tools aren't installed |
+| `JR_LOG_LEVEL` / `JR_LOG_JSON` | `INFO` / `false` | Logging |
 
 ## Development
 
@@ -192,34 +353,48 @@ and the audit trail are never touched.
 cd backend
 uv run ruff check src tests migrations && uv run ruff format --check src tests migrations
 uv run mypy                 # strict
-uv run lint-imports         # module boundaries (ARCHITECTURE.md §2)
+uv run lint-imports         # module boundaries (docs/ARCHITECTURE.md §2)
 JR_TEST_DATABASE_URL=postgresql+psycopg://...@localhost:5432/jobradar_test uv run pytest
 ```
 
-Integration tests need a real PostgreSQL (`JR_TEST_DATABASE_URL`); they are skipped otherwise.
+Integration tests need a real PostgreSQL (`JR_TEST_DATABASE_URL`). Without it, they are skipped.
+CI runs everything on every pull request.
 
 ### Web app (`frontend/`)
 
-React + TypeScript + Vite + Tailwind. The built files are committed into
-`backend/src/jobradar/interfaces/api/static/`, so running JobRadar needs no Node: after
-`git pull`, restart `jobradar api`. Node 22 is only needed to change the UI:
+The web app uses React 19, TypeScript (strict), Vite, Tailwind CSS, Radix, TanStack Query and
+React Router. Its build is committed into `backend/src/jobradar/interfaces/api/static/`, so running
+JobRadar needs no Node. You need Node 22 only to change the UI:
 
 ```bash
 cd frontend
 npm ci
-npm run dev                 # http://localhost:5173, API calls proxied to 127.0.0.1:8765
+npm run dev       # http://localhost:5173, API calls proxied to 127.0.0.1:8765
 npm run lint && npm test
-npm run build               # type check + build into the backend's static folder; commit it
+npm run build     # type check, then build into the backend's static folder; commit the result
 ```
 
-CI fails when the committed build doesn't match the source.
+CI fails when the committed build doesn't match the source. The design system and screen specs
+are in [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and [docs/SCREEN_SPECS.md](docs/SCREEN_SPECS.md).
 
-## Privacy
+## Privacy and security
 
-This repository is public. Never commit secrets, `.env` files, your resume, profile data,
-compensation details or probe reports with live data. `.gitignore` blocks the common paths.
+- **Local only.** The server listens on 127.0.0.1. Sign-in uses an HttpOnly, SameSite=Strict
+  session cookie, every write needs a CSRF token and must come from the same origin, and failed
+  sign-ins are rate-limited. The password can be set only from the host's shell.
+- **Strict browser policy.** The Content Security Policy allows only scripts from this server
+  (`script-src 'self'`), with no CDNs and no inline scripts. Fonts are self-hosted.
+- **Secrets encrypted at rest.** Telegram and Google tokens are encrypted with your data key.
+- **This repository is public.** Never commit secrets, `.env` files, your resume, profile data,
+  pay details or probe reports with live data. `.gitignore` blocks the common paths.
 
 ## Documentation
 
-Start with `docs/PHASE0_REPORT.md` (design), then `docs/PHASE1_REPORT.md` and
-`docs/PHASE2_REPORT.md` (what each phase built and what is verified).
+| Topic | Document |
+|---|---|
+| Design and plan | [PHASE0_REPORT](docs/PHASE0_REPORT.md), [PLAN](docs/PLAN.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [DATA_MODEL](docs/DATA_MODEL.md), [DECISIONS](docs/DECISIONS.md) |
+| What each phase built | [Phase 1](docs/PHASE1_REPORT.md), [2](docs/PHASE2_REPORT.md), [2B](docs/PHASE2B_REPORT.md), [3](docs/PHASE3_REPORT.md), [4](docs/PHASE4_REPORT.md), [7](docs/PHASE7_REPORT.md) |
+| Sources and companies | [SOURCE_FEASIBILITY](docs/SOURCE_FEASIBILITY.md), [COMPANY_DISCOVERY](docs/COMPANY_DISCOVERY.md) |
+| Telegram | [TELEGRAM_SETUP](docs/TELEGRAM_SETUP.md), [TELEGRAM_INTERFACE](docs/TELEGRAM_INTERFACE.md) |
+| Security and testing | [SECURITY](docs/SECURITY.md), [TEST_STRATEGY](docs/TEST_STRATEGY.md), [API_CONVENTIONS](docs/API_CONVENTIONS.md) |
+| Web app | [DESIGN_SYSTEM](docs/DESIGN_SYSTEM.md), [SCREEN_SPECS](docs/SCREEN_SPECS.md), [UI_SITEMAP](docs/UI_SITEMAP.md) |
