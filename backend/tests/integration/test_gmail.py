@@ -574,3 +574,28 @@ def test_schedule_option_validation(svc: Services) -> None:
         svc.schedules.create(CLI, "Mail", "gmail_sync", "hourly", params={"max_messages": 0})  # fmt: skip
     with pytest.raises(ValidationFailedError, match="unknown schedule option"):
         svc.schedules.create(CLI, "Mail", "gmail_sync", "hourly", params={"sources": ["x"]})  # fmt: skip
+
+
+def test_expired_sign_in_alerts_the_owner_once(
+    svc: Services, sessions: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jobradar.application.schedules import DueSchedule
+    from jobradar.infrastructure.gmail.oauth import OAuthError
+
+    connect(svc)
+    expired = OAuthError("Google refused the request (invalid_grant).", code="invalid_grant")
+    monkeypatch.setattr(FakeOAuth, "fail_refresh", expired)
+    alerts: list[tuple[str, str]] = []
+    worker = Worker(
+        sessions, FakeRuns(), FakeDiscovery(), FakeMaterials(), svc.schedules,  # type: ignore[arg-type]
+        gmail=svc.gmail, alert=lambda k, m: alerts.append((k, m)),
+    )  # fmt: skip
+    sched = svc.schedules.create(CLI, "Gmail sync", "gmail_sync", "20 * * * *")
+    try:
+        worker._sync_mail(DueSchedule(sched.id, "Gmail sync", "gmail_sync", {}, timedelta(0)), None)
+    finally:
+        worker.stop(wait=True)
+    assert svc.gmail.status().status == "invalid_grant"
+    assert svc.schedules.events(sched.id)[0].kind == "failed"
+    assert len(alerts) == 1 and "jobradar gmail connect" in alerts[0][1]
+    assert alerts[0][0].startswith("gmail-expired:")

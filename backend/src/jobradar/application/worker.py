@@ -196,6 +196,14 @@ class Worker:
             self._mail_synced(result)
         except Exception as exc:
             self._schedules.record(due.id, "failed", detail=_safe(exc))
+            if self._gmail.status().status == "invalid_grant":
+                # Testing-mode Google apps expire sign-ins after 7 days; sync then stops,
+                # so tell the owner once instead of failing silently every hour.
+                self._warn(
+                    f"gmail-expired:{_today()}",
+                    "📭 Gmail sign-in has expired, so job emails are not being read. "
+                    "Reconnect on the Mac with: jobradar gmail connect",
+                )
 
     def _backup(self, due: DueSchedule, detail: str | None) -> None:
         if self._backups is None:
