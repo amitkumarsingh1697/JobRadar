@@ -90,6 +90,8 @@ class ProbeService:
             ats, token = validate_board(ats, token)
             parsed_boards.setdefault(ats, []).append(token)
         keys = list(sources) if sources else list(self._adapters)
+        # Boards always run: ``--source hackernews --board lever:acme`` probes both.
+        keys += [ats for ats in parsed_boards if ats not in keys]
         unknown = [k for k in keys if k not in self._adapters]
         if unknown:
             raise ValidationFailedError(f"unknown source(s): {', '.join(unknown)}")

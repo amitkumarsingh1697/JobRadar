@@ -128,6 +128,12 @@ def test_probe_reports_empty_board_sources_as_fail(sessions: sessionmaker[Sessio
     assert not result.ok and result.error == "no jobs parsed"
 
 
+def test_probe_runs_boards_alongside_named_sources(sessions: sessionmaker[Session]) -> None:
+    _, _, _, probe = services(sessions, _probe_handler)
+    results = probe.probe(ACTOR, sources=["remotive"], boards=["lever:acme"])
+    assert [r.target for r in results] == ["remotive", "lever:acme"]
+
+
 def test_probe_rejects_bad_input(sessions: sessionmaker[Session]) -> None:
     _, _, _, probe = services(sessions, _probe_handler)
     with pytest.raises(ValidationFailedError):

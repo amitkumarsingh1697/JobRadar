@@ -43,6 +43,15 @@ _ROLE = re.compile(
     r"head of|staff|principal|swe|sde|full[- ]?stack|backend|frontend)\b",
     re.IGNORECASE,
 )
+# A role segment may mention the employment type ("Senior Engineer (Full Time)"), but
+# links, pay and internships mean it is not a role title we can use.
+_NOT_ROLE = re.compile(
+    r"(https?://|www\.|\$|€|£|₹|\b\d+k\b|equity|salary|visa|\bintern(ship)?s?\b)",
+    re.IGNORECASE,
+)
+_EMPLOYMENT_NOTE = re.compile(
+    r"\s*[(\[]\s*(full[- ]?time|part[- ]?time|contract)[^)\]]*[)\]]", re.IGNORECASE
+)
 _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
 _ONSITE = re.compile(r"\b(onsite|on-site|in[- ]office)\b", re.IGNORECASE)
 _HYBRID = re.compile(r"\bhybrid\b", re.IGNORECASE)
@@ -132,10 +141,10 @@ def parse_post(child: dict[str, Any], attribution: str) -> tuple[NormalizedJob |
     company = text_or_none(parts[0])
     if not company or len(company) > 120 or (_ROLE.search(company) and len(parts) == 2):
         return None, "company name not recognised in the first line"
-    roles = [p for p in parts[1:] if _ROLE.search(p) and not _NOT_LOCATION.search(p)]
+    roles = [p for p in parts[1:] if _ROLE.search(p) and not _NOT_ROLE.search(p)]
     if not roles:
         return None, "no engineering role named in the first line"
-    title = roles[0][:200]
+    title = (_EMPLOYMENT_NOTE.sub("", roles[0]).strip() or roles[0])[:200]
     locations = [
         p[:100]
         for p in parts[1:]
