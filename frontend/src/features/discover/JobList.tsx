@@ -40,7 +40,7 @@ export function JobList({
   }, [selectedId]);
 
   return (
-    <div role="listbox" aria-label="Jobs" aria-activedescendant={selectedId ? `job-${selectedId}` : undefined}>
+    <div role="listbox" tabIndex={0} aria-label="Jobs" className="focus-visible:outline-none" aria-activedescendant={selectedId ? `job-${selectedId}` : undefined}>
       {jobs.map((job) => (
         <JobRow
           key={job.id}

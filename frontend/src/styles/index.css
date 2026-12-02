@@ -12,16 +12,19 @@
   --border: #e3e5ea;
   --border-strong: #d2d6de;
   --text: #14161c;
-  --text-muted: #5b6170;
-  --text-faint: #8a909d;
+  --text-muted: #4f5562;
+  --text-faint: #5f6574;
   --accent: #5b4ee6;
   --accent-hover: #4c3fd6;
   --accent-soft: rgb(91 78 230 / 0.1);
   --accent-fg: #ffffff;
-  --success: #17915a;
-  --warning: #b7791f;
-  --danger: #d1372f;
-  --info: #2f78d0;
+  /* Filled accent surfaces (primary buttons) keep white text at 4.5:1 or more. */
+  --accent-solid: #5b4ee6;
+  --accent-solid-hover: #4c3fd6;
+  --success: #127a4b;
+  --warning: #8f5d10;
+  --danger: #c0322b;
+  --info: #2a6cbd;
   --ring: rgb(91 78 230 / 0.55);
   --shadow-overlay: 0 8px 24px rgb(16 18 27 / 0.12), 0 1px 3px rgb(16 18 27 / 0.08);
 }
@@ -35,11 +38,13 @@
   --border-strong: #2f3442;
   --text: #e7e9ee;
   --text-muted: #9aa0ae;
-  --text-faint: #666c7a;
-  --accent: #7b6ef6;
-  --accent-hover: #8e83f8;
+  --text-faint: #868c9a;
+  --accent: #8a7ff8;
+  --accent-hover: #9d93fa;
   --accent-soft: rgb(123 110 246 / 0.14);
   --accent-fg: #ffffff;
+  --accent-solid: #6253ea;
+  --accent-solid-hover: #5b4ee6;
   --success: #3dbe7f;
   --warning: #e2a63b;
   --danger: #e5534b;
@@ -65,6 +70,8 @@
   --color-accent-hover: var(--accent-hover);
   --color-accent-soft: var(--accent-soft);
   --color-accent-fg: var(--accent-fg);
+  --color-accent-solid: var(--accent-solid);
+  --color-accent-solid-hover: var(--accent-solid-hover);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);

@@ -57,22 +57,22 @@ export const JobRow = forwardRef<HTMLDivElement, Props>(function JobRow({ job, s
             {job.title}
           </p>
           <Tooltip content={saved ? "Unsave (S)" : "Save (S)"}>
-            <button
-              type="button"
+            {/* Mouse shortcut only: rows are listbox options, which can't hold controls.
+                Keyboard and screen-reader users save with S or from the detail pane. */}
+            <span
+              aria-hidden
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleSave();
               }}
-              aria-label={saved ? `Unsave ${job.title}` : `Save ${job.title}`}
-              aria-pressed={saved}
               className={cn(
                 "-mt-0.5 -mr-1 grid size-6 shrink-0 place-items-center rounded-sm transition-opacity hover:bg-surface-3",
-                saved ? "text-accent" : "text-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                saved ? "text-accent" : "text-faint opacity-0 group-hover:opacity-100",
                 selected && "opacity-100",
               )}
             >
               <Bookmark className="size-4" fill={saved ? "currentColor" : "none"} />
-            </button>
+            </span>
           </Tooltip>
         </div>
         <p className="mt-0.5 truncate text-sm text-muted">
