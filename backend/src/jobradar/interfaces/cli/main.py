@@ -5,6 +5,7 @@ Shell access to the host is the owner's credential, so CLI calls run as Actor(ki
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 from datetime import datetime
@@ -1498,6 +1499,55 @@ def gmail_sync(
         typer.echo(f"  unreadable (skipped): {result.unreadable}")
 
 
+@gmail_app.command("reclassify")
+def gmail_reclassify() -> None:
+    """Label stored job emails again with the current rules. Your accept/dismiss
+    decisions are kept; suggestions that no longer hold are withdrawn."""
+    try:
+        r = services().gmail.reclassify(ACTOR)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(
+        f"Checked {r.checked} emails: {r.changed} relabelled, {r.withdrawn} suggestions "
+        f"withdrawn, {r.became_other} not job-related, {r.leads} jobs found in alerts."
+    )
+
+
+@gmail_app.command("parse")
+def gmail_parse(
+    files: Annotated[list[Path], typer.Argument(help="Saved .eml files (read locally)")],
+) -> None:
+    """Show how JobRadar labels saved emails and which jobs it reads from them.
+    Nothing is stored and no link is opened."""
+    from jobradar.domain.email import (  # noqa: PLC0415
+        EmailParseError,
+        alert_leads,
+        classify,
+        parse_rfc822,
+    )
+
+    for path in files:
+        try:
+            parsed = parse_rfc822(path.read_bytes())
+        except (OSError, EmailParseError) as exc:
+            typer.echo(f"{path.name}: unreadable ({type(exc).__name__})")
+            continue
+        label = classify(parsed)
+        typer.echo(f"{path.name}: {label.kind} ({label.confidence}) · {label.platform or '-'}"
+                   f" · {'; '.join(label.evidence)}")  # fmt: skip
+        for lead in alert_leads(parsed):
+            typer.echo("  • " + _lead_line(dataclasses.asdict(lead)))
+
+
+def _lead_line(lead: dict[str, Any]) -> str:
+    bits = [str(lead.get("title") or "?")]
+    for key in ("company", "location", "experience", "salary"):
+        if lead.get(key):
+            bits.append(str(lead[key]))
+    return " · ".join(bits)
+
+
 @gmail_app.command("emails")
 def gmail_emails(
     review: Annotated[bool, typer.Option(help="Only emails waiting for your review")] = False,
@@ -1541,7 +1591,7 @@ def gmail_show(email_id: str) -> None:
     if e.suggested_status:
         typer.echo(f"Suggests tracker status: {e.suggested_status}")
     for lead in e.leads:
-        typer.echo(f"  lead: {lead.get('title')} · {lead.get('url')}")
+        typer.echo(f"  lead: {_lead_line(lead)}" + (f" · {lead['url']}" if lead.get("url") else ""))
     if e.excerpt:
         typer.echo("\n" + e.excerpt[:1500])
 

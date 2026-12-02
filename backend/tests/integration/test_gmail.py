@@ -337,8 +337,9 @@ def test_sync_stores_job_mail_and_only_ids_of_other_mail(
         assert other is not None and other.kind == "other"
         assert other.subject == "" and other.sender_address == "" and other.excerpt is None
     alert = next(e for e in svc.gmail.messages() if e.kind == "job_alert")
-    assert alert.leads == [{"title": "Java Tech Lead", "url": "https://www.naukri.com/job-listings-1",
-                            "company": None, "location": None}]  # fmt: skip
+    assert [(x["title"], x["url"]) for x in alert.leads] == [
+        ("Java Tech Lead", "https://www.naukri.com/job-listings-1")
+    ]
     # Second sync: nothing is downloaded again.
     mail.downloads.clear()
     again = svc.gmail.sync(CLI)
@@ -599,3 +600,53 @@ def test_expired_sign_in_alerts_the_owner_once(
     assert svc.schedules.events(sched.id)[0].kind == "failed"
     assert len(alerts) == 1 and "jobradar gmail connect" in alerts[0][1]
     assert alerts[0][0].startswith("gmail-expired:")
+
+
+def test_reclassify_withdraws_wrong_suggestions_and_keeps_decisions(
+    svc: Services, mail: FakeMail, sessions: sessionmaker[Session]
+) -> None:
+    connect(svc)
+    newsletter = MimeMessage()
+    newsletter["From"], newsletter["Subject"] = "Writer <writer@substack.com>", "Remote jobs"
+    newsletter["List-Unsubscribe"] = "<https://substack.com/u>"
+    newsletter.set_content("Tips for your next video interview")
+    mail.add("n1", newsletter.as_bytes())
+    mail.add("n2", newsletter.as_bytes())
+    mail.add("c1", mime("Re: Missed message from Acme Synthetic?", "x",
+                        sender="Priya Recruiter <voila@alerts.cutshort.io>",
+                        html="<table><tr><td>Senior Backend Engineer</td></tr><tr><td>at Acme "
+                             "Synthetic via Acme</td></tr><tr><td>Pune</td></tr></table>"))  # fmt: skip
+    rows = [  # as the old rules stored them
+        ("n1", "interview", "pending", "interview"),
+        ("n2", "interview", "dismissed", "interview"),
+        ("c1", "job_alert", "none", None),
+    ]
+    with sessions.begin() as session:
+        for pid, kind, state, suggested in rows:
+            session.add(EmailMessage(
+                provider_id=pid, thread_id=pid, received_at=NOW, kind=kind, confidence="low",
+                evidence=["old"], review_state=state, suggested_status=suggested,
+                sender_name="Priya Recruiter", sender_address="x@y.example",
+                sender_domain="alerts.cutshort.io" if pid == "c1" else "substack.com",
+                subject="s", excerpt="e",
+            ))  # fmt: skip
+    result = svc.gmail.reclassify(CLI)
+    assert (result.checked, result.withdrawn, result.became_other) == (2, 1, 1)
+    with sessions() as session:
+        by_id = {m.provider_id: m for m in session.scalars(select(EmailMessage))}
+    assert by_id["n1"].kind == "other" and by_id["n1"].review_state == "none"
+    assert by_id["n1"].subject == "" and by_id["n1"].excerpt is None
+    assert by_id["n2"].kind == "interview" and by_id["n2"].review_state == "dismissed"  # kept
+    alert = by_id["c1"]
+    assert alert.sender_name == "" and alert.platform == "Cutshort"
+    assert alert.leads[0]["title"] == "Senior Backend Engineer"
+    assert alert.leads[0]["company"] == "Acme Synthetic"
+
+
+def test_job_board_recruiter_names_are_not_stored(svc: Services, mail: FakeMail) -> None:
+    connect(svc)
+    mail.add("r1", mime("Re: Missed message from Acme Synthetic?", "You have a message",
+                        sender="Priya Recruiter <voila@alerts.cutshort.io>"))  # fmt: skip
+    svc.gmail.sync(CLI)
+    [msg] = [m for m in svc.gmail.messages() if m.kind != "other"]
+    assert "Priya" not in msg.sender

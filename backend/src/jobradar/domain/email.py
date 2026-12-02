@@ -73,6 +73,7 @@ ALERT_SENDERS: dict[str, str] = {
     "weworkremotely.com": "We Work Remotely",
     "remoteok.com": "Remote OK",
     "remotive.com": "Remotive",
+    "joinhandshake.com": "Handshake",
 }
 
 # Applicant-tracking systems that send mail on behalf of employers.
@@ -155,6 +156,7 @@ _RECRUITER = _rx(
     r"\b(?:are|would) you (?:be )?(?:open|interested) (?:to|in)\b",
     r"\b(?:exciting|great) (?:opportunity|role)\b",
     r"\bi(?:'m| am) (?:a |an )?(?:recruiter|talent|hiring)\b",
+    r"\bprofile (?:has been |was )?(?:referred|shortlisted)\b",
 )
 _ALERT = _rx(
     r"\bjob alerts?\b",
@@ -162,6 +164,8 @@ _ALERT = _rx(
     r"\b(?:new|recommended|top|latest) jobs?\b",
     r"\b\d+\+? (?:new )?(?:jobs|openings|roles)\b",
     r"\bis hiring\b",
+    r"\binvited to apply\b",
+    r"\bmissed message from\b",
 )
 _NOISE_LINK = _rx(
     r"unsubscribe", r"/settings", r"preferences", r"/privacy", r"/help", r"/terms",
@@ -209,6 +213,7 @@ class ParsedEmail:
     text: str
     links: tuple[Link, ...]
     is_bulk: bool  # List-Unsubscribe / Precedence: bulk
+    lines: tuple[str, ...] = ()  # visible text, one block or table cell per line
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,9 +221,12 @@ class Lead:
     """A job seen in an alert email. Never fetched when its host is a restricted site."""
 
     title: str
-    url: str
+    url: str  # empty when the email only has tracking or sign-in links (never stored)
     company: str | None = None
     location: str | None = None
+    experience: str | None = None
+    salary: str | None = None
+    ref: str | None = None  # the platform's own job id, when the email carries one
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +276,39 @@ def parse_rfc822(raw: bytes) -> ParsedEmail:
         links=tuple(links),
         is_bulk="list-unsubscribe" in headers
         or headers.get("precedence", "").lower() in {"bulk", "list"},
+        lines=tuple(_lines(markup) if markup.strip() else _plain_lines(plain)),
     )
+
+
+_CELL_TAGS = ("p", "div", "br", "li", "tr", "td", "th", "table", "h1", "h2", "h3", "h4", "h5",
+              "h6", "a")  # fmt: skip
+MAX_LINES = 2_000
+
+
+def _lines(markup: str) -> list[str]:
+    """Visible text of an HTML body, one table cell or block per line (for layouts that
+    put a job's title, company and location in separate cells)."""
+    tree = HTMLParser(repair_mojibake(markup))
+    for node in tree.css("script, style, head, title, iframe, noscript, template, object"):
+        node.decompose()
+    for tag in _CELL_TAGS:
+        for node in tree.css(tag):
+            node.insert_before("\n")
+            node.insert_after("\n")
+    root = tree.body or tree.root
+    text = root.text(separator="", strip=False) if root is not None else ""
+    return _plain_lines(text)
+
+
+def _plain_lines(text: str) -> list[str]:
+    out = []
+    for raw in text.splitlines():
+        line = re.sub(r"[\s\u200b-\u200d\u2060\ufeff\u00ad\u034f]+", " ", raw).strip()
+        if line:
+            out.append(line[:500])
+        if len(out) >= MAX_LINES:
+            break
+    return out
 
 
 def _header(msg: EmailMessage, name: str) -> str:
@@ -382,11 +422,30 @@ def classify(parsed: ParsedEmail) -> Classification:
     company = company_hint(parsed, ats)
     role = role_hint(subject)
 
-    if alert_platform and (_ALERT.search(subject) or _ALERT.search(body[:3000])):
+    if alert_platform:
+        # Job boards send alerts, invitations, recruiter nudges and marketing, never the
+        # employer's own decisions: their "offer" or "interview" is not a status change.
+        if _ALERT.search(subject) or _ALERT.search(body[:3000]):
+            return Classification(
+                EmailKind.JOB_ALERT, "high", [f"alert sender: {alert_platform}"],
+                platform=alert_platform,
+            )  # fmt: skip
+        hit = _RECRUITER.search(subject) or _RECRUITER.search(body[:5000])
+        if hit:
+            return Classification(
+                EmailKind.RECRUITER, "medium", [f'"{hit.group(0)}"', f"via {alert_platform}"],
+                platform=alert_platform, company_hint=company, role_hint=role,
+            )  # fmt: skip
         return Classification(
-            EmailKind.JOB_ALERT, "high", [f"alert sender: {alert_platform}"],
+            EmailKind.JOB_ALERT, "medium", [f"alert sender: {alert_platform}"],
             platform=alert_platform,
         )  # fmt: skip
+    if parsed.is_bulk and not ats:
+        # Newsletters and marketing (List-Unsubscribe) talk about interviews and offers
+        # in general; only an applicant-tracking system speaks for an employer in bulk.
+        if _ALERT.search(subject):
+            return Classification(EmailKind.JOB_ALERT, "low", ["newsletter with job listings"])
+        return Classification(EmailKind.OTHER, "low", ["newsletter"])
     for kind, pattern in (
         (EmailKind.OFFER, _OFFER),
         (EmailKind.INTERVIEW, _INTERVIEW),
@@ -402,8 +461,6 @@ def classify(parsed: ParsedEmail) -> Classification:
         if ats:
             evidence.append(f"sent through {ats}")
         confidence = "high" if (in_subject or ats) else "medium"
-        if parsed.is_bulk and not ats:
-            confidence = "low"
         return Classification(kind, confidence, evidence, platform=ats, company_hint=company,
                               role_hint=role)  # fmt: skip
     if platform_for(parsed.sender_domain, {d: d for d in ASSESSMENT_DOMAINS}):
@@ -411,13 +468,8 @@ def classify(parsed: ParsedEmail) -> Classification:
             EmailKind.ASSESSMENT, "medium", [f"assessment platform: {parsed.sender_domain}"],
             company_hint=company, role_hint=role,
         )  # fmt: skip
-    if alert_platform:
-        return Classification(
-            EmailKind.JOB_ALERT, "medium", [f"alert sender: {alert_platform}"],
-            platform=alert_platform,
-        )  # fmt: skip
     hit = _RECRUITER.search(subject) or _RECRUITER.search(body[:5000])
-    if hit and not parsed.is_bulk:
+    if hit:
         return Classification(
             EmailKind.RECRUITER, "medium", [f'"{hit.group(0)}"'],
             company_hint=company, role_hint=role,
@@ -456,11 +508,18 @@ _TITLE_WORDS = re.compile(
 
 
 def alert_leads(parsed: ParsedEmail) -> list[Lead]:
-    """Generic lead extraction: links whose anchor text reads like a job title.
+    """Jobs listed in an alert. Platform parsers (built from the owner's own, private
+    samples) come first; otherwise links whose anchor text reads like a job title."""
+    platform = platform_for(parsed.sender_domain, ALERT_SENDERS)
+    parser = _PLATFORM_PARSERS.get(platform or "")
+    if parser is not None:
+        found = parser(parsed)
+        if found:
+            return found[:MAX_LEADS]
+    return _generic_leads(parsed)
 
-    Platform-specific parsers (company, location) are added from real samples; until then
-    a lead is a title and a link, which the owner can open themselves.
-    """
+
+def _generic_leads(parsed: ParsedEmail) -> list[Lead]:
     leads: dict[str, Lead] = {}
     for link in parsed.links:
         text = link.text
@@ -475,6 +534,113 @@ def alert_leads(parsed: ParsedEmail) -> list[Lead]:
         if len(leads) >= MAX_LEADS:
             break
     return list(leads.values())
+
+
+def _short(value: str | None, limit: int = 160) -> str | None:
+    value = re.sub(r"\s+", " ", value or "").strip(" |,-·")
+    return value[:limit] or None
+
+
+# Cutshort: one job per "Missed message from <company>?" reminder, in table cells:
+# <title> / at <company> via <workspace> / <locations> / <a> - <b> yrs / ₹<x>L - ₹<y>L / yr.
+# Links are click-tracking redirects, so no URL is kept; the job id is in a marker.
+_CS_AT = re.compile(r"^at (?P<company>.+?)(?: via .+)?$", re.IGNORECASE)
+_CS_JOBID = re.compile(r"csjobid-start-(?P<id>[0-9a-f]{24})-csjobid-end")
+_YEARS = re.compile(r"^\d{1,2}\s*(?:-|–|to)\s*\d{1,2}\s*(?:yrs?|years?)\b", re.IGNORECASE)
+_MONEY = re.compile(r"(?:₹|\$|€|£|INR|USD)\s?\d")
+
+
+def _cutshort(parsed: ParsedEmail) -> list[Lead]:
+    lines = parsed.lines
+    found = _CS_JOBID.search(parsed.text) or _CS_JOBID.search(" ".join(lines))
+    for i, line in enumerate(lines[1:], start=1):
+        match = _CS_AT.match(line)
+        if not match or not _TITLE_WORDS.search(lines[i - 1]):
+            continue
+        rest = lines[i + 1 : i + 5]
+        first = rest[0] if rest else ""
+        is_place = first and not (_YEARS.match(first) or _MONEY.search(first)
+                                  or _GENERIC_ANCHOR.match(first.lower()))  # fmt: skip
+        location = first if is_place else None
+        return [Lead(
+            title=_short(lines[i - 1]) or "", url="", company=_short(match.group("company")),
+            location=_short(location),
+            experience=_short(next((x for x in rest if _YEARS.match(x)), None)),
+            salary=_short(next((x for x in rest if _MONEY.search(x)), None)),
+            ref=f"cutshort:{found.group('id')}" if found else None,
+        )]  # fmt: skip
+    return []
+
+
+# foundit: "You're invited to apply for the <title> role at <company>" with labelled rows
+# (Job Title:, Experience:, Location:), or "Job | <company> | <title> (<a>-<b> yrs) | <mode>".
+# Its one job link signs the owner in automatically, so it is never kept.
+_FI_INVITE = re.compile(
+    r"invited to apply for (?:the )?(?P<title>.+?) role at (?P<company>.+?)[.!]?$", re.IGNORECASE
+)
+_FI_PIPE = re.compile(r"^(?:re:\s*)?job\s*\|\s*(?P<company>[^|]+?)\s*\|\s*(?P<title>[^|(]+?)"
+                      r"\s*(?:\((?P<exp>[^)]*)\))?\s*(?:\|\s*(?P<mode>[^|]+?))?"
+                      r"(?:\s*-\s*follow up \d+)?\s*$", re.IGNORECASE)  # fmt: skip
+
+
+def _labelled(lines: tuple[str, ...], label: str) -> str | None:
+    want = label.casefold()
+    for i, line in enumerate(lines):
+        head, _sep, tail = line.partition(":")
+        if head.strip().casefold() != want:
+            continue
+        if tail.strip():
+            return tail.strip()
+        return lines[i + 1] if i + 1 < len(lines) else None
+    return None
+
+
+def _foundit(parsed: ParsedEmail) -> list[Lead]:
+    subject = parsed.subject
+    invite = _FI_INVITE.search(subject)
+    if invite:
+        return [Lead(
+            title=_short(_labelled(parsed.lines, "Job Title") or invite.group("title")) or "",
+            url="", company=_short(invite.group("company")),
+            location=_short(_labelled(parsed.lines, "Location")),
+            experience=_short(_labelled(parsed.lines, "Experience")),
+        )]  # fmt: skip
+    pipe = _FI_PIPE.match(subject)
+    if pipe:
+        return [Lead(title=_short(pipe.group("title")) or "", url="",
+                     company=_short(pipe.group("company")), location=_short(pipe.group("mode")),
+                     experience=_short(pipe.group("exp")))]  # fmt: skip
+    return []
+
+
+# Wellfound digest cards: <title> / <company> / <size> Employees /
+# <salary> | <work mode>, <place> | <n> years of exp | <type>, then a "Learn More" link.
+_WF_COMPANY = re.compile(r"^(?P<company>.+?)\s*/\s*[\d,+\-– ]+\s*Employees$", re.IGNORECASE)
+_WF_EXP = re.compile(r"\b\d+\+?\s*years? of exp", re.IGNORECASE)
+
+
+def _wellfound(parsed: ParsedEmail) -> list[Lead]:
+    leads: list[Lead] = []
+    lines = parsed.lines
+    for i, line in enumerate(lines):
+        match = _WF_COMPANY.match(line)
+        if not match or i == 0:
+            continue
+        meta = lines[i + 1] if i + 1 < len(lines) else ""
+        parts = [p.strip() for p in meta.split("|")] if "|" in meta else []
+        salary = next((p for p in parts if _MONEY.search(p)), None)
+        exp = next((p for p in parts if _WF_EXP.search(p)), None)
+        place = next((p for p in parts if p not in (salary, exp) and "," in p), None)
+        leads.append(Lead(
+            title=_short(lines[i - 1]) or "", url="", company=_short(match.group("company")),
+            location=_short(place), experience=_short(exp), salary=_short(salary),
+        ))  # fmt: skip
+        if len(leads) >= MAX_LEADS:
+            break
+    return leads
+
+
+_PLATFORM_PARSERS = {"Cutshort": _cutshort, "foundit": _foundit, "Wellfound": _wellfound}
 
 
 def excerpt(text: str, limit: int = EXCERPT_CHARS) -> str:

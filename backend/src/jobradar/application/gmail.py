@@ -42,6 +42,7 @@ from jobradar.domain.email import (
     classify,
     excerpt,
     parse_rfc822,
+    platform_for,
 )
 from jobradar.domain.text import normalize_title
 from jobradar.domain.tracker import ACTIVE, AppStatus
@@ -108,6 +109,15 @@ class GmailStatus:
     last_error: str | None
     filters: dict[str, Any]
     pending_review: int
+
+
+@dataclass(frozen=True, slots=True)
+class ReclassifyResult:
+    checked: int
+    changed: int
+    withdrawn: int  # pending suggestions that no longer hold
+    became_other: int
+    leads: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,20 +313,9 @@ class GmailService:
     def sync(self, actor: Actor, *, max_messages: int = 200) -> SyncResult:
         """Download and classify new job-related messages since the last sync."""
         max_messages = max(1, min(max_messages, MAX_SYNC))
-        secrets_ = self._secrets()
-        client, refresh_token = secrets_
-        oauth = self._oauth_factory()
-        try:
-            tokens = oauth.refresh(client, refresh_token)
-        except OAuthError as exc:
-            self._set_state("invalid_grant" if exc.code in ("invalid_grant", "invalid_client")
-                            else "unreachable", str(exc))  # fmt: skip
-            raise GmailSetupError(str(exc)) from None
-        finally:
-            oauth.close()
+        mail = self._open_mail()
         status = self.status()
         query = build_query(status.filters, since=self._since(status))
-        mail = self._mail_factory(lambda: tokens.access_token)
         started = self._now()
         try:
             label_ids = self._label_ids(mail, status.filters.get("label"))
@@ -339,6 +338,77 @@ class GmailService:
             audit.record(session, actor, "gmail.synced", "gmail_account", "1",
                          listed=result.listed, stored=result.stored)  # fmt: skip
         return dataclasses.replace(result, purged_excerpts=purged)
+
+    def _open_mail(self) -> MailPort:
+        client, refresh_token = self._secrets()
+        oauth = self._oauth_factory()
+        try:
+            tokens = oauth.refresh(client, refresh_token)
+        except OAuthError as exc:
+            self._set_state("invalid_grant" if exc.code in ("invalid_grant", "invalid_client")
+                            else "unreachable", str(exc))  # fmt: skip
+            raise GmailSetupError(str(exc)) from None
+        finally:
+            oauth.close()
+        return self._mail_factory(lambda: tokens.access_token)
+
+    def reclassify(self, actor: Actor) -> ReclassifyResult:
+        """Label stored job emails again with the current rules (after a rules update).
+
+        Messages are downloaded again by id (bodies are never kept). Emails the owner has
+        already accepted or dismissed keep their decision; a pending suggestion that no
+        longer holds is withdrawn, and mail that turns out to be unrelated keeps only its id.
+        """
+        with self._sessions() as session:
+            rows = session.execute(
+                select(EmailMessage.id, EmailMessage.provider_id, EmailMessage.kind)
+                .where(EmailMessage.kind != "other",
+                       EmailMessage.review_state.in_(("pending", "none")))
+            ).all()  # fmt: skip
+        mail = self._open_mail()
+        changed = withdrawn = became_other = leads_found = 0
+        try:
+            for row_id, provider_id, old_kind in rows:
+                try:
+                    raw = mail.get_raw(provider_id)
+                    parsed = parse_rfc822(raw.raw)
+                except (GmailError, EmailParseError):
+                    continue
+                label = classify(parsed)
+                leads = [dataclasses.asdict(lead) for lead in alert_leads(parsed)] if (
+                    label.kind == EmailKind.JOB_ALERT) else []  # fmt: skip
+                leads_found += len(leads)
+                with transaction(self._sessions) as session:
+                    msg = session.get(EmailMessage, row_id, with_for_update=True)
+                    if msg is None or msg.review_state not in ("pending", "none"):
+                        continue
+                    if label.kind == EmailKind.OTHER:
+                        msg.kind, msg.confidence, msg.evidence, msg.leads = "other", "low", [], []
+                        msg.sender_address = msg.sender_name = msg.sender_domain = ""
+                        msg.subject, msg.excerpt, msg.suggested_status = "", None, None
+                        msg.platform = msg.company_hint = msg.role_hint = None
+                        withdrawn += msg.review_state == "pending"
+                        msg.review_state = "none"
+                        became_other += 1
+                        changed += 1
+                        continue
+                    suggested = label.suggested_status
+                    if msg.review_state == "pending" and suggested != msg.suggested_status:
+                        withdrawn += 1
+                        msg.review_state = "pending" if suggested else "none"
+                    changed += old_kind != label.kind.value
+                    msg.kind, msg.confidence = label.kind.value, label.confidence
+                    msg.evidence, msg.platform = label.evidence[:5], label.platform
+                    msg.company_hint, msg.role_hint = label.company_hint, label.role_hint
+                    msg.suggested_status, msg.leads = suggested, leads
+                    if _third_party_sender(parsed.sender_domain):
+                        msg.sender_name = ""
+        finally:
+            mail.close()
+        with transaction(self._sessions) as session:
+            audit.record(session, actor, "gmail.reclassified", "gmail_account", "1",
+                         checked=len(rows), changed=changed)  # fmt: skip
+        return ReclassifyResult(len(rows), changed, withdrawn, became_other, leads_found)
 
     def _since(self, status: GmailStatus) -> datetime:
         if status.last_sync_at is not None:
@@ -424,7 +494,9 @@ class GmailService:
                     .values(
                         id=uuid.uuid4(), provider_id=raw.id, thread_id=raw.thread_id,
                         received_at=received, sender_address=parsed.sender_address,
-                        sender_name=parsed.sender_name, sender_domain=parsed.sender_domain[:253],
+                        sender_name="" if _third_party_sender(parsed.sender_domain)
+                        else parsed.sender_name,
+                        sender_domain=parsed.sender_domain[:253],
                         subject=parsed.subject, kind=label.kind.value,
                         confidence=label.confidence, evidence=label.evidence[:5],
                         platform=label.platform, company_hint=label.company_hint,
@@ -693,3 +765,9 @@ def _view(session: Session, row: EmailMessage) -> EmailView:
         match_reason=row.match_reason, suggested_status=row.suggested_status,
         review_state=row.review_state, leads=list(row.leads or []), excerpt=row.excerpt,
     )  # fmt: skip
+
+
+def _third_party_sender(domain: str) -> bool:
+    """Job boards send recruiters' messages under the recruiter's own name; that name is
+    a third party's personal data and is not stored."""
+    return platform_for(domain, ALERT_SENDERS) is not None

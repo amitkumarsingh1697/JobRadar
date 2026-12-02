@@ -526,7 +526,8 @@ class Dispatcher:
         elif e.company_name:
             lines.append(f"Company: {e.company_name} (no single tracked job matched)")
         for lead in e.leads[:10]:
-            lines.append(f"• {lead.get('title')}")
+            extra = " · ".join(str(lead[k]) for k in ("company", "location") if lead.get(k))
+            lines.append(f"• {lead.get('title')}" + (f" · {extra}" if extra else ""))
         buttons: Buttons = []
         hexid = e.id.replace("-", "")
         if e.review_state == "pending" and e.job_id and e.suggested_status:
