@@ -1,0 +1,270 @@
+// Shapes returned by the JobRadar API (backend/src/jobradar/application/*View).
+
+export type Eligibility = "eligible" | "uncertain" | "rejected" | "unevaluated";
+export type IndiaEligibility = "confirmed" | "likely" | "unknown" | "excluded";
+export type RemoteType = "remote" | "hybrid" | "onsite" | "unknown";
+export type AppStatus =
+  | "new" | "shortlisted" | "applied" | "assessment" | "interview" | "offer" | "rejected"
+  | "skipped" | "withdrawn" | "closed" | "follow_up_due" | "no_response";
+
+export interface Salary {
+  raw?: string | null;
+  min?: string | number | null;
+  max?: string | number | null;
+  currency?: string | null;
+  period?: string | null;
+  kind?: string | null;
+}
+
+export interface Job {
+  id: string;
+  title: string;
+  company: string;
+  locations: string[];
+  remote_type: RemoteType;
+  posted_at: string | null;
+  posted_at_kind: string;
+  first_seen_at: string;
+  sources: string[];
+  url: string;
+  apply_url: string | null;
+  salary: Salary;
+  is_fixture: boolean;
+  eligibility: Eligibility;
+  priority: number | null;
+  india_eligibility: IndiaEligibility;
+  location_tier: number | null;
+  verification_state: string;
+  similar_ids: string[];
+  application_status: AppStatus | null;
+  experience_min: number | null;
+  experience_max: number | null;
+  seniority: string;
+  employment_type: string | null;
+}
+
+export interface Posting {
+  description: string;
+  tags: string[];
+  department: string | null;
+  employment_type: string | null;
+  seniority: string;
+  experience_min: number | null;
+  experience_max: number | null;
+  experience_evidence: string | null;
+  last_seen_at: string | null;
+  closed_at: string | null;
+}
+
+export interface FitnessComponent {
+  name: string;
+  score: number | null;
+  weight: number;
+  evidence: string[];
+}
+
+export interface PriorityPart {
+  score: number;
+  weight: number;
+  why: string;
+}
+
+export interface Explanation {
+  job_id: string;
+  eligibility: Eligibility;
+  reasons: string[];
+  uncertainties: string[];
+  flags: string[];
+  india_eligibility: IndiaEligibility;
+  india_evidence: { quote: string; source: string }[];
+  location_tier: number | null;
+  seniority: string;
+  experience: { min: number | null; max: number | null; evidence: string | null; ambiguous: boolean };
+  fitness: number | null;
+  fitness_coverage: number;
+  low_evidence: boolean;
+  fitness_components: FitnessComponent[];
+  priority: number;
+  priority_parts: Record<string, PriorityPart>;
+  confidence: string;
+  confidence_value: number;
+  confidence_missing: string[];
+  gaps: string[];
+  computed_at: string;
+  notes: string[];
+}
+
+export interface StatusEvent {
+  at: string;
+  from_status: AppStatus | null;
+  to_status: AppStatus;
+  actor: string;
+  note: string | null;
+}
+
+export interface Application {
+  job_id: string;
+  title: string;
+  company: string;
+  status: AppStatus;
+  status_changed_at: string;
+  applied_at: string | null;
+  follow_up_at: string | null;
+  apply_url: string | null;
+  history: StatusEvent[];
+}
+
+export type MaterialKind = "resume_in" | "resume_us" | "cover_letter";
+
+export interface Material {
+  id: string;
+  job_id: string;
+  job_title: string;
+  company: string;
+  kind: MaterialKind;
+  mode: string;
+  model: string | null;
+  status: string;
+  page_count: number | null;
+  page_limit: number;
+  render_checked: boolean;
+  path: string | null;
+  validation: Record<string, unknown>;
+  keyword_coverage: { covered?: string[]; in_profile_not_used?: string[]; not_in_profile?: string[] };
+  created_at: string | null;
+}
+
+export interface JobDetail {
+  job: Job;
+  posting: Posting;
+  explanation: Explanation;
+  application: Application | null;
+  materials: Material[];
+}
+
+export interface JobCounts {
+  top: number;
+  new: number;
+  review: number;
+  saved: number;
+  all: number;
+}
+
+export interface RunSource {
+  source_key: string;
+  status: string;
+  fetched: number;
+  normalized: number;
+  rejected: number;
+  deduplicated: number;
+  retained: number;
+  duration_ms: number;
+  requests: number;
+  error_kind: string | null;
+  error_detail: string | null;
+  skip_reason: string | null;
+}
+
+export interface Run {
+  id: string;
+  status: string;
+  trigger: string;
+  is_fixture: boolean;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  totals: Record<string, number | undefined>;
+  error_summary: string | null;
+  stages: [string, string, Record<string, unknown>][];
+  sources: RunSource[];
+  kind: string;
+  schedule_id: string | null;
+}
+
+export interface Task {
+  id: string;
+  kind: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  created_at: string;
+  finished_at: string | null;
+  result: Record<string, unknown> | null;
+  error: string | null;
+}
+
+export interface Session {
+  id: string;
+  username?: string;
+  created_at?: string;
+  expires_at?: string;
+}
+
+export interface DashboardSummary {
+  last_run: Run | null;
+  top_jobs: Job[];
+  applications_by_status: Partial<Record<AppStatus, number>>;
+  companies_by_status: Record<string, number>;
+}
+
+export interface Source {
+  key: string;
+  display_name: string;
+  enabled: boolean;
+  feasibility: string;
+  health: string;
+  last_success_at: string | null;
+}
+
+export type ScheduleKind = "pipeline" | "company_discovery" | "gmail_sync" | "backup";
+
+export interface Schedule {
+  id: string;
+  name: string;
+  kind: ScheduleKind;
+  cron: string;
+  timezone: string;
+  enabled: boolean;
+  next_run_at: string | null;
+  last_run_id: string | null;
+  params: { sources?: string[]; max_probes?: number } & Record<string, unknown>;
+}
+
+export interface ScheduleEvent {
+  at: string;
+  kind: string;
+  run_id: string | null;
+  detail: string | null;
+}
+
+export interface Email {
+  id: string;
+  received_at: string;
+  sender: string;
+  sender_domain: string;
+  subject: string;
+  kind: string;
+  confidence: string;
+  evidence: string[];
+  platform: string | null;
+  company_hint: string | null;
+  company_id: string | null;
+  company_name: string | null;
+  job_id: string | null;
+  job_title: string | null;
+  match_reason: string | null;
+  suggested_status: AppStatus | null;
+  review_state: string;
+  leads: Record<string, unknown>[];
+  excerpt: string | null;
+}
+
+export interface GmailStatus {
+  status: string; // not_configured | connected | needs_reconnect | ...
+  email: string | null;
+  fingerprint: string | null;
+  connected_at: string | null;
+  last_sync_at: string | null;
+  last_sync_count: number | null;
+  last_error: string | null;
+  filters: { senders?: string[]; label?: string | null; lookback_days?: number } & Record<string, unknown>;
+  pending_review: number;
+}

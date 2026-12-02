@@ -186,6 +186,22 @@ JR_TEST_DATABASE_URL=postgresql+psycopg://...@localhost:5432/jobradar_test uv ru
 
 Integration tests need a real PostgreSQL (`JR_TEST_DATABASE_URL`); they are skipped otherwise.
 
+### Web app (`frontend/`)
+
+React + TypeScript + Vite + Tailwind. The built files are committed into
+`backend/src/jobradar/interfaces/api/static/`, so running JobRadar needs no Node: after
+`git pull`, restart `jobradar api`. Node 22 is only needed to change the UI:
+
+```bash
+cd frontend
+npm ci
+npm run dev                 # http://localhost:5173, API calls proxied to 127.0.0.1:8765
+npm run lint && npm test
+npm run build               # type check + build into the backend's static folder; commit it
+```
+
+CI fails when the committed build doesn't match the source.
+
 ## Privacy
 
 This repository is public. Never commit secrets, `.env` files, your resume, profile data,
