@@ -76,7 +76,7 @@ Phase 0 date: 30 Nov – 1 Dec 2026. Status: **approved by the owner on 1 Dec 20
 | Common Crawl seeding, LLM company classification, GitHub signals | Terms or value not yet established |
 | Prometheus/Grafana stack | `/metrics` exposed; dashboards optional |
 | Sentry | Requires approval |
-| Apply-assist (Phase 8) | Disabled by default per spec. Needs separate approval. |
+| Apply-assist (Phase 8) | Built after the owner approved it (2026-12-02). Disabled by default; fills forms, never submits ([PHASE8_REPORT](PHASE8_REPORT.md)). |
 | Local LLM tuning | Supported by the adapter; quality evaluation later |
 
 ## 5. Implementation order (phase plan)
@@ -91,7 +91,7 @@ Phase 0 date: 30 Nov – 1 Dec 2026. Status: **approved by the owner on 1 Dec 20
 | **5 — Web UI** | All screens per SCREEN_SPECS, UI pairing flow, companies UI | Playwright core flows + axe, desktop and mobile |
 | **6 — Gmail** | OAuth (Personal), label/sender filters, alert parsers, reply classification, thread mapping, review workflow, weekly insights | Fixture + owner-authorized integration; read-only proven |
 | **7 — Hardening** | Backups/restore test, redaction audit, metrics, rate limits, security review, dependency review, failure handling, fresh-server and Tailscale guide verification, retention/deletion | Restore works; no known critical issues; limitations listed |
-| **8 — Apply assist (optional)** | Only after separate approval | — |
+| **8 — Apply assist (optional)** | Approved 2026-12-02 | [PHASE8_REPORT](PHASE8_REPORT.md) |
 
 Each phase ends with the spec §16 report and a stop for approval.
 

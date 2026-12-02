@@ -33,8 +33,9 @@ export function useSetPref() {
       api.patch<{ revision: number; preferences: Prefs }>("/preferences", { path, value }),
     onSuccess: (r, v) => {
       qc.setQueryData<PrefsResponse>(keys.prefs, (old) => (old ? { ...old, revision: r.revision, preferences: r.preferences } : old));
-      toast.success(`${v.label} saved`, { description: "Open jobs were re-scored with the new setting." });
-      for (const k of [keys.jobsAll, ["job"], ["jobCounts"], keys.summary]) void qc.invalidateQueries({ queryKey: k });
+      const scoring = !/^(alerts|apply_assist)\./.test(v.path);
+      toast.success(`${v.label} saved`, scoring ? { description: "Open jobs were re-scored with the new setting." } : undefined);
+      for (const k of [keys.jobsAll, ["job"], ["jobCounts"], keys.summary, ["assist"]]) void qc.invalidateQueries({ queryKey: k });
     },
     onError: (e, v) => toast.error(`Could not save ${v.label.toLowerCase()}`, { description: errorMessage(e) }),
   });

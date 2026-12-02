@@ -25,6 +25,8 @@ dependencies = [
   "uvicorn==0.55.0",
   "croniter==6.2.4",
   "cryptography==50.0.2",
+  # Apply assist (Phase 8) drives a visible browser window on the owner's computer.
+  "playwright==1.63.0",
 ]
 
 [project.scripts]

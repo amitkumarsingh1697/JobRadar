@@ -800,6 +800,8 @@ class Material(Base):
     )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
+    # Set when the owner marks the document as reviewed; apply assist uses only these.
+    reviewed_at: Mapped[datetime | None] = _ts(nullable=True)
     __table_args__ = (
         CheckConstraint("kind IN ('resume_in','resume_us','cover_letter')", name="kind"),
         CheckConstraint("mode IN ('approved','tailored')", name="mode"),
@@ -1095,4 +1097,38 @@ class EmailMessage(Base):
         Index("ix_email_message_thread_id", "thread_id"),
         Index("ix_email_message_review_state", "review_state"),
         Index("ix_email_message_job_id", "job_id"),
+    )
+
+
+class ApplyAssistRun(Base):
+    """One apply-assist session (Phase 8): a form opened and filled, never submitted."""
+
+    __tablename__ = "apply_assist_run"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    resume_material_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("material.id", ondelete="SET NULL"), nullable=True
+    )
+    cover_letter_material_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("material.id", ondelete="SET NULL"), nullable=True
+    )
+    ats: Mapped[str] = mapped_column(String(20))
+    form_url: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    actor_kind: Mapped[str] = mapped_column(String(20))
+    filled: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    left_for_you: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    final_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    screenshot_path: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    ready_at: Mapped[datetime | None] = _ts(nullable=True)
+    finished_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued','running','ready','needs_you','closed','failed')",
+            name="status",
+        ),
+        CheckConstraint("ats IN ('greenhouse','lever','ashby')", name="ats"),
+        Index("ix_apply_assist_run_job_id", "job_id"),
     )

@@ -33,6 +33,7 @@ export const keys = {
   gmail: ["gmail"] as const,
   emails: (review: string) => ["emails", review] as const,
   task: (id: string) => ["task", id] as const,
+  assist: (jobId: string) => ["assist", jobId] as const,
 };
 
 export const useSession = () =>

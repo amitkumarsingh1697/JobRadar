@@ -704,3 +704,17 @@ def test_generation_result_is_delivered_or_explained(svc: Services) -> None:
     pending = svc.notifications.pending()
     # FakeMaterials returns material "m1", which does not exist: the owner is told.
     assert pending and pending[0].kind == "text"
+
+
+def test_apply_assist_from_telegram(svc: Services) -> None:
+    _link(svc)
+    job = _job(svc)
+    d = Dispatcher(svc)
+    assert "/assist" in _texts(d.handle(_msg("/help")))
+    assert "No documents" in _texts(d.handle(_msg(f"/reviewed {job[:8]}")))
+    assert "pply assist is off" in _texts(d.handle(_msg(f"/assist {job[:8]}")))
+    svc.preferences.set_value(CLI, "apply_assist.enabled", "true")
+    # A job pasted as text has no application link, so there is nothing to open.
+    assert "o application link" in _texts(d.handle(_msg(f"/assist {job[:8]}")))
+    assert "No apply assist" in _texts(d.handle(_msg(f"/assist {job[:8]} stop")))
+    assert "Usage" in _texts(d.handle(_msg("/assist")))

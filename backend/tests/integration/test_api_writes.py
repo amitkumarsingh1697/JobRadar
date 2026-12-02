@@ -63,6 +63,9 @@ def _post(c: TestClient, path: str, body: Any = None) -> Any:
         ("patch", "/preferences"),
         ("post", "/companies"),
         ("post", f"/companies/{uuid.uuid4()}/decision"),
+        ("post", f"/jobs/{uuid.uuid4()}/apply-assist"),
+        ("post", f"/apply-assist/{uuid.uuid4()}/stop"),
+        ("post", f"/materials/{uuid.uuid4()}/review"),
     ],
 )
 def test_writes_need_csrf_and_a_session(app_svc: Services, method: str, path: str) -> None:
@@ -73,7 +76,17 @@ def test_writes_need_csrf_and_a_session(app_svc: Services, method: str, path: st
 
 
 @pytest.mark.parametrize(
-    "path", ["/schedules", f"/schedules/{uuid.uuid4()}", "/preferences", f"/tasks/{'a' * 32}"]
+    "path",
+    [
+        "/schedules",
+        f"/schedules/{uuid.uuid4()}",
+        "/preferences",
+        f"/tasks/{'a' * 32}",
+        "/apply-assist",
+        f"/apply-assist/{uuid.uuid4()}",
+        f"/apply-assist/{uuid.uuid4()}/screenshot",
+        f"/jobs/{uuid.uuid4()}/apply-assist",
+    ],
 )
 def test_reads_need_a_session(app_svc: Services, path: str) -> None:
     with TestClient(create_app(app_svc), base_url=ORIGIN) as c:
@@ -407,3 +420,22 @@ def test_gmail_api_status_filters_and_validation(owner: TestClient) -> None:
     assert owner.get(f"{API}/emails/not-a-uuid").status_code == 422
     assert _post(owner, f"/emails/{uuid.uuid4()}/dismiss").status_code == 404
     assert _post(owner, f"/emails/{uuid.uuid4()}/accept", {"status": "<script>"}).status_code == 404
+
+
+def test_apply_assist_api(owner: TestClient, app_svc: Services) -> None:
+    job = _job(app_svc)
+    r = owner.get(f"{API}/jobs/{job}/apply-assist")
+    assert r.status_code == 200
+    ready = r.json()["readiness"]
+    assert ready["enabled"] is False and ready["resumes"] == [] and ready["active"] is None
+    r = _post(owner, f"/jobs/{job}/apply-assist", {})
+    assert r.status_code == 422 and "off" in r.json()["error"]["message"]
+    r = _post(owner, f"/jobs/{job}/apply-assist", {"resume_id": "nope"})
+    assert r.status_code == 422
+    r = _post(owner, f"/jobs/{job}/apply-assist", {"extra": 1})
+    assert r.status_code == 422
+    assert owner.get(f"{API}/apply-assist").json()["items"] == []
+    assert owner.get(f"{API}/apply-assist/{uuid.uuid4()}").status_code == 404
+    assert owner.get(f"{API}/apply-assist/{uuid.uuid4()}/screenshot").status_code == 404
+    assert _post(owner, f"/apply-assist/{uuid.uuid4()}/stop").status_code == 404
+    assert _post(owner, f"/materials/{uuid.uuid4()}/review", {"reviewed": True}).status_code == 404

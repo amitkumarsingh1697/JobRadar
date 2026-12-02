@@ -96,6 +96,15 @@ class GenerateIn(_Body):
     force: bool = False
 
 
+class AssistIn(_Body):
+    resume_id: uuid.UUID | None = None
+    cover_letter_id: uuid.UUID | None = None
+
+
+class ReviewIn(_Body):
+    reviewed: bool = True
+
+
 class ScheduleIn(_Body):
     name: str = Field(min_length=1, max_length=80)
     kind: str = Field(pattern=r"^(pipeline|company_discovery)$")
@@ -480,6 +489,48 @@ def create_app(services: Services) -> FastAPI:
     def materials_generate(job_id: uuid.UUID, body: GenerateIn, session: Owner) -> dict[str, Any]:
         view = services.worker.generate(actor(session), str(job_id), body.kind, force=body.force)
         return {"task": jsonable_encoder(view)}
+
+    @app.post(f"{API}/materials/{{material_id}}/review")
+    def material_review(material_id: uuid.UUID, body: ReviewIn, session: Owner) -> dict[str, Any]:
+        view = services.materials.mark_reviewed(actor(session), str(material_id), body.reviewed)
+        return {"material": jsonable_encoder(view)}
+
+    # ----------------------------------------------------------- apply assist
+
+    @app.get(f"{API}/jobs/{{job_id}}/apply-assist")
+    def assist_readiness(job_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return {"readiness": jsonable_encoder(services.apply_assist.readiness(str(job_id)))}
+
+    @app.post(f"{API}/jobs/{{job_id}}/apply-assist", status_code=202)
+    def assist_start(job_id: uuid.UUID, body: AssistIn, session: Owner) -> dict[str, Any]:
+        view = services.apply_assist.start(
+            actor(session),
+            str(job_id),
+            str(body.resume_id) if body.resume_id else None,
+            str(body.cover_letter_id) if body.cover_letter_id else None,
+        )
+        return {"assist": jsonable_encoder(view)}
+
+    @app.get(f"{API}/apply-assist")
+    def assist_recent(
+        session: Owner, limit: Annotated[int, Query(ge=1, le=100)] = 20
+    ) -> dict[str, Any]:
+        return {"items": jsonable_encoder(services.apply_assist.recent(limit))}
+
+    @app.get(f"{API}/apply-assist/{{assist_id}}")
+    def assist_get(assist_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return {"assist": jsonable_encoder(services.apply_assist.get(str(assist_id)))}
+
+    @app.post(f"{API}/apply-assist/{{assist_id}}/stop")
+    def assist_stop(assist_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        view = services.apply_assist.stop(actor(session), str(assist_id))
+        return {"assist": jsonable_encoder(view)}
+
+    @app.get(f"{API}/apply-assist/{{assist_id}}/screenshot")
+    def assist_screenshot(assist_id: uuid.UUID, session: Owner) -> FileResponse:
+        return FileResponse(
+            services.apply_assist.screenshot_path(str(assist_id)), media_type="image/png"
+        )
 
     # -------------------------------------------------------------- schedules
 
