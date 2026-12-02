@@ -26,7 +26,7 @@ createRoot(root).render(
             classNames: {
               toast: "!bg-surface-1 !border-border !text-fg !shadow-overlay !rounded-md !text-sm",
               description: "!text-muted",
-              actionButton: "!bg-accent !text-accent-fg !rounded-sm",
+              actionButton: "!bg-accent-solid !text-accent-fg !rounded-sm",
             },
           }}
         />
