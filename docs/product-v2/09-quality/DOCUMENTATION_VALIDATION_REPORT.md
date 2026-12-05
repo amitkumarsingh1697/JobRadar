@@ -1,0 +1,66 @@
+# Documentation Validation Report
+
+Date: 5 Dec 2026 · Scope: every Markdown file under `docs/product-v2/` · Tool: [`tools/validate_docs.py`](../../../tools/validate_docs.py) (standard library; Mermaid parsing optional through Playwright).
+
+## 1. How to run
+
+```text
+python3 tools/validate_docs.py
+# full Mermaid parsing (needs Playwright and a local copy of mermaid.min.js, v11):
+NODE_PATH=$(npm root -g) python3 tools/validate_docs.py --mermaid-js /path/to/mermaid.min.js
+```
+
+The script exits non-zero on any error, so it can run in CI (TC-REL-04, Gate 6 criterion G6-10).
+
+## 2. Result
+
+**PASS — 0 errors, 0 warnings** (final run, with full Mermaid parsing).
+
+| Check | Scope | Result |
+|---|---|---|
+| Relative links resolve | 247 links in 53 files | All resolve |
+| Anchors exist (GitHub slug rules) | Every `#anchor` link | All exist |
+| JSON examples parse | 16 `json` blocks (API specification, error catalogue, Telegram spec) | All valid |
+| Mermaid syntax | 31 diagrams (flowchart, sequence, ER, state, journey, gantt) | All parse with Mermaid 11 in headless Chromium |
+| Identifier definitions unique | PRD 191, US 99, AT 36, TC 228, API 135, SCR 28, WF 10, ADR-V2 20 | No duplicates |
+| Identifier references defined | ≈ 2,780 references (ranges such as `TC-ISO-01..05` expanded) | All defined |
+| Section references (`DOC §n`) | 182 references to numbered headings in v2 documents | All resolve |
+| Every requirement has tests | 191 / 191 requirements | All have ≥ 1 `AT-*`/`TC-*` that exists |
+| Every requirement in the traceability matrix | 191 / 191 | Complete, no extra rows |
+| Matrix modules exist in MODULE_DESIGN | All module names | All defined |
+| Matrix entities exist in DATA_MODEL | All table names and `candidate_*`-style groups | All defined |
+
+## 3. Problems found and fixed during validation
+
+| Problem | Fix |
+|---|---|
+| Five Mermaid sequence diagrams used `;` inside message text (Mermaid treats it as a statement break) | Replaced with commas (BACKGROUND_WORKFLOWS, TDD, DATA_RETENTION, TELEGRAM_BOT_SPECIFICATION) |
+| Invalid Mermaid edge syntax `-.x.->` in MODULE_DESIGN | Labelled dotted edges ("forbidden") |
+| Traceability matrix linked to the validator with a wrong relative path | Corrected |
+| Module names `frontend.shell`, `frontend.onboarding`, `frontend.landing` used in the matrix but not defined | Added to MODULE_DESIGN |
+| Two section references pointed to non-existent sections (a "section 5" in THIRD_PARTY_INTEGRATIONS and a "section 4.10" in EMPLOYER_DISCOVERY) | Corrected to §3 and "§4, step 10" |
+| Tables `host_rate` and `api_idempotency` used by designs but missing from DATA_MODEL and the migration plan | Added to DATA_MODEL §13, ownership summary and migrations 0015 / 0011 |
+| RLS scheduled in migration 0021 although Gate 1 (V2-1) requires it | RLS moved into 0013 (and into each later revision that creates a user-owned table); 0021 renamed and migrations renumbered so numbers follow phase order (0019 search, 0020 delivery, 0021 saas_accounts) |
+| Table count stated as 36; the ORM defines 45 tables | Corrected in CURRENT_ARCHITECTURE and TDD |
+| TDD said "≈ 120 endpoints"; the specification defines 135 | Corrected |
+| Backup retention stated as "≤ 35 days" in one place and "monthly snapshots 6 months" in another | Aligned (DATA_RETENTION principle 3, PRIVACY_AND_CONSENT §5) and added the rule that a restore re-applies completed deletions |
+| Security doc proposed Argon2id and a new cookie name, contradicting the current code and API_CONVENTIONS | Aligned to the code: scrypt (N=2^16) kept, cookie `jr_session` kept |
+| Release plan let R2 (200 invited users) start without redistribution permission reviews | R2 now requires Gate 4 in full (G4-7) |
+
+## 4. Manual consistency review
+
+Checked by reading, not by script:
+
+- Vocabulary: lifecycle states, match bands, salary statuses and remote scopes are used as defined in CANONICAL_DEFINITIONS.
+- Self-hosted continuity: every document that changes behaviour states the self-hosted effect (PRD-MODE-*, DEPLOYMENT_ARCHITECTURE §2, USER_JOURNEYS G).
+- Proposed vs existing: all `/api/v2` endpoints, new tables and new modules are labelled proposed/new; existing behaviour is cited from the code.
+- No personal data: no resume content, compensation, contact details, tokens or account identifiers of the owner appear in the set (pattern scan for emails, bot tokens, API keys and the owner's figures).
+- robots.txt is never presented as permission (SOURCE_GOVERNANCE, THREAT_MODEL T-21, RELEASE_GATES G4-2).
+
+## 5. Limits of this validation
+
+- The validator checks structure and references, not whether a design is right. Designs are reviewable proposals.
+- Numeric targets marked *(hypothesis)* (workload, plan limits, quality thresholds, estimates) are not validated data.
+- Legal statements are engineering intent, not legal advice; counsel review is a Gate 6 criterion.
+- Risk (`RK-`), threat (`T-`), gate (`G`), dependency (`X-`) and question (`Q`) ids are checked by reading only.
+- Product code was not changed or executed for this documentation set, apart from running the existing backend unit tests once during the architecture assessment (599 passed). Integration tests were not run (no PostgreSQL in the assessment environment).

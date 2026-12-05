@@ -410,3 +410,4 @@ are in [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and [docs/SCREEN_SPECS.md]
 | Telegram | [TELEGRAM_SETUP](docs/TELEGRAM_SETUP.md), [TELEGRAM_INTERFACE](docs/TELEGRAM_INTERFACE.md) |
 | Security and testing | [SECURITY](docs/SECURITY.md), [TEST_STRATEGY](docs/TEST_STRATEGY.md), [API_CONVENTIONS](docs/API_CONVENTIONS.md) |
 | Web app | [DESIGN_SYSTEM](docs/DESIGN_SYSTEM.md), [SCREEN_SPECS](docs/SCREEN_SPECS.md), [UI_SITEMAP](docs/UI_SITEMAP.md) |
+| v2 plan: SaaS-ready evolution (proposed; self-hosted mode stays as is) | [docs/product-v2](docs/product-v2/README.md): PRD, TDD, data model, API, security, roadmap, release gates |
