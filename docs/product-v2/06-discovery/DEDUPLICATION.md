@@ -1,0 +1,54 @@
+# Deduplication
+
+> Decision: ADR-V2-013. Existing code: `domain/dedupe.py` (fuzzy candidates ≥ 90, never auto-merge), `ux_job_canonical_url_hash`, `source_job_identity`. Requirements: PRD-JOB-005…007. Tests: AT-13, AT-14, `TC-DEDUP-*`.
+
+## 1. Layers
+
+| Layer | Key | Action | Example |
+|---|---|---|---|
+| L1 source identity | `(provider, source_job_id)` | Same job (update) | Greenhouse id 4012345 seen again |
+| L2 canonical URL | sha256 of canonicalized apply/posting URL (tracking params stripped, host lowercased, trailing slash removed — existing `domain/urls.py`) | Merge into existing job | Same Lever URL found via Himalayas and Lever |
+| L3 requisition | `(employer_id, requisition_id)` | Merge | ATS requisition "R-10293" on both the employer's Greenhouse board and an employer feed |
+| L4 cross-source link | Aggregator record whose apply URL resolves (redirect chain, existing safe fetch) to an L2 key | Merge | Remotive → company Ashby URL |
+| L5 fuzzy | Same employer; title token-set ratio, location overlap, description shingle Jaccard | **Candidate only** (`dedupe_candidate`), admin review | "Senior Backend Engineer" vs "Sr. Backend Engineer (Payments)" same city |
+
+L1–L4 are deterministic and automatic. L5 never merges automatically.
+
+## 2. Canonicalization
+
+- URL: scheme https, lowercase host, drop `utm_*`, `gh_src`, `lever-source`, `ref`, `source`, fragment; keep path and job-identifying query params per provider allowlist.
+- Title: `normalized_title` (DATA_NORMALIZATION §2.1).
+- Description shingles: 5-word shingles over the first 2,000 normalized characters; MinHash (128 permutations) stored for candidate search.
+
+## 3. Fuzzy candidate scoring (L5)
+
+```python
+def similarity(a, b) -> float:
+    if a.employer_id != b.employer_id:
+        return 0.0                                     # never across employers
+    title = token_set_ratio(a.norm_title, b.norm_title) / 100
+    loc = 1.0 if overlap(a.countries_cities, b.countries_cities) else (0.5 if overlap(a.countries, b.countries) else 0.0)
+    desc = minhash_jaccard(a.shingles, b.shingles)
+    seniority_conflict = a.seniority != b.seniority and "unknown" not in (a.seniority, b.seniority)
+    score = 100 * (0.45 * title + 0.20 * loc + 0.35 * desc)
+    return 0.0 if seniority_conflict else score
+```
+
+Candidate threshold 90 (existing constant). Blocking: compare only jobs with the same employer and first-seen within 60 days.
+
+## 4. Distinct jobs that look similar (must not merge)
+
+- Same title in different cities with different requisition ids → distinct (L3 says so; L5 location score drops).
+- Same title, different seniority ("Software Engineer II" vs "Senior Software Engineer") → distinct (seniority conflict).
+- Re-posted job after closure with a new requisition id → new job; the UI may show "similar to a role closed on …".
+- Multi-location single requisition → one job with several `job_location` rows.
+
+## 5. Merge mechanics
+
+- Survivor = oldest `first_seen_at`; losers' `job_source_record`/`job_source_identity` rows move to the survivor; `job_event(kind='merged')` on both; loser row kept 30 days with `merged_into_id` for redirects, then deleted.
+- User data: `job_match`, `application`, saved state move to the survivor (if both exist for a user, keep the one with an application, else the higher stage).
+- Split (undo): admin action re-creates the loser from its source records (events allow reconstruction).
+
+## 6. Display-level grouping
+
+Even without a merge, the feed groups near-duplicates (same employer, title ratio ≥ 95, same country) into one card with "2 listings" (existing behaviour from Phase 4d), so users are not shown visual duplicates while the review queue is pending.
