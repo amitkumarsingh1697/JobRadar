@@ -13,6 +13,8 @@
 5. Republish the minimum: title, employer, location, compensation facts, dates, a short extract (≤ 300 characters) and the official link. Full descriptions are shown only when the provider's terms allow display; otherwise the UI links out.
 6. Attribution as each provider requires (`source_provider.attribution_text`, existing field).
 
+**Owner decision (DEC-11, 6 Dec 2026).** Publicly accessible job listings are not assumed free to collect, store or redistribute. Sources follow documented APIs, applicable terms, contractual restrictions and rate limits. Any source whose terms are unclear, or restrict commercial aggregation or redistribution, is set to `needs_legal_review` and is not collected for SaaS users until counsel has reviewed it and the owner has approved it. Restrictions are never bypassed. Legal consultation starts in V2-3, before source collection expands.
+
 ## 2. Assessment checklist (per provider, and per employer source where relevant)
 
 | # | Question | Evidence recorded |

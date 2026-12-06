@@ -21,6 +21,8 @@ Status: **Proposed**. A gate passes only when **every** criterion below is met a
 | G1-4 | Cross-tenant suite: 0 failures with two synthetic users across every user-owned endpoint | AT-25, TC-ISO-01..03 |
 | G1-5 | RLS enabled on every user-owned table that exists at this phase; app role has `NOBYPASSRLS` (checked by test querying `pg_class.relrowsecurity`) | TC-ISO-05 |
 | G1-6 | No secrets or personal profile data in the repository (secret scan clean) | CI secret-scan job |
+| G1-7 | Auth security review of the v1 auth code completed before SaaS registration endpoints merge; all high/critical findings closed (DEC-02) | TC-SEC-15, review report |
+| G1-8 | Edition boundary holds: in `saas` mode Gmail, apply assist and materials are absent; in `self_hosted` mode they still work (DEC-12, [EDITIONS](../02-architecture/EDITIONS.md)) | TC-MODE-06, existing Gmail/apply-assist tests |
 
 ## Gate 2 — Candidate intelligence quality
 
@@ -80,11 +82,12 @@ Status: **Proposed**. A gate passes only when **every** criterion below is met a
 | G6-2 | Counsel sign-off on terms, privacy policy, DPAs, source permissions | TC-REL-01, TC-REL-02 |
 | G6-3 | Load test at the modelled load meets PRD-NFR-002 | TC-PERF-01 report |
 | G6-4 | SLO dashboards and alerts live for 14 days in beta with no unacknowledged SEV-2 | [OBSERVABILITY](../10-operations/OBSERVABILITY.md) export |
-| G6-5 | Restore drill within RTO ≤ 4 h and RPO ≤ 15 min; deletions re-applied after restore | Drill record |
+| G6-5 | Restore drill meets the RTO/RPO of the hosting stage in use ([INCIDENT_RESPONSE_AND_RECOVERY](../10-operations/INCIDENT_RESPONSE_AND_RECOVERY.md) §4: Stage B ≤ 4 h / ≤ 15 min; Stage A ≤ 8 h / ≤ 24 h, which Amit must accept for public beta); deletions re-applied after restore | Drill record |
 | G6-6 | Incident process tabletop completed; status page live | TC-REL-03 |
-| G6-7 | Plans and limits enforced; quota exhaustion returns `quota_exceeded` and is visible in UI and bot | TC-BILL-* |
-| G6-8 | Accessibility (PRD-UX-005): axe reports 0 violations on all SCR screens in light and dark themes; keyboard-only paths for onboarding, feed, job detail and tracker | TC-UX-* |
-| G6-9 | Cost per weekly active user measured for 4 weeks and within the budget the owner sets | Cost dashboard |
+| G6-7 | Free beta plan and fair-use limits enforced for every user, with no checkout routes (DEC-07); quota exhaustion returns `quota_exceeded` and is visible in UI and bot | TC-BILL-*, TC-BILL-06 |
+| G6-8 | Accessibility (PRD-UX-005, PRD-UX-010): dark theme is the default; axe reports 0 violations on all SCR screens in dark and light themes; keyboard-only paths for onboarding, feed, job detail and tracker | TC-UX-* |
+| G6-9 | Monthly cost by category tracked for 4 weeks and within ₹5,000/month, or a higher amount Amit approved in writing (DEC-06); cost per weekly active user reported | TC-OPS-06, TC-OPS-07, cost report |
+| G6-12 | Every Approval Required item this release depends on (OWNER_DECISIONS §2: hosting, domain and bot username, AI provider if used, repository visibility, counsel, pen test spend) is recorded as approved by Amit | [OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md) change log |
 | G6-10 | All S1 scenarios AT-01..AT-36 pass; traceability check passes (every MVP and Beta requirement has passing tests) | CI + `tools/validate_docs.py` |
 | G6-11 | Self-hosted mode: AT-31 passes on the release candidate | CI + owner check |
 

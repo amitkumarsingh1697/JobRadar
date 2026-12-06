@@ -18,6 +18,8 @@
 | TC-MODE-03 | API contract | negative | SaaS-only endpoints return 404 not_available_in_mode in self-hosted and vice versa (registration, Gmail, apply assist) | PRD-MODE-002 |
 | TC-MODE-04 | Integration | positive | Gmail sync, apply assist and materials tests (existing suites) pass unchanged in self-hosted mode on the v2 schema | PRD-MODE-004 |
 | TC-MODE-05 | Performance | boundary | Self-hosted api + worker + PostgreSQL resident memory ≤ 2 GB with 50k jobs (LLM excluded) | PRD-NFR-007 |
+| TC-MODE-06 | Integration | negative | In saas mode: Gmail/apply-assist/materials endpoints return 404 not_available_in_mode, onboarding and nav omit them, bot commands /gmail /assist /materials are absent, and no Google OAuth scope is configured | PRD-MODE-005 |
+| TC-MODE-07 | Unit | positive | Changing JR_BRAND_* settings changes product name, support address and bot username in web, emails and bot texts without code changes | PRD-MODE-006 |
 
 #### MIG
 
@@ -82,6 +84,7 @@
 | TC-PRIV-04 | Unit | negative | LLM cache key includes user id for private tasks; cross-user cache hit impossible | PRD-PRIV-002 |
 | TC-PRIV-05 | Integration | positive | Retention task deletes/clears each class at its boundary (time-travel test) | PRD-PRIV-003 |
 | TC-PRIV-06 | Unit | negative | Log redaction for emails, tokens, resume text samples (extends existing test_logging_redaction) | PRD-PRIV-004 |
+| TC-PRIV-07 | Integration | negative | With no approved provider configured, SaaS extraction makes zero external AI calls and still produces a profile deterministically | PRD-PRIV-006 |
 
 #### RES
 
@@ -161,7 +164,7 @@
 | ID | Level | Kind | Scenario | Requirements |
 |---|---|---|---|---|
 | TC-SRC-01 | Integration | positive | Register source: config validated by adapter schema; status under_review | PRD-SOURCE-001 |
-| TC-SRC-02 | Integration | negative | Source with permission unknown/prohibited/manual_only is never scheduled | PRD-SOURCE-002, PRD-COMP-001 |
+| TC-SRC-02 | Integration | negative | Source with permission unknown/prohibited/manual_only (or needs_legal_review in saas mode) is never scheduled | PRD-SOURCE-002, PRD-COMP-001 |
 | TC-SRC-03 | Integration | boundary | Permission review expiry pauses the source; warning 30 days before | PRD-SOURCE-002 |
 | TC-SRC-04 | Unit | positive | ATS detection from URLs and embeds for each supported and unsupported provider | PRD-SOURCE-003 |
 | TC-SRC-05 | Integration | positive | Board 404 twice → rediscovery; new ATS source proposed; old jobs not closed | PRD-SOURCE-004 |
@@ -341,6 +344,7 @@
 | TC-SEC-12 | Security | negative | Bot token rotation procedure works without downtime | PRD-TELEGRAM-001 |
 | TC-SEC-13 | Security | negative | Forged Telegram update with valid shape but wrong secret ignored | PRD-TELEGRAM-004 |
 | TC-SEC-14 | Manual | negative | External penetration test report: no open critical/high | PRD-SEC-009 |
+| TC-SEC-15 | Manual | positive | Auth security review report exists for the v1 auth code; all high/critical findings closed before registration endpoints merge | PRD-SEC-010 |
 
 #### BILL
 
@@ -351,6 +355,7 @@
 | TC-BILL-03 | Static | negative | Import-linter: core modules do not import billing/plan names | PRD-BILL-003 |
 | TC-BILL-04 | Integration | positive | Hosted checkout webhook updates subscription (later) | PRD-BILL-004 |
 | TC-BILL-05 | Integration | positive | Free plan can export, delete, change password, receive account emails | PRD-BILL-005 |
+| TC-BILL-06 | Integration | positive | Beta mode: all users on the beta plan, no checkout routes, limits identical for every user and visible in UI and bot | PRD-BILL-006 |
 
 #### ADM
 
@@ -371,6 +376,8 @@
 | TC-OPS-03 | Manual | positive | SLO dashboards and alert rules reviewed; synthetic probe running | PRD-OPS-002, PRD-NFR-001 |
 | TC-OPS-04 | Integration | positive | Backup + restore drill to a fresh instance; data checksum matches; RTO measured | PRD-OPS-003, PRD-NFR-005 |
 | TC-OPS-05 | Integration | positive | Freshness SLI computed from job and source tables | PRD-NFR-004 |
+| TC-OPS-06 | Integration | positive | Monthly cost report sums cost_entry and metered usage per category; alerts at 50/80/100 % of the configured ceiling | PRD-OPS-006 |
+| TC-OPS-07 | Integration | boundary | When the AI or email monthly limit is reached, further calls are queued or skipped with a visible notice instead of spending past the limit | PRD-OPS-006 |
 
 #### REL
 
@@ -393,6 +400,7 @@
 | TC-UX-06 | E2E | positive | Responsive screenshots at 360/768/1024/1440 | PRD-UX-006 |
 | TC-UX-07 | E2E | positive | prefers-reduced-motion disables transitions | PRD-UX-007 |
 | TC-UX-08 | E2E | positive | Help pages and report-a-problem include request id | PRD-UX-008 |
+| TC-UX-09 | E2E | positive | First visit renders the dark theme by default; light theme selectable; axe 0 violations in both | PRD-UX-010 |
 
 #### PERF
 

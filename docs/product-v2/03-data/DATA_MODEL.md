@@ -591,6 +591,9 @@ U. `id, user_id, status (requested, processing, ready, delivered, failed, cancel
 ### `api_idempotency`
 (new) U · Retention: 24 hours. `user_id uuid, key uuid, method varchar(8), path varchar(200), body_sha256 char(64), status_code smallint, response jsonb, created_at`. PK `(user_id, key)`. Implements the `Idempotency-Key` rule in API_CONVENTIONS §6; purged hourly by the retention workflow.
 
+### `cost_entry`
+(new) P · Retention: 7 years (finance records). `id, month date (month start), category text (infrastructure, database, storage, ai_api, email, other), provider varchar(100), amount numeric(12,2), currency char(3), amount_inr numeric(12,2), kind text (invoice, estimate), note text, entered_by uuid, created_at`. Feeds the cost report and budget alerts (OBSERVABILITY §8, ADR-V2-022).
+
 ### `host_rate`
 (new) P. `host varchar(255) PK, last_request_at timestamptz`. Per-host request spacing shared by all workers (TDD §18).
 
@@ -610,4 +613,4 @@ Add `user_id`; drop the `id = 1` singleton check on `gmail_account` (replace wit
 | Global (G) | role_category, role_family, role_title, role_family_skill, role_family_exclusion, skill, skill_alias, skill_equivalence, country, geo_region, geo_region_country, fx_rate, employer, employer_alias, employer_domain, employer_fact, employer_snapshot, employer_merge_candidate, employer_country_presence, source_provider, employer_source, source_permission_review, job, job_source_identity, job_source_record, job_location, job_remote_eligibility, job_compensation, job_skill, job_role_mapping, job_event, dedupe_candidate, verification_check, scoring_config, plan, telegram_bot |
 | User-owned (U) | app_user, user_identity, user_session, email_token, user_consent, resume, resume_extraction, candidate_profile, candidate_skill, candidate_experience, candidate_education, candidate_certification, candidate_project, candidate_role, profile_revision, claim, material, material_claim_ref, artifact, export, preference_revision, user_location_preference, user_search_preference, user_employer_preference, employer_relevance, job_match, job_match_score, saved_search, search_schedule, notification_preference, notification, notification_item, telegram_account, telegram_link_token, application, application_event, subscription, usage_record, usage_counter, data_export_request, account_deletion_request, api_idempotency, gmail_account, email_message, apply_assist_run |
 | User-contributed global | employer_suggestion, job_report |
-| Platform (P) | task, host_rate, run, run_stage, run_source, run_job, raw_payload, discovery_signal, source_run, source_health_event, schedule, schedule_event, telegram_update, audit_event, llm_call, llm_cache |
+| Platform (P) | task, cost_entry, host_rate, run, run_stage, run_source, run_job, raw_payload, discovery_signal, source_run, source_health_event, schedule, schedule_event, telegram_update, audit_event, llm_call, llm_cache |

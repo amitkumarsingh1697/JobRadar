@@ -26,7 +26,7 @@
 | 0018 | `candidate_intelligence` | expand | `resume`, `resume_extraction`, `candidate_*`, `user_location_preference`, `user_search_preference`, `user_employer_preference`; backfill from current preferences (§5) | Yes |
 | 0019 | `search` | expand | `saved_search`, `pg_trgm` extension, generated `job.search_tsv` + GIN (concurrently); a guard that fails the upgrade if any U table lacks RLS | Yes |
 | 0020 | `delivery` | expand | `search_schedule`, `notification_preference`, `notification` new columns, `notification_item`, `telegram_update`, `job_report`, `employer_suggestion` | Yes |
-| 0021 | `saas_accounts` | expand | `plan` (seeded), `subscription`, `usage_record`, `usage_counter`, `data_export_request`, `account_deletion_request`; self-hosted user gets plan `self_hosted` | Yes |
+| 0021 | `saas_accounts` | expand | `cost_entry`, `plan` (seeded, incl. `beta`), `subscription`, `usage_record`, `usage_counter`, `data_export_request`, `account_deletion_request`; self-hosted user gets plan `self_hosted` | Yes |
 | 0022 | `contract_job_user_columns` | contract | Drop `job.eligibility`, `eligibility_reasons`, `india_eligibility`, `location_tier`, `priority`, `current_score_id`, `review_state`, `verification_state`; drop `owner_account` | Only after one release with no readers |
 
 Ordering rules: every revision after 0013 that creates a user-owned table enables RLS and its policy in the same revision; 0013 must follow a release where all writers set `user_id`; 0014 must ship with the renamed ORM; 0022 ships at least one release after 0016 and after `grep` + a CI test prove no code reads the dropped columns (`TC-MIG-07`).

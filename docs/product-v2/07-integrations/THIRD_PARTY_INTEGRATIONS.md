@@ -25,7 +25,26 @@
 
 Requirements: SPF, DKIM, DMARC (p=quarantine after warm-up), bounce/complaint webhooks → suppress channel, EU or India data region option, DPA signed before beta. Message templates versioned in the repo.
 
-## 2. LLM provider requirements (SaaS)
+## 2. LLM provider requirements and comparison (SaaS, DEC-01)
+
+**Status:** provider class Confirmed (paid, production-grade, no training on customer data); **choice and integration Approval Required**. Until approved, SaaS runs with `JR_LLM_PROVIDER=none` and deterministic extraction (PRD-PRIV-006).
+
+Comparison to be documented in V2-3 (a short report in this folder), one row per candidate, scored on:
+
+| Criterion | What to record | Minimum to qualify |
+|---|---|---|
+| Privacy | DPA available; sub-processors; whether inputs are used for training | Contractual no-training on API data |
+| Retention | Default retention, abuse-monitoring window, zero-retention option | ≤ 30 days, or zero retention available |
+| Security | Certifications (e.g. SOC 2, ISO 27001), encryption, access controls | Independent audit report available |
+| Data location | Processing regions; India/EU options | Documented regions compatible with the hosting decision (DEC-03) |
+| Accuracy | Results on the 60-resume golden set (RESUME_INTELLIGENCE §8) vs the deterministic baseline | Beats deterministic skill F1 by a margin worth its cost |
+| Structured output | JSON schema / tool-calling support; refusal and error behaviour | Reliable schema-conformant output |
+| Cost | Expected tokens per extraction (≈ 3k–8k) × expected uploads per month; monthly estimate in ₹ | Fits within the ₹5,000/month ceiling with other costs (DEC-06) |
+| Lock-in | Works through the `LlmProvider` port with an OpenAI-compatible or adapter API | No vendor-specific code outside the adapter |
+
+Operating rules once approved: explicit consent screen naming the provider (PRIVACY_AND_CONSENT §3); identifiers removed before the call; one user's data per request; per-request token caps and a monthly spend cap that falls back to deterministic extraction; outage fallback to deterministic extraction (product still works without the LLM). Self-hosted keeps local Ollama at $0.
+
+Original minimum requirements:
 
 DPA; no training on our data; zero or ≤ 30-day retention with abuse-monitoring exemption documented; regional processing if offered; per-request token caps; outage fallback to deterministic extraction (product still works without the LLM).
 

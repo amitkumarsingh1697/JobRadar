@@ -12,7 +12,7 @@ Status: **Draft for owner review.** Requirements PRD-UX-001…009. This document
 
 ## 2. What is confusing today (heuristic review, to confirm with Amit)
 
-Amit said the UI is "really bad" and some things are confusing, and asked to discuss it after all phases. The redesign merged on 2 Dec 2026 (PR #23) improved the look, so this review focuses on **structure and wording**. It is a heuristic review of the current SPA (`frontend/src/components/shell/nav.ts`, `features/*`), not user research; each point is a hypothesis to check with him.
+Amit said the UI is "really bad" and some things are confusing, and asked to discuss it after all phases. The redesign merged on 2 Dec 2026 (PR #23) improved the look, so this review focuses on **structure and wording**. It is a heuristic review of the current SPA (`frontend/src/components/shell/nav.ts`, `features/*`), not user research; each point is a hypothesis to check with him. Per DEC-10 these, plus screen-by-screen findings, are prepared for a 15-minute walkthrough in [UI_REVIEW_PREP.md](UI_REVIEW_PREP.md); the walkthrough does not block other work.
 
 | # | Observation in the current UI | Why it may confuse | v2 proposal |
 |---|---|---|---|
@@ -119,7 +119,7 @@ Builds on the existing implementation (React 19, Tailwind v4, Radix primitives, 
 | Topic | Decision |
 |---|---|
 | Typography | Inter Variable (current); tabular numbers for salaries and counts; type scale 12/14/16/20/24/32 |
-| Themes | Light and dark (current), "match system" default; contrast ≥ 4.5:1 text, ≥ 3:1 UI elements in both themes |
+| Themes | Dark-first (DEC-08): dark is the default and the design reference; light stays available as an option; contrast ≥ 4.5:1 text, ≥ 3:1 UI elements in both themes |
 | Colour semantics | Band strong/good/partial/weak; status info/success/warning/danger; never colour alone (icons + text) |
 | Density | Comfortable default, compact option for the job list |
 | Motion | Transitions ≤ 200 ms for state changes only; none under `prefers-reduced-motion` (PRD-UX-007) |
@@ -128,7 +128,7 @@ Builds on the existing implementation (React 19, Tailwind v4, Radix primitives, 
 | Accessibility | WCAG 2.2 AA; axe 0 violations (current CI check kept); focus visible; skip link; labelled form errors; touch targets ≥ 44 px |
 | Responsive | 360 / 768 / 1024 / 1440 px breakpoints, no horizontal scroll (PRD-UX-006) |
 
-**Open owner decision (RISKS_AND_ASSUMPTIONS Q8):** on 1 Dec 2026 Amit asked for a "3D-motion, multilayer, technology-oriented" look. PRD-UX-007 proposes restraint (subtle depth via layered surfaces and shadows, short transitions, no decorative 3D) because motion-heavy UIs tend to hurt clarity and speed — which is what he found confusing. The recommendation is to keep the layered, technical visual style but limit motion to state changes; he can choose otherwise.
+**Visual direction (decided 6 Dec 2026, DEC-08, Confirmed):** premium, modern and dark-first, with strong typography, a consistent design system, restrained motion used only where it aids understanding, and subtle depth from layered surfaces and shadows. No heavy or decorative 3D. Clarity and speed come first. This replaces the 1 Dec 2026 "3D-motion, multilayer" direction and matches PRD-UX-007 and PRD-UX-010.
 
 ## 7. Content and empty states (examples)
 

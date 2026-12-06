@@ -1,6 +1,6 @@
 # Architecture Decision Records — JobRadar v2 (SaaS evolution)
 
-These ADRs extend the original record in [`docs/DECISIONS.md`](../../DECISIONS.md) (ADR-001 … ADR-032). Ids here are `ADR-V2-nnn`. Where a v2 ADR supersedes an older one it says so. Status values: **Accepted** (recommended and adopted for this design), **Proposed** (needs the product owner's confirmation; listed in [RISKS_AND_ASSUMPTIONS](../11-execution/RISKS_AND_ASSUMPTIONS.md) §3), **Superseded**.
+These ADRs extend the original record in [`docs/DECISIONS.md`](../../DECISIONS.md) (ADR-001 … ADR-032). Ids here are `ADR-V2-nnn`. Where a v2 ADR supersedes an older one it says so. Status values: **Accepted** (adopted for this design), **Proposed** (needs the product owner's confirmation), **Superseded**. Since 6 Dec 2026 each ADR touched by an owner decision cites it (`DEC-nn`, [OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md)) and names any part that is Deferred or Approval Required.
 
 Summary:
 
@@ -14,18 +14,20 @@ Summary:
 | ADR-V2-006 | Deterministic, explainable matching with taxonomy; embeddings as one optional component; LLM never scores | Accepted | Medium |
 | ADR-V2-007 | One official Telegram bot via webhook in SaaS; owner bot via polling in self-hosted | Accepted | Medium |
 | ADR-V2-008 | Tenant isolation: application-layer scoping + PostgreSQL RLS as defence in depth | Accepted | Medium |
-| ADR-V2-009 | In-house identity (email + password, sessions) with Google sign-in later; no hosted IdP at launch | Proposed | Medium |
+| ADR-V2-009 | In-house identity behind an `IdentityProvider` port, after a security review; no hosted IdP at launch (DEC-02) | Accepted | Medium |
 | ADR-V2-010 | Resumes in private object storage with per-user envelope encryption; local disk in self-hosted | Accepted | High |
-| ADR-V2-011 | AI provider strategy: deterministic first; LLM behind a provider port; SaaS provider needs owner choice | Proposed | High |
+| ADR-V2-011 | AI: deterministic first; LLM behind a provider port; SaaS uses a paid no-training provider chosen after a documented comparison (DEC-01; selection Approval Required) | Accepted (provider: Approval Required) | High |
 | ADR-V2-012 | Employer-source approval model: no collection before permission review | Accepted | Low (policy) |
 | ADR-V2-013 | Canonical job + source records; only deterministic auto-merge | Accepted | Medium |
 | ADR-V2-014 | Dated FX snapshots, USD base, ECB reference rates + documented pegs | Accepted | High |
-| ADR-V2-015 | Keep React SPA; public landing page as static pages | Accepted | High |
-| ADR-V2-016 | Entitlements and metering now, payment provider later | Accepted | High |
-| ADR-V2-017 | SaaS hosting: single region, managed PostgreSQL, container platform | Proposed | Medium |
-| ADR-V2-018 | Gmail sync, apply assist and tailored materials stay self-hosted-only at SaaS launch | Accepted | High |
+| ADR-V2-015 | Keep React SPA; dark-first premium design system; public landing page as static pages (DEC-08) | Accepted | High |
+| ADR-V2-016 | Free alpha/beta on one `beta` plan; entitlements and metering ready; payments later (DEC-07) | Accepted (payments: Approval Required) | High |
+| ADR-V2-017 | SaaS hosting: single region, managed PostgreSQL, container platform; India vs EU decided at V2-4 within ₹5,000/month (DEC-03, DEC-06) | Deferred (spend: Approval Required) | Medium |
+| ADR-V2-018 | Gmail sync, apply assist and tailored materials stay in the self-hosted edition only (DEC-12, [EDITIONS](EDITIONS.md)) | Accepted | High |
 | ADR-V2-019 | Rename tables to the target vocabulary once, in lockstep with code | Accepted | High |
 | ADR-V2-020 | Telegram parity through a shared capability registry | Accepted | High |
+| ADR-V2-021 | Make the repository private before SaaS-specific code; secrets management regardless (DEC-09) | Proposed (Approval Required) | Medium |
+| ADR-V2-022 | Cost governance: ₹5,000/month ceiling, per-category tracking, paid services off by default (DEC-06) | Accepted | High |
 
 ---
 
@@ -97,7 +99,9 @@ Summary:
 - **Trade-offs.** RLS adds planner overhead and complicates migrations (run as the owner role). Admin access is a separate, audited role.
 - **Reversibility.** Medium.
 
-## ADR-V2-009 — Identity (Proposed)
+## ADR-V2-009 — Identity (Accepted, DEC-02)
+
+- **Decision (6 Dec 2026).** Option (a). Step 1 is a documented security review of the existing auth code (`application/auth.py`, session and CSRF handling in the API); high and critical findings are fixed before registration, verification and reset are built (PRD-SEC-010). Identity sits behind an `IdentityProvider` port (`authenticate`, `create_identity`, `link_identity`) with the in-house implementation, so an external provider can be added later without touching other modules. An external IdP is Deferred until a real need appears.
 
 - **Options.** (a) Extend the in-house session auth (already has scrypt, server-side sessions, CSRF, rate limits) with registration, email verification, password reset and optional TOTP; add Google OIDC sign-in later. (b) Hosted IdP (Auth0, Clerk, Cognito, Supabase Auth). (c) Self-hosted IdP (Keycloak, Ory).
 - **Recommendation.** (a) for launch: zero recurring cost, no new service, reuses tested code. Transactional email needs a provider (THIRD_PARTY_INTEGRATIONS §3). Add "Sign in with Google" in V2-6.
@@ -109,7 +113,9 @@ Summary:
 - **Decision.** Original files are stored encrypted (AES-256-GCM, per-file data key wrapped by a key-encryption key per environment; per-user key id recorded). SaaS: private S3-compatible bucket, no public ACLs, access only through the API (no pre-signed URLs longer than 60 s). Self-hosted: `data/resumes/` on local disk with the existing data key. Extracted text is stored in PG (encrypted column) because matching needs it; users can delete the original file and keep the profile.
 - **Reversibility.** High.
 
-## ADR-V2-011 — AI provider strategy (Proposed)
+## ADR-V2-011 — AI provider strategy (Accepted; provider selection Approval Required, DEC-01)
+
+- **Decision (6 Dec 2026).** SaaS uses a paid, production-grade provider with contractual no-training and limited-retention terms, behind explicit user consent and identifier minimization. The provider is chosen only after the comparison in THIRD_PARTY_INTEGRATIONS §2 (privacy, retention, security, accuracy, cost, structured output) and its expected monthly cost are approved by the owner (PRD-PRIV-006). Until then `JR_LLM_PROVIDER=none` in SaaS and extraction is deterministic. Ollama stays the self-hosted provider. No vendor-specific types outside the adapter.
 
 - **Context.** Today only local Ollama is wired. Amit's own use must stay `$0`. SaaS resume extraction needs better quality and availability than a laptop GPU.
 - **Decision (accepted part).** A provider port `LlmProvider` with implementations `OllamaProvider` (self-hosted default) and `HostedProvider` (OpenAI-compatible endpoint). Every LLM task has a deterministic fallback, a JSON schema, a validation step and a cache. No LLM call carries data from more than one user.
@@ -135,22 +141,30 @@ Summary:
 
 ## ADR-V2-015 — Frontend
 
+- **Update (6 Dec 2026, DEC-08).** Visual direction: premium, dark-first (dark default; light stays available), strong typography, subtle gradients and depth, motion only for feedback. This supersedes the earlier 3D-motion direction.
+
 - **Decision.** Keep the React 19 + Vite + Tailwind + Radix SPA (it already has a component library, accessibility fixes and a design token system). Add: a public **landing site** as pre-rendered static pages (SEO, no auth), onboarding flow, role sections. Generate TypeScript API types from the committed OpenAPI document (fixes the drift noted in CURRENT_ARCHITECTURE §9).
 - **Rejected.** Migrating to Next.js: SSR is only needed for the landing pages.
 - **Reversibility.** High.
 
 ## ADR-V2-016 — Billing readiness
 
+- **Update (6 Dec 2026, DEC-07).** Alpha and beta are free: all SaaS users are on a single `beta` plan with uniform fair-use limits. No payment gateway, subscriptions or paid restrictions are built now. The entitlement checks and metering stay (they also serve the cost limits of ADR-V2-022), and are kept small so they never delay the core product. Payments are Approval Required.
+
 - **Decision.** Build `plan`, `subscription`, `usage_record` and an `Entitlements` service in V2-6; enforcement points call `entitlements.check(user, feature, amount)`. No payment provider integration until paid tiers launch (Stripe is the default candidate). Core discovery code never reads plan names, only entitlement checks. Security and privacy controls are never gated (PRD-BILL-005).
 - **Reversibility.** High.
 
-## ADR-V2-017 — SaaS hosting (Proposed)
+## ADR-V2-017 — SaaS hosting (Deferred to V2-4; spend Approval Required, DEC-03)
 
-- **Recommendation.** One region close to the first users (India or EU, see open question Q3), a managed PostgreSQL 16 with point-in-time recovery, a container platform running the `api`, `worker` and `scheduler` roles, an S3-compatible bucket, and a secret manager. No Kubernetes at launch.
+- **Decision (6 Dec 2026).** Keep the shape below; choose provider and region (India or EU) at the start of V2-4 using the comparison in DEPLOYMENT_ARCHITECTURE §6. Nothing paid is provisioned before approval, and the running total stays within the ₹5,000/month ceiling (ADR-V2-022) unless the owner approves more.
+
+- **Recommendation.** One region close to the first users (India or EU, compared in DEPLOYMENT_ARCHITECTURE §6 and decided in V2-4 per DEC-03), a managed PostgreSQL 16 with point-in-time recovery, a container platform running the `api`, `worker` and `scheduler` roles, an S3-compatible bucket, and a secret manager. No Kubernetes at launch.
 - **Cost note.** This is the first recurring cost in the project; Amit's self-hosted use remains `$0`. DEPLOYMENT_ARCHITECTURE §4 gives a sizing; prices must be checked at decision time.
 - **Reversibility.** Medium.
 
-## ADR-V2-018 — Self-hosted-only features at SaaS launch
+## ADR-V2-018 — Self-hosted-only features (DEC-12)
+
+- **Update (6 Dec 2026).** Confirmed as an edition boundary, documented in [EDITIONS](EDITIONS.md). SaaS onboarding never requests Gmail permissions or offers apply assist; personal and SaaS configuration are separate; CI keeps the self-hosted tests for these features.
 
 - **Decision.** Gmail sync (restricted Google scope requiring verification and annual security assessment for a public app), apply assist (needs a browser on the user's machine) and claim-cited tailored materials (LLM cost, quality review) stay available in `self_hosted` and are hidden in `saas` until a later decision. The code stays shared.
 - **Reversibility.** High.
@@ -166,3 +180,16 @@ Summary:
 
 - **Decision.** Keep the ADR-031 principle. A `capabilities.py` registry lists every user capability with its web route, API endpoint and Telegram command (or an explicit "web only: reason"). A test fails if a capability lacks a Telegram mapping or a documented exception. The canonical list is in [TELEGRAM_BOT_SPECIFICATION](../07-integrations/TELEGRAM_BOT_SPECIFICATION.md) §4.
 - **Reversibility.** High.
+
+## ADR-V2-021 — Repository visibility (Proposed; Approval Required, DEC-09)
+
+- **Context.** The repository is public. SaaS work will add anti-abuse logic, admin tooling and operational configuration.
+- **Recommendation.** Make the repository private before the first SaaS-specific code lands (no later than V2-4). Implications (CI minutes, security features by plan, community use, Mac credentials) are in OWNER_DECISIONS §4.
+- **Regardless of visibility.** Secrets only in the secret manager or local secret files; CI secret scanning; separate dev/staging/production configuration; no customer or personal data in the repository. Private visibility is never counted as a security control.
+- **Status.** Nothing changes until the owner approves.
+- **Reversibility.** Medium: history already published stays public.
+
+## ADR-V2-022 — Cost governance (Accepted, DEC-06)
+
+- **Decision.** Initial ceiling ₹5,000/month for development, testing and early beta, excluding one-time costs. Prefer free tiers and low-cost managed services; no extra infrastructure. Costs are tracked per category (infrastructure, database, storage, AI API, email, other) in `cost_entry` plus metered usage (`usage_record`), with alerts at 50/80/100 % (OBSERVABILITY §8). Paid integrations (AI provider, email, hosting) are off by default and enabled by configuration only after an approved cost estimate. Hitting a metered limit degrades gracefully (deterministic extraction, digest instead of email) instead of spending more.
+- **Reversibility.** High (the ceiling is configuration).

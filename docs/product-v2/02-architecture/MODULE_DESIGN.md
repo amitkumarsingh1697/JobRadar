@@ -25,7 +25,7 @@ Rules for every module:
 | schedules | `application/schedules` | Existing → changed | Platform schedules (self-hosted cron-like) and user `search_schedule` | `ScheduleService` | `search_schedule` |
 | worker | `application/worker` | Existing → changed | Worker loop per queue; concurrency; graceful shutdown | `WorkerPool.run(queues)` | — |
 | audit | `application/audit` | Existing → changed | Append-only audit events | `audit.record(actor, action, target, meta)` | `audit_event` |
-| observability | `infrastructure/observability` | Existing → changed | structlog redaction, metrics registry, tracing, health/readiness | `metrics`, `trace_span()`, `/healthz`, `/readyz` | — |
+| observability | `infrastructure/observability` | Existing → changed | structlog redaction, metrics registry, tracing, health/readiness, cost report and budget alerts (OBSERVABILITY §8) | `metrics`, `trace_span()`, `/healthz`, `/readyz`, `CostReport` | `cost_entry` |
 | retention | `application/retention` | Existing → changed | Purge and anonymise per [DATA_RETENTION](../03-data/DATA_RETENTION.md) | `RetentionService.run()` | — |
 | backups | `application/backups` | Existing | Self-hosted encrypted dumps; SaaS restore drills | `BackupService` | — (recorded as `run` rows of kind backup) |
 | capabilities | `application/capabilities` | New | Per-mode/plan feature registry used by API, SPA and bot (parity) | `capabilities_for(user)` | — |
@@ -44,9 +44,9 @@ Rules for every module:
 
 | Module | Package | Status | Responsibility | Public interface | Owns tables |
 |---|---|---|---|---|---|
-| identity | `application/identity` | Existing (`owner_account`) → replaced | Register, verify, sign-in, reset, sessions, TOTP (Beta), Google (Beta) | `IdentityService` | `app_user`, `user_identity`, `user_session`, `email_token` |
+| identity | `application/identity` | Existing (`owner_account`) → replaced | Register, verify, sign-in, reset, sessions, TOTP (Beta), Google (Beta); credentials checked through the `IdentityProvider` port (in-house implementation now, external IdP possible later, DEC-02) | `IdentityService`, `IdentityProvider` | `app_user`, `user_identity`, `user_session`, `email_token` |
 | accounts | `application/accounts` | New | Profile settings, consents, export, deletion | `AccountService`, `ExportService`, `DeletionService` | `user_consent`, `data_export_request`, `account_deletion_request` |
-| entitlements | `application/entitlements` | New | Plan limits, usage metering, checks (`allow(user, metric)`) | `Entitlements.check/consume` | `plan`, `subscription`, `usage_record`, `usage_counter` |
+| entitlements | `application/entitlements` | New | Plan limits (one free `beta` plan during alpha/beta, DEC-07), usage metering, checks (`allow(user, metric)`), monthly AI/email caps from the cost ceiling | `Entitlements.check/consume` | `plan`, `subscription`, `usage_record`, `usage_counter` |
 | billing | `application/billing` | New (Later) | Payment provider adapter; webhooks → subscription status | `BillingPort` | — |
 | admin | `application/admin` + `api/v2/admin` | New | Admin console use cases; admin = `app_user.role` in (`support`, `admin`), granted only by CLI; break-glass access with reason + audit | `AdminService` | — |
 

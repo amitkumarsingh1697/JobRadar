@@ -60,6 +60,21 @@ Each change is stored in `user_consent` (key, version, granted/withdrawn, time, 
 
 ## 6. Compliance and jurisdiction notes (for counsel review)
 
+**Legal consultation (DEC-11).** Starts during V2-3, before source collection expands and before public beta. Engaging paid counsel is Approval Required (cost). Scope agreed by the owner:
+
+1. Job-board and ATS source terms.
+2. Data collection and permitted usage.
+3. Copyright and job-description handling.
+4. Privacy policy and terms of service.
+5. GDPR and applicable Indian data protection requirements (DPDP Act and rules).
+6. Resume and personal-data processing.
+7. Third-party AI provider agreements.
+8. Data retention and deletion.
+9. User consent and account deletion.
+10. Telegram data processing.
+
+Notes per jurisdiction and topic:
+
 - **India (DPDP Act 2023 and rules):** the initial audience includes users in India. Points to confirm: notice and consent language, grievance officer requirement, cross-border transfer position for the chosen hosting region, breach notification duties.
 - **EU/UK (GDPR / UK GDPR):** if EU/UK users are accepted, confirm lawful bases above, records of processing, DPAs with processors, international transfer mechanism, DPIA need for resume processing, 72-hour breach notification process.
 - **US state privacy laws:** confirm applicability thresholds; honour deletion and opt-out requests uniformly regardless.

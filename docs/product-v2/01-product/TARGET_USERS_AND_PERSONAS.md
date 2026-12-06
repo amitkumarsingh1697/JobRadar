@@ -4,13 +4,17 @@ Status: **Draft**. Personas are composites for design decisions, not research fi
 
 ## 1. Segments
 
+Decided 6 Dec 2026 (DEC-04, Confirmed): the first audience is **Indian tech professionals** looking for jobs in India, global remote roles and international roles. The product is global by design: countries, currencies, time zones and remote scopes are per-user data, and nothing is hard-coded around Indian candidates or employers.
+
 | Segment | Priority | Why |
 |---|---|---|
-| Experienced engineers (5–15 years) in software, data/AI, cloud, searching across countries or for global remote roles | Primary | Highest pain with keyword search and remote-scope ambiguity; JobRadar's ATS coverage is strongest for tech employers |
-| Candidates in India targeting global remote, relocation or multinational roles in India | Primary (initial community) | Founder network; INR/USD comparison and remote-scope truth matter most |
-| Engineering managers and leads | Secondary | Same sources; need leadership-aware matching |
+| India-based tech professionals targeting India, global remote and international roles: Java/backend, full stack, senior/staff/principal engineers | Primary (initial audience) | Founder network; INR/USD comparison and remote-scope truth ("does remote include India?") matter most |
+| AI/ML and agentic AI engineers (including engineers moving into LLM work) | Primary | Fast-growing, title-unstable roles where skills-based matching helps most |
+| Tech leads and engineering managers | Primary | Same sources; need leadership-aware matching (IC vs manager tracks) |
+| Experienced engineers outside India searching across countries or for global remote roles | Secondary (supported from the start) | Same matching; international support is not an afterthought |
+| Other tech roles (data, cloud/DevOps, QA, product) | Later | Add taxonomy families after alpha feedback |
 | Early-career engineers | Later | Different defaults and volume; risk of noise |
-| Self-hosting technical users | Supported | Open-source mode; zero cost |
+| Self-hosting technical users | Supported | Self-hosted edition; zero cost |
 | Recruiters, employers, non-tech roles | Not targeted | Different product |
 
 ## 2. Personas
@@ -21,6 +25,12 @@ Status: **Draft**. Personas are composites for design decisions, not research fi
 - **Frustrations:** US-only remote roles in alerts; duplicate listings; stale jobs.
 - **Uses:** Telegram daily digest at 08:30 IST; web on weekends to plan applications.
 - **Success:** 5–10 genuinely relevant new jobs a week, each with clear remote scope.
+
+### Priya — agentic AI engineer, Hyderabad
+- 5 years backend (Python, Go) and 2 years building LLM and agent systems. Wants global remote roles and senior roles in India.
+- **Goals:** JobRadar recognises new titles ("AI engineer", "agent engineer", "applied AI") and matches on skills, not exact titles; remote roles that accept India are clearly marked.
+- **Frustrations:** the same role appears under five different titles; many "remote" AI roles are US-only.
+- **Uses:** Telegram instant alerts for strong matches; web to compare offers in INR and USD.
 
 ### Lena — staff engineer, Berlin
 - 12 years, distributed systems. Considering Germany, the Netherlands and Switzerland. Strict salary floor (EUR).
