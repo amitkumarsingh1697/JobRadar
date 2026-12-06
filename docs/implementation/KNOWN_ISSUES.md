@@ -8,3 +8,4 @@ Open issues found during implementation. Severity: Critical, High, Medium, Low. 
 | KI-2 | Baseline | Low | One 803 kB JavaScript bundle (warning limit raised to 900 kB) | Slower first load on phones | Code splitting in the M4 shell rebuild (EB-041) |
 | KI-3 | Baseline | Low | CLI module line coverage 59 %, launchd helper 39 % | Rarely used commands could regress unnoticed | Add tests when those commands change |
 | KI-4 | Baseline | Low | Starlette deprecation warning for `TestClient` over `httpx` | None today; a future Starlette release may remove it | Move to the replacement when FastAPI does |
+| KI-6 | M1.1 | Low | The backend suite takes about 5 minutes instead of 4: every test sign-in now runs the stronger password hash | Slower CI | Acceptable; if it grows, give tests a cheaper hash through a test-only setting, never in production code paths |

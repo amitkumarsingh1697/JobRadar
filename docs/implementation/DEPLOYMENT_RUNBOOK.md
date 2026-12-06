@@ -30,6 +30,7 @@ curl -s http://127.0.0.1:8765/readyz  # {"status":"ready",...}
 | Release | Mac action |
 |---|---|
 | M0 | Pull and restart only (no migration, no new setting needed; defaults keep `JR_MODE=self_hosted`). `jobradar doctor` gains a "Config" line, and `/readyz` now also checks the schema |
+| M1.1 | Pull and restart only. The next web sign-in rewrites the stored password hash with the stronger parameters (same password). Existing sessions stay valid |
 
 ## 2. SaaS — not deployable yet
 

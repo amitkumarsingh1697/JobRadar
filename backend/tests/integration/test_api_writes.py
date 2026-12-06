@@ -49,6 +49,7 @@ def _post(c: TestClient, path: str, body: Any = None) -> Any:
 # ------------------------------------------------------------------ guards
 
 
+@pytest.mark.personal
 @pytest.mark.parametrize(
     ("method", "path"),
     [
@@ -75,6 +76,7 @@ def test_writes_need_csrf_and_a_session(app_svc: Services, method: str, path: st
         assert r.status_code == 401  # CSRF fine, but nobody is signed in
 
 
+@pytest.mark.personal
 @pytest.mark.parametrize(
     "path",
     [
@@ -134,6 +136,7 @@ def _cli() -> Any:
 # ------------------------------------------------------------------- tasks
 
 
+@pytest.mark.personal
 def test_generate_materials_returns_a_task(owner: TestClient, app_svc: Services) -> None:
     job_id = _job(app_svc)
     r = _post(owner, f"/jobs/{job_id}/materials", {"kind": "resume_in"})
@@ -145,6 +148,7 @@ def test_generate_materials_returns_a_task(owner: TestClient, app_svc: Services)
     assert got["status"] == "succeeded" and got["result"]["material_id"] == "m1"
 
 
+@pytest.mark.personal
 @pytest.mark.parametrize(
     "body", [{"kind": "resume"}, {"kind": "resume_in; drop"}, {}, {"kind": "resume_in", "x": 1}]
 )
@@ -321,6 +325,7 @@ def tg_owner(app_svc: Services, sessions: sessionmaker[Session]) -> Iterator[Tes
         yield c
 
 
+@pytest.mark.personal
 def test_telegram_token_needs_the_password_and_is_never_returned(tg_owner: TestClient) -> None:
     from tests.integration.test_api import PASSWORD
     from tests.integration.test_telegram import TOKEN
@@ -340,6 +345,7 @@ def test_telegram_token_needs_the_password_and_is_never_returned(tg_owner: TestC
     assert "AAEhBP0av" not in tg_owner.get(f"{API}/openapi.json").text
 
 
+@pytest.mark.personal
 def test_telegram_pairing_over_the_api(tg_owner: TestClient) -> None:
     from tests.integration.test_api import PASSWORD
     from tests.integration.test_telegram import TOKEN
@@ -357,6 +363,7 @@ def test_telegram_pairing_over_the_api(tg_owner: TestClient) -> None:
     assert gone.json()["telegram"]["status"] == "disconnected"
 
 
+@pytest.mark.personal
 @pytest.mark.parametrize(
     "path",
     [
@@ -373,6 +380,7 @@ def test_telegram_endpoints_are_private(app_svc: Services, path: str) -> None:
 # ------------------------------------------------------------------- Gmail
 
 
+@pytest.mark.personal
 @pytest.mark.parametrize(
     ("method", "path"),
     [
@@ -392,6 +400,7 @@ def test_gmail_endpoints_are_private(app_svc: Services, method: str, path: str) 
         assert r.status_code == 401
 
 
+@pytest.mark.personal
 def test_gmail_api_status_filters_and_validation(owner: TestClient) -> None:
     st = owner.get(f"{API}/integrations/gmail").json()["gmail"]
     assert st["status"] == "not_configured" and st["pending_review"] == 0
@@ -422,6 +431,7 @@ def test_gmail_api_status_filters_and_validation(owner: TestClient) -> None:
     assert _post(owner, f"/emails/{uuid.uuid4()}/accept", {"status": "<script>"}).status_code == 404
 
 
+@pytest.mark.personal
 def test_apply_assist_api(owner: TestClient, app_svc: Services) -> None:
     job = _job(app_svc)
     r = owner.get(f"{API}/jobs/{job}/apply-assist")

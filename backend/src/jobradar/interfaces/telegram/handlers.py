@@ -28,6 +28,7 @@ from typing import Any
 
 import structlog
 
+from jobradar.application import capabilities
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.auth import RateLimitedError
 from jobradar.application.dto import JobView, OtherPostingView
@@ -37,6 +38,7 @@ from jobradar.application.refs import short
 from jobradar.application.schedules import PRESETS
 from jobradar.application.worker import TaskView
 from jobradar.bootstrap import Services
+from jobradar.config.settings import Mode
 from jobradar.domain.postings import places_summary, posting_place
 from jobradar.domain.tracker import AppStatus
 from jobradar.observability.logging import redact
@@ -83,17 +85,32 @@ COMMANDS: list[tuple[str, str]] = [
     ("unlink", "Unlink this Telegram account"),
     ("help", "All commands"),
 ]
-HELP = "\n".join(
-    [
-        "JobRadar commands:",
-        *[f"/{c} - {d}" for c, d in COMMANDS],
-        "",
-        "Status: /shortlisted, /applied, /interview, /offer, /rejected, /skipped, /withdrawn"
-        " <job id> [note]",
-        "Companies: /approve, /priority, /watch, /block <id>; /reject <id> <reason>",
-        "You can also paste a job link to add it, or write 'run my search now'.",
+
+
+def commands_for(mode: Mode) -> list[tuple[str, str]]:
+    """The bot's command menu for an edition (EDITIONS.md: personal-only commands vanish)."""
+    return [
+        (c, d)
+        for c, d in COMMANDS
+        if (cap := capabilities.for_telegram_command(c)) is None or cap.offered_in(mode)
     ]
-)
+
+
+def help_text(mode: Mode) -> str:
+    return "\n".join(
+        [
+            "JobRadar commands:",
+            *[f"/{c} - {d}" for c, d in commands_for(mode)],
+            "",
+            "Status: /shortlisted, /applied, /interview, /offer, /rejected, /skipped, /withdrawn"
+            " <job id> [note]",
+            "Companies: /approve, /priority, /watch, /block <id>; /reject <id> <reason>",
+            "You can also paste a job link to add it, or write 'run my search now'.",
+        ]
+    )
+
+
+HELP = help_text(Mode.SELF_HOSTED)
 
 
 @dataclass(slots=True)
@@ -123,6 +140,7 @@ class _Ctx:
 class Dispatcher:
     def __init__(self, services: Services, clock: Callable[[], float] = time.monotonic) -> None:
         self.s = services
+        self.mode = services.settings.mode
         self._clock = clock
         self._stranger_seen: dict[int, float] = {}
         self._pending_urls: dict[str, str] = {}
@@ -211,6 +229,10 @@ class Dispatcher:
         head, _, rest = text.partition(" ")
         cmd = head[1:].split("@", 1)[0].lower()
         args = rest.strip()
+        cap = capabilities.for_telegram_command(cmd)
+        if cap is not None and not cap.offered_in(self.mode):
+            ctx.say("I don't know that command. Send /help for the list.")
+            return
         handler = self._handlers().get(cmd)
         if handler is not None:
             handler(ctx, args)
@@ -223,8 +245,8 @@ class Dispatcher:
 
     def _handlers(self) -> dict[str, Callable[[_Ctx, str], None]]:
         return {
-            "start": lambda c, a: c.say("Linked to JobRadar. " + HELP),
-            "help": lambda c, a: c.say(HELP),
+            "start": lambda c, a: c.say("Linked to JobRadar. " + help_text(self.mode)),
+            "help": lambda c, a: c.say(help_text(self.mode)),
             "status": self._status,
             "dashboard": self._status,
             "run": self._run,
@@ -820,6 +842,7 @@ class Dispatcher:
     def _button(self, ctx: _Ctx, data: str, key: str) -> str:
         parts = data.split(":")
         kind = parts[0]
+        capabilities.ensure_offered(capabilities.for_telegram_button(kind), self.mode)
         if kind == "st" and len(parts) == 3 and parts[2] in JOB_STATUSES:
             job = _hex_uuid(parts[1])
             change = self.s.tracker.set_status(ctx.actor, job, parts[2], idempotency_key=key)

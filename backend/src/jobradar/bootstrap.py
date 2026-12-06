@@ -23,6 +23,7 @@ from jobradar.application.doctor import DoctorService
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
 from jobradar.application.gmail import GmailService
+from jobradar.application.identity import IdentityProvider, OwnerIdentity
 from jobradar.application.intake import IntakeService
 from jobradar.application.materials import MaterialsService
 from jobradar.application.notifications import NotificationService
@@ -65,6 +66,7 @@ class Services:
     discovery: DiscoveryService
     materials: MaterialsService
     auth: AuthService
+    identity: IdentityProvider
     schedules: ScheduleService
     worker: Worker  # started only by the server process (`jobradar api`)
     telegram: TelegramService
@@ -137,6 +139,10 @@ def build_services(settings: Settings | None = None) -> Services:
         return load_data_key(settings.data_dir, raw or None)
 
     tracker = TrackerService(sessions)
+    auth = AuthService(sessions)
+    # One owner in both modes for now: SaaS accounts (MultiUserIdentity) arrive in V2-1
+    # and SaaS mode is refused at start-up until then (config/validation.py).
+    identity: IdentityProvider = OwnerIdentity(auth)
 
     def mail(access_token: Callable[[], str]) -> GmailApi:
         return GmailApi(access_token, base_url=settings.gmail_api_base)
@@ -206,7 +212,8 @@ def build_services(settings: Settings | None = None) -> Services:
         intake=IntakeService(sessions, fetcher, evaluation),
         discovery=discovery,
         materials=materials,
-        auth=AuthService(sessions),
+        auth=auth,
+        identity=identity,
         schedules=schedules,
         worker=Worker(
             sessions,

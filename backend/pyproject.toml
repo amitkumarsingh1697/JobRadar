@@ -79,6 +79,7 @@ testpaths = ["tests"]
 markers = [
   "integration: needs a PostgreSQL database (JR_TEST_DATABASE_URL)",
   "live: makes real network calls; never run in CI",
+  "personal: a personal-edition feature (Gmail, apply assist, materials, own bot); runs with JR_MODE=self_hosted in every CI leg",
 ]
 addopts = "-m 'not live'"
 

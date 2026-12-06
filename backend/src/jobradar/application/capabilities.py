@@ -1,0 +1,190 @@
+"""Capability registry: every user-facing feature, its edition, layer and interfaces.
+
+One list answers three questions for every interface (EDITIONS.md §2, ADR-V2-020,
+ADR-V2-023):
+
+* **Edition** — is the feature offered in this ``JR_MODE``? A request for a feature the
+  edition does not offer gets ``404 not_available_in_mode`` from the API, and the bot
+  neither lists nor runs its commands (PRD-MODE-002, PRD-MODE-005).
+* **Layer** — Everyday, Operations or Advanced, so navigation and permissions can be
+  derived instead of hand-maintained.
+* **Parity** — which API routes and Telegram commands belong to it. Tests check that
+  every API route and every bot command belongs to exactly one capability, so a new
+  feature cannot skip the registry.
+
+API routes are written as the FastAPI path templates under ``/api/v1``.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import lru_cache
+
+from jobradar.application.errors import AppError
+from jobradar.config.settings import Mode
+
+API_PREFIX = "/api/v1"
+BOTH = frozenset({Mode.SELF_HOSTED, Mode.SAAS})
+PERSONAL = frozenset({Mode.SELF_HOSTED})
+
+
+class Layer(StrEnum):
+    EVERYDAY = "everyday"
+    OPERATIONS = "operations"
+    ADVANCED = "advanced"
+
+
+class NotAvailableInModeError(AppError):
+    code = "not_available_in_mode"
+
+
+@dataclass(frozen=True, slots=True)
+class Capability:
+    key: str
+    title: str
+    layer: Layer
+    editions: frozenset[Mode]
+    api: tuple[str, ...] = ()
+    telegram: tuple[str, ...] = ()
+    telegram_buttons: tuple[str, ...] = ()  # callback-data prefixes (the part before ':')
+
+    def offered_in(self, mode: Mode) -> bool:
+        return mode in self.editions
+
+
+CAPABILITIES: tuple[Capability, ...] = (
+    # ------------------------------------------------------------------ everyday
+    Capability(
+        "jobs", "Browse jobs and see why they match", Layer.EVERYDAY, BOTH,
+        api=("/dashboard/summary", "/jobs", "/jobs/counts", "/jobs/{job_id}"),
+        telegram=("status", "dashboard", "top", "jobs", "job", "others", "why", "sheet"),
+        telegram_buttons=("why", "in"),
+    ),
+    Capability(
+        "applications", "Track applications", Layer.EVERYDAY, BOTH,
+        api=("/applications", "/jobs/{job_id}/status"),
+        telegram=("applications",),  # plus one command per status (/applied, /interview …)
+        telegram_buttons=("st",),
+    ),
+    Capability(
+        "companies", "Follow, review and add companies", Layer.EVERYDAY, BOTH,
+        api=("/companies", "/companies/{company_id}", "/companies/{company_id}/decision"),
+        telegram=("companies", "company", "addcompany", "approve", "priority", "watch",
+                  "block", "reject"),
+        telegram_buttons=("co", "ic"),
+    ),
+    Capability(
+        "find_companies", "Find new companies", Layer.EVERYDAY, BOTH,
+        api=("/discovery/runs",),
+        telegram=("discover",),
+    ),
+    Capability(
+        "preferences", "Job preferences", Layer.EVERYDAY, BOTH,
+        api=("/preferences",),
+        telegram=("prefs",),
+    ),
+    Capability(
+        "materials", "Claim-cited tailored resumes and cover letters", Layer.EVERYDAY, PERSONAL,
+        api=("/profile", "/materials", "/materials/{material_id}/download",
+             "/materials/{material_id}/review", "/jobs/{job_id}/materials"),
+        telegram=("materials", "docs", "reviewed"),
+        telegram_buttons=("mat",),
+    ),
+    Capability(
+        "apply_assist", "Fill application forms on this computer", Layer.EVERYDAY, PERSONAL,
+        api=("/apply-assist", "/apply-assist/{assist_id}", "/apply-assist/{assist_id}/stop",
+             "/apply-assist/{assist_id}/screenshot", "/jobs/{job_id}/apply-assist"),
+        telegram=("assist",),
+    ),
+    # ---------------------------------------------------------------- operations
+    Capability(
+        "discovery_runs", "Run discovery and see run history", Layer.OPERATIONS, BOTH,
+        api=("/runs", "/runs/{run_id}", "/runs/{run_id}/cancel", "/tasks/{task_id}"),
+        telegram=("run", "runs", "cancel"),
+    ),
+    Capability(
+        "schedules", "System schedules", Layer.OPERATIONS, BOTH,
+        api=("/schedules", "/schedules/preview", "/schedules/{schedule_id}",
+             "/schedules/{schedule_id}/pause", "/schedules/{schedule_id}/resume"),
+        telegram=("schedules", "schedule"),
+        telegram_buttons=("sc",),
+    ),
+    Capability(
+        "sources", "Job sources and their health", Layer.OPERATIONS, BOTH,
+        api=("/sources",),
+    ),
+    Capability(
+        "own_telegram_bot", "Your own Telegram bot", Layer.OPERATIONS, PERSONAL,
+        api=("/integrations/telegram", "/integrations/telegram/token",
+             "/integrations/telegram/test", "/integrations/telegram/unlink",
+             "/integrations/telegram/pairing",
+             "/integrations/telegram/pairing/{pairing_id}/confirm",
+             "/integrations/telegram/pairing/{pairing_id}/reject"),
+        telegram=("unlink",),
+    ),
+    Capability(
+        "gmail_sync", "Gmail sync of job emails", Layer.OPERATIONS, PERSONAL,
+        api=("/integrations/gmail", "/integrations/gmail/sync", "/integrations/gmail/filters",
+             "/emails", "/emails/{email_id}", "/emails/{email_id}/accept",
+             "/emails/{email_id}/dismiss"),
+        telegram=("gmail", "emails", "email"),
+        telegram_buttons=("em",),
+    ),
+)  # fmt: skip
+
+# Routes that belong to no feature: sign-in and session handling.
+CORE_API = frozenset({"/auth/csrf", "/auth/session", "/auth/me"})
+CORE_TELEGRAM = frozenset({"start", "help"})
+
+
+def by_key(key: str) -> Capability:
+    for cap in CAPABILITIES:
+        if cap.key == key:
+            return cap
+    raise KeyError(key)
+
+
+def offered(mode: Mode) -> list[Capability]:
+    return [c for c in CAPABILITIES if c.offered_in(mode)]
+
+
+def for_api_path(path: str) -> Capability | None:
+    """The capability that owns a request path (``/api/v1/...``), if any."""
+    if not path.startswith(API_PREFIX + "/"):
+        return None
+    rest = path[len(API_PREFIX) :].rstrip("/") or "/"
+    for pattern, cap in _api_patterns():
+        if pattern.fullmatch(rest):
+            return cap
+    return None
+
+
+def for_telegram_command(command: str) -> Capability | None:
+    for cap in CAPABILITIES:
+        if command in cap.telegram:
+            return cap
+    return None
+
+
+def for_telegram_button(prefix: str) -> Capability | None:
+    for cap in CAPABILITIES:
+        if prefix in cap.telegram_buttons:
+            return cap
+    return None
+
+
+def ensure_offered(cap: Capability | None, mode: Mode) -> None:
+    if cap is not None and not cap.offered_in(mode):
+        raise NotAvailableInModeError(f"{cap.title} is not available in this edition.")
+
+
+@lru_cache(maxsize=1)
+def _api_patterns() -> tuple[tuple[re.Pattern[str], Capability], ...]:
+    out = []
+    for cap in CAPABILITIES:
+        for template in cap.api:
+            parts = re.split(r"\{[a-z_]+\}", template)
+            out.append((re.compile("[^/]+".join(re.escape(p) for p in parts)), cap))
+    return tuple(out)

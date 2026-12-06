@@ -24,7 +24,8 @@ from jobradar.infrastructure.db.session import transaction
 from tests.integration.helpers import ACTOR
 from tests.integration.test_materials import add_job, ready
 
-pytestmark = pytest.mark.integration
+# A personal-edition feature (EDITIONS.md): runs as self_hosted in every CI leg.
+pytestmark = [pytest.mark.integration, pytest.mark.personal]
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "apply"
 LEVER = "https://jobs.lever.co/acme/1111"
 

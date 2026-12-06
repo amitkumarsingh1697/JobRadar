@@ -63,3 +63,20 @@ The persist and verify stages handle jobs one at a time, which is why this is sl
 ### Remaining limitations
 
 - Amit's Mac, live sources, Telegram, Gmail and Ollama were not exercised (see BASELINE_REPORT §6). M0 needs no Mac action beyond pull and restart.
+
+## M1.1 — 6 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict (107 files), import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,194 passed**, 0 failed | 319 s (the stronger password hash makes each sign-in in the tests slower) |
+| pytest, `JR_MODE=saas` | **1,194 passed**, 0 failed | 270 s |
+| Coverage, domain + application | 95 % | |
+| New: `test_editions.py` | 39 passed | Registry completeness (every route and command owned), path mapping, SaaS 404 `not_available_in_mode` on 11 personal routes, `/auth/me` capabilities per mode, bot menu/help/commands/buttons per mode, identity port refuses account creation |
+| New: auth review regressions | 4 tests (+4 parametrised cases) | Hash upgrade at sign-in, malformed hashes never verify, previous session revoked on sign-in, fresh CSRF token on sign-out |
+
+### Failures and fixes during M1.1
+
+| Failure | Root cause | Fix |
+|---|---|---|
+| SaaS leg: 36 tests failed after the boundary landed | Gmail, apply-assist, materials and own-bot tests ran in SaaS mode, where those features are now correctly absent | These suites are the personal edition's (EDITIONS §2.4, TC-MODE-04): marked `personal`, which pins `JR_MODE=self_hosted` for them in every leg. The boundary itself is tested separately in SaaS mode |

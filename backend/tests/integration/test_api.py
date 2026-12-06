@@ -13,7 +13,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.actor import Actor, ActorKind
-from jobradar.application.auth import AuthService, FailureLimiter, verify_password
+from jobradar.application.auth import (
+    AuthService,
+    FailureLimiter,
+    hash_password,
+    needs_rehash,
+    verify_password,
+)
 from jobradar.application.errors import ValidationFailedError
 from jobradar.bootstrap import Services, build_services
 from jobradar.config.settings import Settings
@@ -190,6 +196,62 @@ def test_sign_out_ends_the_session(client: TestClient, svc: Services) -> None:
     assert client.get("/api/v1/auth/me").status_code == 401
 
 
+def test_sign_out_issues_a_fresh_csrf_token(client: TestClient, svc: Services) -> None:
+    """Auth review F-3: nothing from the old session's CSRF token survives sign-out."""
+    _login(client, svc)
+    before = client.cookies.get("jr_csrf")
+    r = client.delete("/api/v1/auth/session", headers=_headers(client))
+    assert r.status_code == 200
+    after = client.cookies.get("jr_csrf")
+    assert after and after != before
+
+
+def test_signing_in_again_revokes_the_session_the_browser_held(
+    client: TestClient, svc: Services
+) -> None:
+    """Auth review F-2: a new sign-in leaves one live session per browser."""
+    _login(client, svc)
+    first = client.cookies.get("jr_session") or ""
+    r = client.post(
+        "/api/v1/auth/session",
+        json={"username": "owner", "password": PASSWORD},
+        headers=_headers(client),
+    )
+    assert r.status_code == 200
+    assert client.cookies.get("jr_session") != first
+    with svc.auth._sessions() as s:
+        live = s.scalars(select(WebSession).where(WebSession.revoked_at.is_(None))).all()
+    assert len(live) == 1
+    with pytest.raises(Exception, match="ended"):
+        svc.auth.authenticate(first)
+
+
+def test_old_password_hashes_are_upgraded_at_sign_in(svc: Services) -> None:
+    """Auth review F-1: hashes made with the former scrypt cost still work and get upgraded."""
+    import base64
+    import hashlib
+
+    salt = b"0123456789abcdef"
+    digest = hashlib.scrypt(PASSWORD.encode(), salt=salt, n=2**16, r=8, p=1, maxmem=2**27)
+    b64 = base64.urlsafe_b64encode
+    old = f"scrypt$65536$8$1${b64(salt).decode()}${b64(digest).decode()}"
+    assert needs_rehash(old) and not needs_rehash(hash_password("x" * 12))
+    with svc.auth._sessions.begin() as s:
+        s.add(OwnerAccount(id=1, username="owner", password_hash=old))
+    svc.auth.login("owner", PASSWORD, client_key="t")
+    with svc.auth._sessions() as s:
+        stored = s.get(OwnerAccount, 1)
+        assert stored is not None and stored.password_hash.startswith("scrypt$131072$8$1$")
+    assert verify_password(PASSWORD, stored.password_hash)
+    svc.auth.login("owner", PASSWORD, client_key="t")  # the upgraded hash signs in
+
+
+@pytest.mark.parametrize("stored", ["", "bcrypt$x", "scrypt$abc$8$1$a$b", "scrypt$2$8$1$!!$!!"])
+def test_malformed_stored_hashes_never_verify(stored: str) -> None:
+    assert verify_password(PASSWORD, stored) is False
+    assert needs_rehash(stored)
+
+
 def test_changing_the_password_signs_everyone_out(client: TestClient, svc: Services) -> None:
     _login(client, svc)
     svc.auth.set_password(CLI, "owner", "another long password")
@@ -239,6 +301,7 @@ def test_jobs_dashboard_and_detail(client: TestClient, svc: Services) -> None:
     assert client.get("/api/v1/companies", params={"status": "approved"}).status_code == 200
 
 
+@pytest.mark.personal
 @pytest.mark.parametrize(
     ("path", "status", "code"),
     [
@@ -284,6 +347,7 @@ def test_status_changes_are_validated_and_audited(client: TestClient, svc: Servi
         assert "web" in actors
 
 
+@pytest.mark.personal
 def test_material_download_stays_inside_the_materials_folder(
     client: TestClient, svc: Services, tmp_path: Path
 ) -> None:

@@ -36,7 +36,8 @@ from jobradar.interfaces.telegram.bot import TelegramBotRunner
 from jobradar.interfaces.telegram.handlers import COMMANDS, STRANGER_REPLY, Dispatcher
 from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
 
-pytestmark = pytest.mark.integration
+# A personal-edition feature (EDITIONS.md): runs as self_hosted in every CI leg.
+pytestmark = [pytest.mark.integration, pytest.mark.personal]
 TOKEN = "123456789:AAEhBP0av18bXQf3k-ExampleExampleExample00"
 TOKEN2 = "123456789:BBEhBP0av18bXQf3k-ExampleExampleExample11"
 OTHER_BOT = "987654321:CCEhBP0av18bXQf3k-ExampleExampleExample22"

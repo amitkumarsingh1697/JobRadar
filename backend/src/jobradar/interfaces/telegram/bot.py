@@ -17,7 +17,7 @@ import structlog
 from jobradar.application.notifications import NotificationView
 from jobradar.bootstrap import Services
 from jobradar.infrastructure.telegram.client import BotApi, TelegramError
-from jobradar.interfaces.telegram.handlers import COMMANDS, Action, Dispatcher, material_path
+from jobradar.interfaces.telegram.handlers import Action, Dispatcher, commands_for, material_path
 from jobradar.observability.logging import redact
 
 log = structlog.get_logger(__name__)
@@ -112,7 +112,7 @@ class TelegramBotRunner:
                 api.close()
                 return False
             api.delete_webhook()  # polling does not work while a webhook is set
-            api.set_my_commands(COMMANDS)
+            api.set_my_commands(commands_for(self.s.settings.mode))
         except TelegramError as exc:
             api.close()
             self._on_error(exc)
