@@ -7,7 +7,7 @@
 | Owner | Amit (product owner) |
 | Scope | Evolve the self-hosted, single-user JobRadar into a multi-user SaaS **while keeping self-hosted mode working unchanged** |
 | Companion | [TDD](../02-architecture/TDD.md) (how), [CANONICAL_DEFINITIONS](../CANONICAL_DEFINITIONS.md) (vocabularies), [TRACEABILITY_MATRIX](../09-quality/TRACEABILITY_MATRIX.md) |
-| Requirement count | 205 numbered requirements (§9), each mapped to tests |
+| Requirement count | 206 numbered requirements (§9), each mapped to tests |
 
 Conventions: **MVP** = required for private beta; **Beta** = required for public beta (Gate 6); **Later** = after public beta. Phases `V2-0`…`V2-6` are defined in [IMPLEMENTATION_ROADMAP](../11-execution/IMPLEMENTATION_ROADMAP.md). Values marked *(hypothesis)* are starting points to validate with data, not promises.
 
@@ -414,8 +414,9 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-UX-010 | The visual design is premium and dark-first: dark is the default theme (light remains available), with one design system across screens, strong typography and hierarchy, subtle depth, and motion only where it aids feedback. | MVP | V2-4 | TC-UX-09 |
 | PRD-UX-011 | User-facing wording uses plain, distinct terms: Browse jobs (explore jobs already in JobRadar with search and filters), Run discovery (fetch new jobs from configured sources now), Refresh (re-check configured sources for updates) and Alerts (scheduled deliveries) are separate labelled actions; finding new employers is labelled Find companies; internal terms (pipeline, run origin, kept/rejected counts) and fixed country names do not appear as product concepts. | MVP | V2-4 | TC-UX-10 |
 | PRD-UX-012 | Operations (integrations and their sync controls, Gmail sync, backups, system schedules, run history, sources, system health) and Advanced configuration (match weights, scoring rules, discovery controls, advanced preferences) are kept out of everyday screens: in SaaS, platform operations are admin-only and users see only their own connections; in self-hosted they are Settings → Operations and Settings → Advanced, where every existing capability stays reachable. | MVP | V2-4 | TC-UX-11 |
-| PRD-UX-013 | Home is an action page, not an analytics dashboard: it shows new jobs since the last visit, strong and good matches, applications needing attention with their status, review-queue items, failed integrations or source-sync problems relevant to the user, and upcoming scheduled activities; every item links straight to its screen or action. | MVP | V2-4 | TC-UX-12 |
+| PRD-UX-013 | Home is an action page, not an analytics dashboard: it shows new alerts and important notifications, new jobs since the last visit, strong and good matches, applications needing attention with their status, review-queue items, failed integrations or source-sync problems relevant to the user, and upcoming scheduled activities; every item links straight to its screen or action. | MVP | V2-4 | TC-UX-12 |
 | PRD-UX-014 | A review queue holds only items that need a human: Needs my decision, Needs verification, System issue and Awaiting external response are separate categories; routine notifications never appear in it. | MVP | V2-4 | TC-UX-13 |
+| PRD-UX-015 | Personal notifications and system operations are separate features: alerts are consumed on Home and in Telegram and configured in Settings → Notifications (preferences, channels, frequency, delivery rules); discovery-run schedules and system jobs are configured in Operations → Schedules; they have separate screens, API resources, stored settings and bot commands, and changing one never changes the other. | MVP | V2-4 | TC-UX-14 |
 
 ### 9.26 Non-functional requirements (`PRD-NFR-*`)
 

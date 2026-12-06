@@ -205,6 +205,7 @@
 | PRD-UX-012 | MVP | V2-4 | US-162 | all | frontend.shell | - | - | - | TC-UX-11 |
 | PRD-UX-013 | MVP | V2-4 | US-165 | SCR-09 | frontend | - | API-JOB-01, API-JOB-10, API-NOTIF-01 | - | TC-UX-12 |
 | PRD-UX-014 | MVP | V2-4 | US-166 | SCR-30 | frontend | - | API-NOTIF-01 | - | TC-UX-13 |
+| PRD-UX-015 | MVP | V2-4 | US-162 | SCR-09, SCR-18, SCR-20 | frontend, notifications, search | notification_preference, saved_search | API-SRCH-07..14, API-PREF-04 | WF-NOTIFY | TC-UX-14 |
 | PRD-NFR-001 | Beta | V2-6 | US-150 | - | ops | - | API-OPS-02 | - | TC-OPS-03 |
 | PRD-NFR-002 | Beta | V2-6 | US-150 | - | api | - | API-JOB-02, API-JOB-04, API-JOB-05 | - | TC-PERF-01 |
 | PRD-NFR-003 | MVP | V2-5 | US-094 | - | matching, notifications | job_match, notification | - | WF-MATCH, WF-NOTIFY | TC-PERF-03 |

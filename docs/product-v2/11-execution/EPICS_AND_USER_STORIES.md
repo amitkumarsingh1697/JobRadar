@@ -211,7 +211,7 @@
 |---|---|---|---|
 | US-160 | As a visitor, I want a clear landing page, so that I understand the product before signing up. | V2-6 | PRD-UX-001 |
 | US-161 | As a new user, I want a short guided onboarding, so that I get value in minutes. | V2-4 | PRD-UX-002 |
-| US-162 | As a user, I want simple navigation and clear states, so that the app never confuses me. | V2-4 | PRD-UX-003, PRD-UX-004, PRD-UX-007, PRD-UX-010, PRD-UX-011, PRD-UX-012 |
+| US-162 | As a user, I want simple navigation and clear states, so that the app never confuses me. | V2-4 | PRD-UX-003, PRD-UX-004, PRD-UX-007, PRD-UX-010, PRD-UX-011, PRD-UX-012, PRD-UX-015 |
 | US-163 | As a user with any device or ability, I want an accessible, responsive app, so that I can use it anywhere. | V2-4 | PRD-UX-005, PRD-UX-006 |
 | US-164 | As a user, I want help and a way to report problems, so that I get unstuck. | V2-6 | PRD-UX-008 |
 | US-165 | As a user, I want Home to show what is new and what needs my action, so that I know where to start without visiting every section. | V2-4 | PRD-UX-013 |

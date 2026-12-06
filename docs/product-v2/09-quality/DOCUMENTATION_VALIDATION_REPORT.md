@@ -22,11 +22,11 @@ The script exits non-zero on any error, so it can run in CI (TC-REL-04, Gate 6 c
 | Anchors exist (GitHub slug rules) | Every `#anchor` link | All exist |
 | JSON examples parse | 16 `json` blocks (API specification, error catalogue, Telegram spec) | All valid |
 | Mermaid syntax | 31 diagrams (flowchart, sequence, ER, state, journey, gantt) | All parse with Mermaid 11 in headless Chromium |
-| Identifier definitions unique | PRD 205, US 105, AT 36, TC 243, API 135, SCR 30, WF 10, ADR-V2 23 | No duplicates |
-| Identifier references defined | ≈ 3,130 references (ranges such as `TC-ISO-01..05` expanded) | All defined |
-| Section references (`DOC §n`) | 214 references to numbered headings in v2 documents | All resolve |
-| Every requirement has tests | 205 / 205 requirements | All have ≥ 1 `AT-*`/`TC-*` that exists |
-| Every requirement in the traceability matrix | 205 / 205 | Complete, no extra rows |
+| Identifier definitions unique | PRD 206, US 105, AT 36, TC 244, API 135, SCR 30, WF 10, ADR-V2 23 | No duplicates |
+| Identifier references defined | ≈ 3,150 references (ranges such as `TC-ISO-01..05` expanded) | All defined |
+| Section references (`DOC §n`) | 220 references to numbered headings in v2 documents | All resolve |
+| Every requirement has tests | 206 / 206 requirements | All have ≥ 1 `AT-*`/`TC-*` that exists |
+| Every requirement in the traceability matrix | 206 / 206 | Complete, no extra rows |
 | Matrix modules exist in MODULE_DESIGN | All module names | All defined |
 | Matrix entities exist in DATA_MODEL | All table names and `candidate_*`-style groups | All defined |
 
@@ -70,3 +70,4 @@ Checked by reading, not by script:
 - 6 Dec 2026: Amit's 12 decisions applied ([OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md)). Added OWNER_DECISIONS, EDITIONS, UI_REVIEW_PREP and ENGINEERING_BACKLOG; 7 requirements, 8 test cases, 3 stories and ADR-V2-021/022; updated PRD, TDD, ADRs, roadmap, risks, release gates (G1-7, G1-8, G6-12), deployment (Stage A/B, India vs EU), observability (cost tracking), personas and design system (dark-first). Validator re-run: PASS, 0 errors, 0 warnings, 31/31 Mermaid diagrams parsed.
 - 6 Dec 2026 (later): Amit's review of UI_REVIEW_PREP applied (DEC-10.3, DEC-10.4): walkthrough focus, SaaS lens, endorsed directions, answer sheet and findings register with traceability; PRD-UX-003 reworded, PRD-UX-011/012 and TC-UX-10/11 added; IA §2.1 principles and capability placement; backlog EB-038, EB-065..068. Validator: PASS.
 - 6 Dec 2026 (walkthrough): Amit's written answers recorded and all 19 findings classified (UI_REVIEW_PREP §6–§7); three-layer structure (DEC-10.5, ADR-V2-023); PRD-UX-013/014, PRD-PROFILE-007, PRD-EMP-007, PRD-MATCH-012 and 5 test cases added; SCR-29 Companies and SCR-30 Review queue; "Search now" renamed Run discovery across API, journeys, bot and AT-33; backlog EB-069..072. Validator: PASS.
+- 6 Dec 2026 (notifications): DEC-10.6 (personal notifications vs system operations; PRD-UX-015, TC-UX-14, IA §2.2) and DEC-10.7 (design review of D5, D6, D7, R2 in UI_REVIEW_PREP §10, pending approval). Validator: PASS.

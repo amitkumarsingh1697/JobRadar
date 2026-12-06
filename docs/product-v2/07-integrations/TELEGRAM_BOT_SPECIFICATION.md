@@ -118,13 +118,13 @@ Command names: short, lowercase, Telegram-valid (`[a-z0-9_]{1,32}`). `BotCommand
 | `/follow <name>` / `/block <name>` | Follow or block a company | — | Companies | both |
 | `/addcompany <name> <careers URL>` | Add a company (self-hosted: validated and added; SaaS: suggestion) | — | Companies → Add | both |
 | `/findcompanies` | Find relevant companies from hiring activity (alias `/discover` in self-hosted, its v1 name) | — | Companies → Find companies | both |
-| `/alerts` | Notification settings: instant/daily/weekly, min band, quiet hours, per-day cap | Toggles | Notification settings | both |
-| `/digest daily|weekly|off [HH:MM]` | Digest schedule | — | Schedules | both |
+| `/alerts` | Notification settings: instant/daily/weekly, min band, quiet hours, per-day cap | Toggles | Settings → Notifications | both |
+| `/digest daily|weekly|off [HH:MM]` | When my digest is delivered (a personal notification rule, not a discovery schedule) | — | Settings → Notifications | both |
 | `/quiet HH:MM-HH:MM` | Quiet hours | — | Notification settings | both |
 | `/pause [1d|1w|off]` / `/unpause` | Pause / resume all alerts | — | Pause alerts | both |
 | `/settings` | Account settings summary + link to web for sensitive changes | — | Account | both |
 | `/disconnect` | Unlink this Telegram account (alias `/unlink`) | Confirm | Settings → Telegram | both |
-| `/run`, `/runs`, `/schedules`, `/materials`, `/docs`, `/reviewed`, `/assist`, `/prefs`, `/sheet`, `/emails`, `/email`, `/gmail` | v1 commands, unchanged; Operations-layer commands (`/runs`, `/schedules`, `/gmail`) stay available to the owner (ADR-V2-023) | as v1 | as v1 | self |
+| `/run`, `/runs`, `/schedules`, `/materials`, `/docs`, `/reviewed`, `/assist`, `/prefs`, `/sheet`, `/emails`, `/email`, `/gmail` | v1 commands, unchanged; Operations-layer commands (`/runs`, `/schedules` for discovery runs and system jobs, `/gmail`) stay available to the owner (ADR-V2-023) | as v1 | as v1 | self |
 
 `/companies`, `/company` and `/addcompany` keep their v1 names and gain the v2 behaviour above; `/discover` remains a self-hosted alias of `/findcompanies`.
 
