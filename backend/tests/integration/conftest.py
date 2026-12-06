@@ -1,7 +1,9 @@
 """Integration tests run against a real PostgreSQL (never SQLite).
 
 Set JR_TEST_DATABASE_URL, e.g. postgresql+psycopg://postgres@localhost:5432/jobradar_test.
-The database is migrated from scratch once per session and truncated before each test.
+The database is migrated from scratch once per session and truncated before each test,
+so the suite refuses any database whose name does not contain "test": pointing it at a
+real JobRadar database by mistake would erase it.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.infrastructure.db.session import get_engine, session_factory
@@ -35,6 +38,12 @@ def _alembic() -> Config:
 def migrated() -> str:
     if not URL:
         pytest.skip("JR_TEST_DATABASE_URL is not set")
+    if "test" not in (make_url(URL).database or ""):
+        pytest.exit(
+            "JR_TEST_DATABASE_URL must name a throwaway database whose name contains 'test' "
+            "(the suite drops and truncates every table).",
+            returncode=2,
+        )
     cfg = _alembic()
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")

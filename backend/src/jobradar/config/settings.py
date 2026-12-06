@@ -1,15 +1,35 @@
 """Typed configuration. Values come from environment variables (JR_*) or secret files.
 
-Secrets are never given defaults and never logged. Phase 1 needs only the database URL.
+Secrets are never given defaults and never logged. `JR_MODE` selects the edition
+(`self_hosted`, the default and the only one available today, or `saas`), and `JR_ENV`
+labels the environment. Rules that check a configuration before start-up live in
+`jobradar.config.validation`.
 """
 
 from __future__ import annotations
 
+from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Mode(StrEnum):
+    """The edition (EDITIONS.md, ADR-V2-002). Self-hosted is the owner's personal install."""
+
+    SELF_HOSTED = "self_hosted"
+    SAAS = "saas"
+
+
+class Environment(StrEnum):
+    """Where this process runs. Unset means production, the strictest choice."""
+
+    DEVELOPMENT = "development"
+    TEST = "test"
+    STAGING = "staging"
+    PRODUCTION = "production"
 
 
 class Settings(BaseSettings):
@@ -20,6 +40,14 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    mode: Mode = Field(
+        default=Mode.SELF_HOSTED,
+        description="Edition: self_hosted (personal install) or saas (not available yet).",
+    )
+    env: Environment = Field(
+        default=Environment.PRODUCTION,
+        description="development, test, staging or production. Shown in logs and readiness.",
+    )
     database_url: SecretStr = Field(
         default=SecretStr("postgresql+psycopg://jobradar@localhost:5432/jobradar"),
         description="SQLAlchemy URL. Put the password in a secret file in production.",

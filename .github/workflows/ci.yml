@@ -14,8 +14,16 @@ concurrency:
 
 jobs:
   backend:
+    # Both editions run the whole suite (EB-004, RELEASE_GATES G1-1). The static checks,
+    # migration round trip and dependency audit do not depend on the mode, so they run
+    # once, in the self_hosted leg.
+    name: backend (${{ matrix.mode }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [self_hosted, saas]
     defaults:
       run:
         working-directory: backend
@@ -32,6 +40,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       JR_TEST_DATABASE_URL: postgresql+psycopg://jobradar:ci-only-password@localhost:5432/jobradar_test
+      JR_MODE: ${{ matrix.mode }}
+      JR_ENV: test
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -51,22 +61,33 @@ jobs:
       - name: Chromium for the apply-assist browser tests (headless, served fixture pages)
         run: uv run playwright install --with-deps chromium
       - name: Lint and format
+        if: matrix.mode == 'self_hosted'
         run: |
           uv run ruff check src tests migrations
           uv run ruff format --check src tests migrations
       - name: Type check (mypy strict)
+        if: matrix.mode == 'self_hosted'
         run: uv run mypy
       - name: Module boundaries (import-linter)
+        if: matrix.mode == 'self_hosted'
         run: uv run lint-imports
       - name: Tests (unit + integration on PostgreSQL 16)
         run: uv run pytest --cov=jobradar --cov-report=term-missing
-      - name: Migration has no pending model changes
+      - name: Migrations round-trip and match the models
+        if: matrix.mode == 'self_hosted'
         env:
           JR_DATABASE_URL: ${{ env.JR_TEST_DATABASE_URL }}
         run: |
+          uv run alembic downgrade base
           uv run alembic upgrade head
           uv run alembic check
+      - name: Configuration check (self-hosted defaults are valid)
+        if: matrix.mode == 'self_hosted'
+        env:
+          JR_ENV: development
+        run: uv run jobradar config check
       - name: Dependency audit
+        if: matrix.mode == 'self_hosted'
         run: uvx pip-audit==2.10.1 --strict -r <(uv export --no-hashes --no-dev --no-emit-project --format requirements-txt)
 
   frontend:
@@ -87,6 +108,8 @@ jobs:
         run: npx tsc -b
       - name: Lint
         run: npx eslint .
+      - name: Dependency audit (runtime, high and critical)
+        run: npm audit --omit=dev --audit-level=high
       - name: Unit tests
         run: npx vitest run
       - name: Build
@@ -96,3 +119,28 @@ jobs:
           git status --porcelain -- ../backend/src/jobradar/interfaces/api/static
           test -z "$(git status --porcelain -- ../backend/src/jobradar/interfaces/api/static)" \
             || { echo "::error::Run 'npm run build' in frontend/ and commit the static folder."; exit 1; }
+
+  docs:
+    # The v2 product and technical documents stay internally consistent (EB-003).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate docs (links, anchors, JSON, identifiers, traceability)
+        run: python3 tools/validate_docs.py
+
+  secrets:
+    # Secret scanning on every change, whatever the repository visibility (DEC-09.1).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"

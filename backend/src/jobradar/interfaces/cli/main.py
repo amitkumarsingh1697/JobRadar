@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
 
+import structlog
 import typer
 from alembic import command
 from alembic.config import Config
@@ -23,6 +24,7 @@ from jobradar.application.exports import ExportFilters
 from jobradar.application.probe import write_report
 from jobradar.bootstrap import Services, services
 from jobradar.config.settings import get_settings
+from jobradar.config.validation import ConfigIssue, check_settings, errors
 from jobradar.infrastructure.sources.fixtures import load_fixture_payloads
 from jobradar.infrastructure.sources.registry import all_adapters
 from jobradar.observability.logging import configure_logging
@@ -49,6 +51,8 @@ app.add_typer(prefs_app, name="prefs")
 app.add_typer(apps_app, name="applications")
 app.add_typer(intake_app, name="intake")
 app.add_typer(discover_app, name="discover")
+config_app = typer.Typer(help="Configuration.", no_args_is_help=True)
+app.add_typer(config_app, name="config")
 profile_app = typer.Typer(
     help="Your claim profile: the only facts resumes and cover letters may state.",
     no_args_is_help=True,
@@ -64,6 +68,8 @@ ACTOR = Actor.cli()
 def _setup() -> None:
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_json)
+    if settings.log_json:  # deployed logs say which edition and environment wrote them
+        structlog.contextvars.bind_contextvars(mode=settings.mode.value, env=settings.env.value)
 
 
 def _ready() -> Services:
@@ -76,6 +82,28 @@ def _ready() -> Services:
 def _fail(exc: AppError) -> None:
     typer.secho(f"Error ({exc.code}): {exc}", fg=typer.colors.RED, err=True)
     raise typer.Exit(code=2)
+
+
+# ---------------------------------------------------------------- config
+
+
+def _print_issues(issues: list[ConfigIssue]) -> None:
+    for issue in issues:
+        colour = typer.colors.RED if issue.level == "error" else typer.colors.YELLOW
+        label = "ERROR" if issue.level == "error" else "WARN "
+        typer.secho(f"{label} {issue.env_var}: {issue.message}", fg=colour, err=True)
+
+
+@config_app.command("check")
+def config_check() -> None:
+    """Check the configuration (mode, environment, required settings). Exits 1 on errors."""
+    settings = get_settings()
+    issues = check_settings(settings)
+    typer.echo(f"Mode {settings.mode.value}, environment {settings.env.value}.")
+    _print_issues(issues)
+    if errors(issues):
+        raise typer.Exit(code=1)
+    typer.echo("Configuration is valid." + (" (with warnings)" if issues else ""))
 
 
 # ---------------------------------------------------------------- db
@@ -1061,6 +1089,13 @@ def api(
     from jobradar.interfaces.api.app import create_app  # noqa: PLC0415
 
     settings = get_settings()
+    issues = check_settings(settings)
+    _print_issues(issues)
+    if errors(issues):
+        typer.secho(
+            "Not starting: fix the configuration errors above.", fg=typer.colors.RED, err=True
+        )
+        raise typer.Exit(code=2)
     host = host or settings.api_host
     if port is not None:
         settings.api_port = port

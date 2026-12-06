@@ -36,6 +36,7 @@ from jobradar.application.telegram import TelegramService
 from jobradar.application.tracker import TrackerService
 from jobradar.application.worker import Worker
 from jobradar.config.settings import Settings, get_settings
+from jobradar.config.validation import check_settings
 from jobradar.domain.intake import MANUAL_SOURCE
 from jobradar.infrastructure.browser.apply_browser import PlaywrightApplyBrowser
 from jobradar.infrastructure.crypto import DataKey, load_data_key
@@ -189,6 +190,7 @@ def build_services(settings: Settings | None = None) -> Services:
         gmail=gmail,
         backups=backups,
         llm=llm if settings.llm_enabled else None,
+        config_issues=lambda: check_settings(settings),
     )
 
     return Services(
@@ -229,6 +231,7 @@ def build_services(settings: Settings | None = None) -> Services:
     )
 
 
+@lru_cache(maxsize=1)
 def _expected_head() -> str | None:
     """The newest migration in the source tree (None when run outside a checkout)."""
     from alembic.config import Config  # noqa: PLC0415

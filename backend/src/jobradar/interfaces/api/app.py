@@ -287,10 +287,16 @@ def create_app(services: Services) -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/readyz", include_in_schema=False)
-    def readyz() -> JSONResponse:
+    def readyz(request: Request) -> JSONResponse:
+        """Ready = the database answers and its schema matches this code (no details)."""
         if not auth.ping():
-            return _error(503, "dependency_unavailable", "Database unavailable.", "")
-        return JSONResponse({"status": "ready"})
+            return _error(503, "dependency_unavailable", "Database unavailable.", _rid(request))
+        schema = services.doctor.schema_state()
+        if schema != "current":
+            return _error(
+                503, "dependency_unavailable", "Database schema is not current.", _rid(request)
+            )
+        return JSONResponse({"status": "ready", "checks": {"database": "ok", "schema": "current"}})
 
     # ------------------------------------------------------------------- auth
 

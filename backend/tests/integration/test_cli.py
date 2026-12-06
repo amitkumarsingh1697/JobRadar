@@ -230,3 +230,38 @@ def test_secrets_and_telegram_commands(cli: None, tmp_path: Path) -> None:
     test = runner.invoke(app, ["telegram", "test"])
     assert test.exit_code == 1 and "pair" in test.output
     assert "Bot:" in invoke("telegram", "disconnect")
+
+
+# ------------------------------------------------------------------ configuration
+
+
+def test_config_check_passes_on_self_hosted_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jobradar.config import settings as config
+
+    config.get_settings.cache_clear()
+    monkeypatch.setenv("JR_MODE", "self_hosted")
+    monkeypatch.setenv("JR_ENV", "development")
+    monkeypatch.delenv("JR_LOG_LEVEL", raising=False)
+    try:
+        out = invoke("config", "check")
+    finally:
+        config.get_settings.cache_clear()
+    assert "Mode self_hosted, environment development." in out
+    assert "Configuration is valid." in out
+
+
+def test_saas_mode_is_refused_by_config_check_and_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SaaS mode must not start a single-owner server by accident (PRD-MODE-002)."""
+    from jobradar.config import settings as config
+
+    config.get_settings.cache_clear()
+    monkeypatch.setenv("JR_MODE", "saas")
+    monkeypatch.setenv("JR_ENV", "development")
+    monkeypatch.setenv("JR_LLM_ENABLED", "false")
+    try:
+        check = runner.invoke(app, ["config", "check"])
+        api = runner.invoke(app, ["api", "--no-scheduler", "--no-telegram"])
+    finally:
+        config.get_settings.cache_clear()
+    assert check.exit_code == 1 and "JR_MODE: SaaS mode is not available yet" in check.output
+    assert api.exit_code == 2 and "Not starting" in api.output
