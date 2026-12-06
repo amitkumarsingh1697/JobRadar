@@ -11,9 +11,9 @@ Statuses: **Not Started**, **In Progress**, **Implemented** (code merged, tests 
 | Id | Milestone | Item | Trace | Status | Implementation | Verification |
 |---|---|---|---|---|---|---|
 | EB-001 | M0 (V2-0) | Record owner decisions and update the plan | DEC-01..12 | Verified | PRs #28–#34 merged | OWNER_DECISIONS.md |
-| EB-002 | M0 (V2-0) | Realistic synthetic self-hosted fixture (20k jobs) for migration tests | PRD-MODE-003 | Tests Passing | `backend/tests/fixtures/synthetic_instance.py` | test_synthetic_instance.py (2 tests); 20k build in TEST_EXECUTION_REPORT |
-| EB-003 | M0 (V2-0) | Run `tools/validate_docs.py` in CI | PRD-NFR-006 | Implemented | CI job `docs` | validate_docs.py PASS locally; CI on the M0 PR |
-| EB-004 | M0 (V2-0) | Add a `JR_MODE=saas` CI leg (stub adapters) | PRD-MODE-002 | Tests Passing | CI matrix `backend (saas)`; `config/validation.py` | Full suite 1,145/1,145 with JR_MODE=saas locally |
+| EB-002 | M0 (V2-0) | Realistic synthetic self-hosted fixture (20k jobs) for migration tests | PRD-MODE-003 | Verified | `backend/tests/fixtures/synthetic_instance.py` | test_synthetic_instance.py (2 tests); 20,605-job build in 23 min (TEST_EXECUTION_REPORT) |
+| EB-003 | M0 (V2-0) | Run `tools/validate_docs.py` in CI | PRD-NFR-006 | Verified | CI job `docs` | validate_docs.py PASS locally and in CI (PR #36) |
+| EB-004 | M0 (V2-0) | Add a `JR_MODE=saas` CI leg (stub adapters) | PRD-MODE-002 | Verified | CI matrix `backend (saas)`; `config/validation.py` | Full suite 1,148/1,148 with JR_MODE=saas locally and in CI (PR #36) |
 | EB-010 | M1 (V2-1) | Security review of the existing auth code (password hashing, sessions, CSRF, rate limits, cookie flags, … | DEC-02.2, PRD-SEC-010 | Not Started | — | — |
 | EB-011 | M1 (V2-1) | `IdentityProvider` port with the in-house implementation | DEC-02.4, ADR-V2-009 | Not Started | — | — |
 | EB-012 | M1 (V2-1) | `JR_MODE` bootstrap composition and capability registry | PRD-MODE-002 | In Progress | `JR_MODE` setting and start-up refusal landed in M0; bootstrap composition and capability registry remain | test_config_validation.py, test_cli.py |
@@ -23,7 +23,7 @@ Statuses: **Not Started**, **In Progress**, **Implemented** (code merged, tests 
 | EB-016 | M1 (V2-1) | `UserScope` repositories and RLS | PRD-ACCT-001, PRD-SEC-001 | Not Started | — | — |
 | EB-017 | M1 (V2-1) | Registration, verification, reset, sessions (SaaS mode) | PRD-AUTH-001..008 | Not Started | — | — |
 | EB-018 | M1 (V2-1) | Upgrade Amit's Mac to the V2-1 release | PRD-MODE-001 | Not Started | — | — |
-| EB-019 | M1 (V2-1) | Secrets scanning, environment separation checks in CI | DEC-09.1 | In Progress | CI job `secrets` (gitleaks on every PR); `JR_ENV` and SaaS deployment checks | test_config_validation.py; first CI run on the M0 PR |
+| EB-019 | M1 (V2-1) | Secrets scanning, environment separation checks in CI | DEC-09.1 | In Progress | CI job `secrets` (gitleaks on every PR); `JR_ENV` and SaaS deployment checks | test_config_validation.py; gitleaks green in CI (PR #36) |
 | EB-020 | M2 (V2-2) | Source governance tables, permission statuses incl. `needs_legal_review` | DEC-11.3, PRD-COMP-001 | Not Started | — | — |
 | EB-021 | M2 (V2-2) | Flag every current source for SaaS legal review (keep self-hosted use unchanged) | DEC-11.3 | Not Started | — | — |
 | EB-022 | M2 (V2-2) | Durable task queue, workers, lease reclaim | ADR-V2-004 | Not Started | — | — |
@@ -81,6 +81,6 @@ Items the orchestrator prompt lists for Milestone 0 that the backlog does not na
 | M0-A | `JR_ENV` environment label and configuration validation (`jobradar config check`, refusal before `jobradar api` starts, doctor "Config" line) | PRD-MODE-001, PRD-MODE-002, EDITIONS §config, DEC-09.1 | Tests Passing | `config/settings.py`, `config/validation.py`, `interfaces/cli/main.py`, `application/doctor.py` | `tests/unit/test_config_validation.py` (21), `test_cli.py` (2 new), `test_doctor.py` (2 new) |
 | M0-B | Readiness checks the schema is at the code's migration head | OBSERVABILITY §6, API-OPS-02 | Tests Passing | `interfaces/api/app.py` `/readyz`, `DoctorService.schema_state` | `test_api.py::test_readiness_fails_when_schema_is_behind`, `test_doctor.py::test_schema_state_for_readiness` |
 | M0-C | Integration suite refuses a database whose name lacks `test` | PRD-MODE-003 (data preservation) | Tests Passing | `tests/integration/conftest.py` | Exercised by every CI run (the CI database is `jobradar_test`) |
-| M0-D | CI migration round trip (downgrade base → upgrade head → `alembic check`) | TC-MIG-03 groundwork | Implemented | `.github/workflows/ci.yml` | Executed locally; CI on the M0 PR |
-| M0-E | `npm audit` (runtime, high+) in CI | PRD-SEC (supply chain), SECURITY_ARCHITECTURE | Implemented | `.github/workflows/ci.yml` | 0 vulnerabilities locally |
+| M0-D | CI migration round trip (downgrade base → upgrade head → `alembic check`) | TC-MIG-03 groundwork | Verified | `.github/workflows/ci.yml` | Executed locally and in CI (PR #36) |
+| M0-E | `npm audit` (runtime, high+) in CI | PRD-SEC (supply chain), SECURITY_ARCHITECTURE | Verified | `.github/workflows/ci.yml` | 0 vulnerabilities locally |
 | M0-F | `backend/.env.example` and the developer guide | Prompt §9 (local setup) | Tests Passing | `backend/.env.example`, [DEVELOPMENT_GUIDE](DEVELOPMENT_GUIDE.md) | `test_env_example_parses_and_is_valid` |

@@ -37,15 +37,18 @@ Every entry was executed and its output observed. Environment unless stated: clo
 | Frontend | Not re-run | No frontend file changed in M0; baseline result stands |
 | Synthetic builder, 150 jobs (CI test) | Pass | 3 runs succeeded; jobs close by the real two-absence rule; no `is_fixture` rows; only synthetic company names and hosts |
 | Synthetic builder, 2,000 jobs | Pass | 110 s before the closure step was added; 2,065 jobs, 340 dedupe candidates |
-| Synthetic builder, 20,000 jobs | See below | |
-| Secret scan (gitleaks) | CI only | Could not be run in the development container; result on the M0 PR (KI-5) |
+| Synthetic builder, 20,000 jobs | Pass | See below |
+| GitHub CI on PR #36 | Pass | backend (self_hosted), backend (saas), frontend, docs and secrets (gitleaks) all green |
 
 ### Synthetic 20k build (EB-002)
 
 | Measure | Value |
 |---|---|
 | First run (load ~20,400 board postings + feed) | 8 min 36 s: dedupe + persist 4 min 51 s, verify 2 min 24 s, eligibility + score 1 min 18 s, fetch/normalize < 3 s |
-| Totals | Filled in when the build finishes (see the M0 pull request) |
+| Second run (4 % of postings removed) | 7 min 23 s |
+| Third run (removed postings close) | 7 min 17 s |
+| Whole build | 23 min 24 s; all 3 runs succeeded; database 216 MB |
+| Rows | 406 companies, 20,605 jobs (same in identities, observations, scores), 22,232 verification checks, 3,691 dedupe candidates, 816 closed jobs, 755 raw payloads, 197 applications with 389 events, 2 preference revisions, 1,200 audit events |
 
 The persist and verify stages handle jobs one at a time, which is why this is slow (KI-1). It does not affect a personal install's daily runs (tens to hundreds of new jobs), but matters for SaaS and is planned for M2.
 

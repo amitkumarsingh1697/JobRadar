@@ -1,6 +1,6 @@
 # Known Issues
 
-Open issues found during implementation. Severity: Critical, High, Medium, Low. Nothing Critical or High is open.
+Open issues found during implementation. Severity: Critical, High, Medium, Low. Nothing Critical or High is open. Closed: KI-5 (secret scan unverified) closed when gitleaks passed in CI on PR #36.
 
 | Id | Found | Severity | Issue | Impact | Plan |
 |---|---|---|---|---|---|
@@ -8,4 +8,3 @@ Open issues found during implementation. Severity: Critical, High, Medium, Low. 
 | KI-2 | Baseline | Low | One 803 kB JavaScript bundle (warning limit raised to 900 kB) | Slower first load on phones | Code splitting in the M4 shell rebuild (EB-041) |
 | KI-3 | Baseline | Low | CLI module line coverage 59 %, launchd helper 39 % | Rarely used commands could regress unnoticed | Add tests when those commands change |
 | KI-4 | Baseline | Low | Starlette deprecation warning for `TestClient` over `httpx` | None today; a future Starlette release may remove it | Move to the replacement when FastAPI does |
-| KI-5 | M0 | Low | The secret-scanning job's first result is only known once CI runs on GitHub (it could not be run in the development container) | If it flags an existing test fixture, the PR shows a red `secrets` job | Allow-list only proven fake fixtures in `.gitleaks.toml`, never real values |

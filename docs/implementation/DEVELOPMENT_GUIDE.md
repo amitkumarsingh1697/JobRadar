@@ -95,4 +95,4 @@ uv run python -m tests.fixtures.synthetic_instance \
 pg_dump -Fc jobradar_fixture > synthetic-20k.dump     # for TC-MIG-01 rehearsals; not committed
 ```
 
-A 20,000-job build takes a long time because the first run persists and scores every job one by one (timings in [TEST_EXECUTION_REPORT](TEST_EXECUTION_REPORT.md)). CI builds 150 jobs.
+A 20,000-job build takes about 23 minutes because the first run persists and scores every job one by one (timings in [TEST_EXECUTION_REPORT](TEST_EXECUTION_REPORT.md)). CI builds 150 jobs.

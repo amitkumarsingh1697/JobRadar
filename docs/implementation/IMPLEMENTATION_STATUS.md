@@ -51,7 +51,7 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | Database changes | None (no migration) |
 | API changes | `/readyz` now also returns `checks` and answers 503 `dependency_unavailable` when the schema is behind the code. `/healthz` unchanged. No `/api/v1` change |
 | Tests executed | See [TEST_EXECUTION_REPORT](TEST_EXECUTION_REPORT.md) |
-| Known issues | [KNOWN_ISSUES](KNOWN_ISSUES.md) KI-1..KI-4 |
+| Known issues | [KNOWN_ISSUES](KNOWN_ISSUES.md) KI-1..KI-4 (Medium and Low only) |
 | Security | SaaS cannot start by accident (a single-owner server must never be exposed as multi-user); SaaS production rules (secure cookies, https origin, no loopback DB, data key from a secret store, no personal-edition settings, no LLM before a provider is approved) are checked now; secret scanning on every PR; config messages never echo secret values (tested) |
 | Documentation | This folder; README configuration and development sections |
 | Remaining work | None for M0. Tagging `v1-final` at `5d7b31f` (roadmap V2-0 task) is done after merge |
