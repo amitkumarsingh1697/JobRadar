@@ -408,6 +408,7 @@
 | TC-UX-11 | E2E | positive | Capability placement check: every route and action of the current app maps to a primary section, Advanced/System (self-hosted) or admin (SaaS); job-seeker navigation shows no operational items | PRD-UX-003, PRD-UX-012 |
 | TC-UX-12 | E2E | positive | Home shows new jobs, strong/good matches, applications needing attention, review items, sync problems and upcoming schedules; each item navigates to its target; no analytics charts | PRD-UX-013 |
 | TC-UX-13 | E2E | positive | Review queue groups items into the four categories; a routine notification (digest sent) never appears in it | PRD-UX-014 |
+| TC-UX-14 | E2E | negative | Changing the digest time in Settings → Notifications leaves Operations → Schedules unchanged and vice versa; Home lists new alerts; no screen or bot command edits both | PRD-UX-015 |
 
 #### PERF
 

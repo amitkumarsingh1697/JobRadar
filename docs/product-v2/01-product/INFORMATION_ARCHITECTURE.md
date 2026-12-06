@@ -18,7 +18,7 @@ Amit said the UI is "really bad" and some things are confusing, and asked to dis
 |---|---|---|---|
 | 1 | Seven top-level items: Overview, Discover, Applications, Automation, Resume Studio, Companies, Settings | Too many peers; "Overview" vs "Discover" overlap (both show jobs) | **Confirmed, revised:** five everyday sections (Home, Jobs, Applications, Companies, Profile) plus Settings in the account menu; Operations and Advanced separate (§4, ADR-V2-023) |
 | 2 | "Discover" label but `/jobs` URL; job list + detail + filters on one page | Label and URL disagree; dense page | Name it **Jobs**; sections across the top; detail opens in a side panel on desktop, full page on mobile |
-| 3 | "Automation" shows schedules and run history (`automation/runs/:runId`) | Exposes the pipeline; a job seeker wants "when do I get alerts?", not run logs | **Confirmed:** personal alerts move to Settings → Alerts and notifications; system schedules and run history go to Operations; Home shows upcoming scheduled activities |
+| 3 | "Automation" shows schedules and run history (`automation/runs/:runId`) | Exposes the pipeline; a job seeker wants "when do I get alerts?", not run logs | **Confirmed, refined 6 Dec:** alerts are consumed on Home and in Telegram, configured in Settings → Notifications; discovery-run schedules, system jobs and run history go to Operations → Schedules (§2.2) |
 | 4 | "Resume Studio" holds resumes and tailored materials; profile facts live in a YAML file outside the UI | The user's profile is invisible and not editable in the app | **Confirmed, extended:** Profile is created and edited in the app with version history, preserved original resume and per-change accept/reject (PRD-PROFILE-007); YAML only as optional import/export. Tailored materials stay on the job detail (self-hosted) |
 | 5 | "Companies" mixes the employer registry, discovery review queue and personal follow/block decisions | Admin work and personal choices in one list | **Revised:** Companies stays an everyday section for tracking hiring activity: follow, block, explore, add with careers URL, discovered companies (PRD-EMP-007). Registry maintenance and discovery tuning move to Operations/Advanced |
 | 6 | Settings has "Match score" (weights) next to "Search preferences" | Users are asked to tune an algorithm | **Confirmed:** sensible defaults; weights in Advanced; everyday screens still show which factors produced each band (PRD-MATCH-012) |
@@ -32,7 +32,7 @@ JobRadar is split into three layers (DEC-10.5, ADR-V2-023). The aim is a polishe
 
 | Layer | Purpose | Contents | Where |
 |---|---|---|---|
-| **1 · Everyday** | Job-search experience | Home, Jobs, Applications, Companies, Profile; the user's own alerts, connections and account in Settings | Primary navigation and account menu |
+| **1 · Everyday** | Job-search experience | Home, Jobs, Applications, Companies, Profile (new alerts and notifications on Home); notification preferences, connections and account in Settings | Primary navigation and account menu |
 | **2 · Operations** | System management | Integrations and their sync controls, Gmail sync, backups, system schedules, run history, sources, system health | Self-hosted: Settings → Operations. SaaS: admin only (users see only their own connections) |
 | **3 · Advanced** | Power-user configuration | Match weights, scoring rules, discovery controls, advanced preferences | Self-hosted: Settings → Advanced. SaaS: scoring rules admin-only; user-level advanced preferences under Settings → Advanced |
 
@@ -47,6 +47,17 @@ Principles that follow from the walkthrough:
 7. **Gmail-derived jobs appear in Jobs** like any other source (self-hosted); the sync controls stay in Operations.
 8. **Telegram is first-class**: every Everyday capability, including discovery, browsing, applications, profile actions, alerts and company sources, works in the bot (PRD-TELEGRAM-005, PRD-TELEGRAM-006).
 9. **Visual direction** is fixed by DEC-08 (§6).
+
+### 2.2 Personal notifications vs system operations (Amit, 6 Dec 2026, DEC-10.6)
+
+Both involve schedules, but they are different features and are never merged (PRD-UX-015). A scheduled job-discovery run is a system operation; an alert about a newly discovered job is a personal notification.
+
+| Concern | Where | Layer |
+|---|---|---|
+| Consuming alerts: new alerts, important notifications, items needing attention | Home (and the review queue for decisions) | Everyday |
+| Configuring alerts: preferences, channels, frequency, delivery rules, digest times, quiet hours | Settings → Notifications (SCR-18, SCR-20) | Everyday (settings) |
+| Scheduling discovery runs, execution schedules and system jobs | Operations → Schedules (self-hosted owner; SaaS admin) | Operations |
+| Delivering and acting on alerts on the phone | Telegram (`/today`, inline actions; `/alerts`, `/digest` for preferences) | Everyday |
 
 ## 3. Screen catalogue
 
@@ -71,9 +82,9 @@ Navigation key: **N** = primary nav item, **O** = onboarding, **P** = public, **
 | SCR-15 | Saved jobs | S (Jobs tab) | `/jobs/saved` | What did I shortlist? | `API-JOB-11` | Both |
 | SCR-16 | Applications | N | `/applications` | Where am I in each process? | `API-APP-*` | Both |
 | SCR-17 | Saved searches | S (Jobs) | `/jobs/searches` | Can I reuse this view? | `API-SRCH-01..06` | Both |
-| SCR-18 | Alert schedules | S (Settings → Alerts) | `/settings/alerts/schedules` | When do I get digests? | `API-SRCH-07..14` | Both |
+| SCR-18 | Digest and alert delivery rules | S (Settings → Notifications) | `/settings/notifications/delivery` | When and how often do I get alerts? | `API-SRCH-07..14` | Both |
 | SCR-19 | Telegram | S (Settings → Connections) | `/settings/connections/telegram` | How do I get alerts on my phone? | `API-TG-01..05` | Both (self-hosted: own bot setup) |
-| SCR-20 | Alerts and notification settings | S (Settings) | `/settings/alerts` | What will you send me, where, how often? | `API-PREF-04`, `API-PREF-05`, `API-NOTIF-*` | Both |
+| SCR-20 | Notification settings | S (Settings → Notifications) | `/settings/notifications` | What will you send me, where, how often? | `API-PREF-04`, `API-PREF-05`, `API-NOTIF-*` | Both |
 | SCR-21 | Resumes | S (Profile) | `/profile/resumes` | Which resume is in use? | `API-RES-02..08` | Both (+ tailored materials self-hosted) |
 | SCR-22 | Account, privacy and security | N (Settings) | `/settings/account` | How do I control my account and data? | `API-AUTH-10..21` | Both (subset self-hosted) |
 | SCR-23 | Plan and usage | S (Settings) | `/settings/plan` | What does my plan include, how much have I used? | `API-AUTH-22`, `API-AUTH-23` | SaaS (self-hosted shows "unlimited") |
@@ -118,10 +129,10 @@ Current → v2 mapping:
 | Overview | Home (action page, PRD-UX-013) with the review queue |
 | Discover (`/jobs`) | Jobs (Browse jobs; Run discovery and Refresh in the toolbar) |
 | Applications (+ inbox of Gmail suggestions) | Applications (Gmail suggestions appear in the review queue as "Needs my decision", self-hosted) |
-| Automation (schedules, runs) | Personal alerts → Settings → Alerts and notifications; system schedules and runs → Operations; upcoming activities on Home |
+| Automation (schedules, runs) | Discovery-run schedules, system jobs and runs → Operations → Schedules; alert preferences and digest timing → Settings → Notifications; new alerts and upcoming activities on Home |
 | Resume Studio | Profile → Resumes and profile editor; tailored materials on job detail (self-hosted) |
 | Companies | Companies (follow, block, explore, add, discovered); registry maintenance → Operations |
-| Settings (7 sections) | Settings: Account and privacy, Plan, Appearance, Alerts and notifications, Connections (Telegram), Operations (self-hosted: Gmail, backups, integrations, runs, sources, health), Advanced (weights, scoring rules, discovery controls) |
+| Settings (7 sections) | Settings: Account and privacy, Plan, Appearance, Notifications (preferences, channels, frequency, delivery rules), Connections (Telegram), Operations (self-hosted: Gmail, backups, integrations, runs, sources, health), Advanced (weights, scoring rules, discovery controls) |
 
 Capability placement for operations (nothing is dropped; PRD-UX-012, TC-UX-11):
 
@@ -137,12 +148,12 @@ Capability placement for operations (nothing is dropped; PRD-UX-012, TC-UX-11):
 | Discovery controls (company discovery settings, source preferences) | Settings → Advanced → Discovery | Admin |
 | Run discovery / Refresh | Jobs toolbar and Home | Jobs toolbar and Home, within plan quota (PRD-SCHED-004) |
 
-This structure follows the walkthrough answers (UI_REVIEW_PREP Q1, Q5, Q7, Q8, Q10). Placement inside Settings (Alerts and notifications, Connections) is derived from the answers and can change at design review.
+This structure follows the walkthrough answers (UI_REVIEW_PREP Q1, Q5, Q7, Q8, Q10). Notification placement was decided by Amit on 6 Dec 2026 (§2.2); placement of Connections inside Settings can change at design review.
 
 ## 5. Key screen behaviours
 
 ### SCR-09 Home
-An action page, not an analytics dashboard (PRD-UX-013). Blocks in order: review queue summary (count per category) → new jobs since the last visit → strong and good matches → applications needing attention with their status → problems (failed integrations or source sync) → upcoming scheduled activities. Each item links to its screen or action. Charts and history live elsewhere.
+An action page, not an analytics dashboard (PRD-UX-013). Blocks in order: review queue summary (count per category) → new alerts and important notifications → new jobs since the last visit → strong and good matches → applications needing attention with their status → problems (failed integrations or source sync) → upcoming scheduled activities. Each item links to its screen or action. Charts and history live elsewhere.
 
 ### SCR-30 Review queue
 Only items that need a human (PRD-UX-014), in four categories: **Needs my decision** (Gmail-suggested status changes, profile changes from a new resume, discovered companies to follow), **Needs verification** (eligibility unclear, possible duplicates, incomplete job information), **System issue** (an integration or source needing the user's action, e.g. Gmail sign-in expired), **Awaiting external response** (applications waiting on an employer past a threshold). Routine notifications (digest sent, run finished) never appear here.

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Draft for owner review** (5 Dec 2026); updated 6 Dec 2026 for the owner's decisions ([OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md)) |
-| Implements | [PRD](../01-product/PRD.md) (205 requirements) |
+| Implements | [PRD](../01-product/PRD.md) (206 requirements) |
 | Baseline | Code on `main` at `11c1300` ([CURRENT_ARCHITECTURE](CURRENT_ARCHITECTURE.md)) |
 | Decisions | [ARCHITECTURE_DECISION_RECORDS](ARCHITECTURE_DECISION_RECORDS.md) (ADR-V2-001…023) |
 | Vocabularies | [CANONICAL_DEFINITIONS](../CANONICAL_DEFINITIONS.md) |
