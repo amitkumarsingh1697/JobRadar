@@ -349,6 +349,8 @@ Settings come from environment variables with the `JR_` prefix, or from `backend
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `JR_MODE` | `self_hosted` | Edition. `saas` is refused until the multi-user work lands |
+| `JR_ENV` | `production` | `development`, `test`, `staging` or `production` (labels logs; SaaS checks are stricter outside development) |
 | `JR_DATABASE_URL` | — | PostgreSQL connection URL (required) |
 | `JR_DATA_DIR` | `data` | Exports, materials, backups and secrets |
 | `JR_API_HOST` / `JR_API_PORT` | `127.0.0.1` / `8765` | Where the web server listens |
@@ -359,6 +361,9 @@ Settings come from environment variables with the `JR_` prefix, or from `backend
 | `JR_APPLY_BROWSER_CHANNEL` | `chrome` | Browser for apply assist: your installed Chrome, or empty for Playwright's Chromium |
 | `JR_DB_CONTAINER` | `jobradar-postgres` | Container used for `pg_dump` when the client tools aren't installed |
 | `JR_LOG_LEVEL` / `JR_LOG_JSON` | `INFO` / `false` | Logging |
+
+`backend/.env.example` lists every setting. `jobradar config check` validates the configuration
+(it also runs before `jobradar api` starts, and `jobradar doctor` shows the result).
 
 ## Development
 
@@ -371,7 +376,11 @@ JR_TEST_DATABASE_URL=postgresql+psycopg://...@localhost:5432/jobradar_test uv ru
 ```
 
 Integration tests need a real PostgreSQL (`JR_TEST_DATABASE_URL`). Without it, they are skipped.
-CI runs everything on every pull request.
+The suite empties every table, so it refuses a database whose name does not contain `test`.
+CI runs everything on every pull request, twice: once with `JR_MODE=self_hosted` and once with
+`JR_MODE=saas`. The full developer guide (setup from scratch, conventions, the synthetic
+20,000-job database for migration rehearsals) is
+[docs/implementation/DEVELOPMENT_GUIDE.md](docs/implementation/DEVELOPMENT_GUIDE.md).
 
 ### Web app (`frontend/`)
 

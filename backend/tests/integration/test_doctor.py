@@ -115,7 +115,7 @@ def test_everything_healthy(sessions: sessionmaker[Session], data_dir: Path) -> 
     doctor = build(sessions, data_dir)
     healthy_extras(sessions, data_dir)
     checks = doctor.run()
-    assert [c.name for c in checks] == ["Database", "Data key", "Web server", "Schedules",
+    assert [c.name for c in checks] == ["Config", "Database", "Data key", "Web server", "Schedules",
         "Backups", "Telegram", "Gmail", "Local model", "Disk space"]  # fmt: skip
     assert all(c.level == OK for c in checks), [c for c in checks if c.level != OK]
     assert worst(checks) == OK
@@ -141,6 +141,27 @@ def test_unreachable_database_and_crashing_check_still_report(
 def test_schema_behind_code(sessions: sessionmaker[Session], data_dir: Path) -> None:
     checks = by_name(build(sessions, data_dir, expected_head=lambda: "9999").run())
     assert checks["Database"].level == WARN and "db upgrade" in checks["Database"].hint
+
+
+def test_config_issues_are_reported(sessions: sessionmaker[Session], data_dir: Path) -> None:
+    from jobradar.config.validation import ConfigIssue
+
+    warn = ConfigIssue("warning", "log_level", "unknown log level 'loud'")
+    err = ConfigIssue("error", "mode", "SaaS mode is not available yet")
+    checks = by_name(build(sessions, data_dir, config_issues=lambda: [warn]).run())
+    assert checks["Config"].level == WARN and "JR_LOG_LEVEL" in checks["Config"].detail
+    checks = by_name(build(sessions, data_dir, config_issues=lambda: [err, warn]).run())
+    assert checks["Config"].level == FAIL and "(+1 more)" in checks["Config"].detail
+    assert "jobradar config check" in checks["Config"].hint
+
+
+def test_schema_state_for_readiness(sessions: sessionmaker[Session], data_dir: Path) -> None:
+    assert build(sessions, data_dir).schema_state() == "current"
+    assert build(sessions, data_dir, expected_head=lambda: "9999").schema_state() == "outdated"
+    doctor = build(sessions, data_dir)
+    doctor._sessions = sessionmaker(bind=create_engine(
+        "postgresql+psycopg://nobody@127.0.0.1:1/none", connect_args={"connect_timeout": 2}))  # fmt: skip
+    assert doctor.schema_state() == "unavailable"
 
 
 def test_data_key_missing_loose_and_env(sessions: sessionmaker[Session], data_dir: Path) -> None:
@@ -263,12 +284,14 @@ def test_cli_prints_report_and_exit_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
     from jobradar import bootstrap
-    from jobradar.config.settings import Settings
+    from jobradar.config.settings import Mode, Settings
     from jobradar.interfaces.cli import main
 
     monkeypatch.delenv("JR_DATA_KEY", raising=False)
+    # `jobradar doctor` is the personal edition's health report: pin the mode so the
+    # suite's SaaS leg (JR_MODE=saas in CI) exercises the same report.
     settings = Settings(database_url=migrated, data_dir=tmp_path / "data", llm_enabled=False,  # type: ignore[arg-type]
-                        api_port=1)  # fmt: skip
+                        api_port=1, mode=Mode.SELF_HOSTED)  # fmt: skip
     built = bootstrap.build_services(settings)
     monkeypatch.setattr(main, "services", lambda: built)
     result = CliRunner().invoke(main.app, ["doctor"])

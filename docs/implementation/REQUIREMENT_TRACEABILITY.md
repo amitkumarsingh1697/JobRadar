@@ -1,0 +1,86 @@
+# Requirement Traceability
+
+Status of every engineering backlog item ([ENGINEERING_BACKLOG](../product-v2/11-execution/ENGINEERING_BACKLOG.md)), with its requirement trace, implementation and evidence. Requirement-to-test links for all 210 PRD requirements are kept in [TRACEABILITY_MATRIX](../product-v2/09-quality/TRACEABILITY_MATRIX.md) and checked by `tools/validate_docs.py`; this file records **what has actually been built and verified**.
+
+Milestones: `M<n>` = roadmap phase `V2-<n>` ([IMPLEMENTATION_STATUS §2](IMPLEMENTATION_STATUS.md#2-milestone-map)).
+
+Statuses: **Not Started**, **In Progress**, **Implemented** (code merged, tests not yet proving it), **Tests Passing** (automated tests prove it), **Blocked** (waits on a decision or approval), **Deferred** (decided at a later milestone), **Verified** (tests pass and the result was checked in its real environment, or the item is a decision already recorded). Code being written is never enough for a status above *Implemented*.
+
+## Backlog items
+
+| Id | Milestone | Item | Trace | Status | Implementation | Verification |
+|---|---|---|---|---|---|---|
+| EB-001 | M0 (V2-0) | Record owner decisions and update the plan | DEC-01..12 | Verified | PRs #28–#34 merged | OWNER_DECISIONS.md |
+| EB-002 | M0 (V2-0) | Realistic synthetic self-hosted fixture (20k jobs) for migration tests | PRD-MODE-003 | Tests Passing | `backend/tests/fixtures/synthetic_instance.py` | test_synthetic_instance.py (2 tests); 20k build in TEST_EXECUTION_REPORT |
+| EB-003 | M0 (V2-0) | Run `tools/validate_docs.py` in CI | PRD-NFR-006 | Implemented | CI job `docs` | validate_docs.py PASS locally; CI on the M0 PR |
+| EB-004 | M0 (V2-0) | Add a `JR_MODE=saas` CI leg (stub adapters) | PRD-MODE-002 | Tests Passing | CI matrix `backend (saas)`; `config/validation.py` | Full suite 1,145/1,145 with JR_MODE=saas locally |
+| EB-010 | M1 (V2-1) | Security review of the existing auth code (password hashing, sessions, CSRF, rate limits, cookie flags, … | DEC-02.2, PRD-SEC-010 | Not Started | — | — |
+| EB-011 | M1 (V2-1) | `IdentityProvider` port with the in-house implementation | DEC-02.4, ADR-V2-009 | Not Started | — | — |
+| EB-012 | M1 (V2-1) | `JR_MODE` bootstrap composition and capability registry | PRD-MODE-002 | In Progress | `JR_MODE` setting and start-up refusal landed in M0; bootstrap composition and capability registry remain | test_config_validation.py, test_cli.py |
+| EB-013 | M1 (V2-1) | Edition boundary enforcement (no Gmail/apply assist/materials in SaaS; config separation; Playwright to a … | DEC-12, PRD-MODE-005 | Not Started | — | — |
+| EB-014 | M1 (V2-1) | Brand configuration `JR_BRAND_*` | DEC-05.1, PRD-MODE-006 | Not Started | — | — |
+| EB-015 | M1 (V2-1) | Migrations 0011–0014 with `db verify-v2` | PRD-MODE-003 | Not Started | — | — |
+| EB-016 | M1 (V2-1) | `UserScope` repositories and RLS | PRD-ACCT-001, PRD-SEC-001 | Not Started | — | — |
+| EB-017 | M1 (V2-1) | Registration, verification, reset, sessions (SaaS mode) | PRD-AUTH-001..008 | Not Started | — | — |
+| EB-018 | M1 (V2-1) | Upgrade Amit's Mac to the V2-1 release | PRD-MODE-001 | Not Started | — | — |
+| EB-019 | M1 (V2-1) | Secrets scanning, environment separation checks in CI | DEC-09.1 | In Progress | CI job `secrets` (gitleaks on every PR); `JR_ENV` and SaaS deployment checks | test_config_validation.py; first CI run on the M0 PR |
+| EB-020 | M2 (V2-2) | Source governance tables, permission statuses incl. `needs_legal_review` | DEC-11.3, PRD-COMP-001 | Not Started | — | — |
+| EB-021 | M2 (V2-2) | Flag every current source for SaaS legal review (keep self-hosted use unchanged) | DEC-11.3 | Not Started | — | — |
+| EB-022 | M2 (V2-2) | Durable task queue, workers, lease reclaim | ADR-V2-004 | Not Started | — | — |
+| EB-023 | M2 (V2-2) | Global `job` vs per-user `job_match` split; lifecycle invariants | PRD-JOB-*, ADR-V2-003 | Not Started | — | — |
+| EB-024 | M2 (V2-2) | Location, remote-scope and compensation parsing with FX (global, not India-specific) | DEC-04.2, PRD-GEO-*, PRD-SALARY-* | Not Started | — | — |
+| EB-030 | M3 (V2-3) | Deterministic resume extraction pipeline with PII scrub | PRD-RESUME-* | Not Started | — | — |
+| EB-031 | M3 (V2-3) | `LlmProvider` port: Ollama (self-hosted), `none` (SaaS default), hosted adapter behind a flag | DEC-01.4, DEC-01.7 | Not Started | — | — |
+| EB-032 | M3 (V2-3) | AI provider comparison report (privacy, retention, security, accuracy on golden set, structured output, … | DEC-01.3, THIRD_PARTY_INTEGRATIONS §2 | Not Started | — | — |
+| EB-033 | M3 (V2-3) | Enable the chosen paid AI provider in SaaS | DEC-01.9, PRD-PRIV-006 | Blocked | — | Needs Amit's approval (Approval) |
+| EB-034 | M3 (V2-3) | AI consent screen naming the provider | DEC-01.2, PRD-PRIV-001 | Not Started | — | — |
+| EB-035 | M3 (V2-3) | Role taxonomy incl. full-stack, EM, staff/principal, AI/ML and agentic-AI families | DEC-04.1 | Not Started | — | — |
+| EB-036 | M3 (V2-3) | Per-user matching, explanations, rescoring | PRD-MATCH-* | Not Started | — | — |
+| EB-037 | M3 (V2-3) | Start legal consultation with the DEC-11.2 scope | DEC-11.1 | Blocked | — | Needs Amit's approval (Approval (cost of counsel)) |
+| EB-038 | M3 (V2-3) | Create and maintain the career profile in the app: upload, extract, review and edit experience, skills, … | UI R1, PRD-PROFILE-001, PRD-PROFILE-003, PRD-PROFILE-007, PRD-RESUME-009 | Not Started | — | — |
+| EB-040 | M4 (V2-4) | UI walkthrough with Amit: record answers and classify every finding | DEC-10.2, DEC-10.3 | Verified | UI_REVIEW_PREP §6–§7 | PR #31 |
+| EB-041 | M4 (V2-4) | New shell on the three layers (ADR-V2-023): everyday navigation Home, Jobs, Applications, Companies, … | UI N1, PRD-UX-003, PRD-UX-012, DEC-10.5 | Not Started | — | — |
+| EB-042 | M4 (V2-4) | Dark-first theme as default; design-system pass on all screens | DEC-08, PRD-UX-010 | Not Started | — | — |
+| EB-043 | M4 (V2-4) | Replace India-specific labels ("Can apply from India", "India OK") with eligibility wording based on each … | UI D4, DEC-04.2, PRD-GEO-004, PRD-PROFILE-006, PRD-UX-011 | Not Started | — | — |
+| EB-044 | M4 (V2-4) | Hosting comparison India vs EU with Stage A cost | DEC-03.2, DEPLOYMENT_ARCHITECTURE §6 | Deferred | — | — |
+| EB-045 | M4 (V2-4) | Provision staging SaaS (Stage A) | DEC-03.3, DEC-06.5 | Blocked | — | Needs Amit's approval (Approval) |
+| EB-046 | M4 (V2-4) | Make the repository private before SaaS-specific code lands | DEC-09.3, ADR-V2-021 | Blocked | — | Needs Amit's approval (Approval) |
+| EB-047 | M4 (V2-4) | Cost ledger (`cost_entry`), monthly report and 50/80/100 % alerts | DEC-06.3–06.4, PRD-OPS-006 | Not Started | — | — |
+| EB-048 | M4 (V2-4) | PG full-text search and saved searches | PRD-DISC-010 | Not Started | — | — |
+| EB-065 | M4 (V2-4) | Distinct actions and labels: Run discovery, Browse jobs, Refresh, Alerts, Find companies; plain run … | UI N2, UI N4, PRD-UX-011, PRD-SCHED-004, PRD-DISC-010 | Not Started | — | — |
+| EB-066 | M4 (V2-4) | Match explanation: band first and number secondary; factors shown (skills, experience, eligibility, … | UI D1, UI D2, PRD-MATCH-004, PRD-MATCH-006, PRD-MATCH-012 | Not Started | — | — |
+| EB-067 | M4 (V2-4) | Sensible default weights; manual weights move to Advanced, shown as a share of the whole score (preview … | UI S1, UI S3, PRD-UX-012, PRD-MATCH-010, PRD-MATCH-012 | Not Started | — | — |
+| EB-068 | M4 (V2-4) | Operations area: integrations and sync controls, Gmail sync, backups, system schedules, runs, sources, … | UI N3, UI S2, UI C2, PRD-UX-012, PRD-ADMIN-001..005 | Not Started | — | — |
+| EB-069 | M4 (V2-4) | Home as an action page: new jobs, strong and good matches, applications needing attention, review items, … | UI N1, Q1, Q5, PRD-UX-013 | Not Started | — | — |
+| EB-070 | M4 (V2-4) | Review queue with four categories (needs my decision, needs verification, system issue, awaiting external … | UI D3, Q6, PRD-UX-014 | Not Started | — | — |
+| EB-071 | M4 (V2-4) | Companies workspace: follow, block, explore careers page, locations, roles and openings; add by name and … | UI C1–C3, Q8, PRD-EMP-007 | Not Started | — | — |
+| EB-072 | M4 (V2-4) | Telegram parity for the new everyday actions: /discovery, /refresh, /review, /changes, quick profile … | Q10, PRD-TELEGRAM-005, PRD-TELEGRAM-006 | Not Started | — | — |
+| EB-073 | M4 (V2-4) | Shared salary formatter and conversion (`domain/salary_format.py`) used by bands, filters, sorting, web, … | UI D5, DEC-10.8, DEC-10.9, PRD-SALARY-006, PRD-SALARY-008, PRD-SALARY-009, PRD-SALARY-010, PRD-TELEGRAM-007 | Not Started | — | — |
+| EB-074 | M4 (V2-4) | Duplicate postings: "Also posted N more times" with every posting (source, link, location, first seen, … | UI D6, DEC-10.8, DEC-10.9, PRD-JOB-012, PRD-TELEGRAM-007 | Not Started | — | — |
+| EB-075 | M4 (V2-4) | Job detail: fixed header (title, company, location, salary, Apply/Save/Track) with Match and Eligibility … | UI D7, DEC-10.8, DEC-10.9, PRD-UX-016, PRD-MATCH-012, PRD-DISC-008 | Not Started | — | — |
+| EB-076 | M4 (V2-4) | Generated-document filters (type, variant, job, date, status/version, search, download) | UI R2, DEC-10.7 | Blocked | — | Awaiting Amit (UI_REVIEW_PREP §10.4) |
+| EB-050 | M5 (V2-5) | Official bot: webhook transport, single-use deep-link linking | DEC-05.2–05.3, PRD-TELEGRAM-* | Not Started | — | — |
+| EB-051 | M5 (V2-5) | Register the official bot username and buy the domain | DEC-05.4–05.5 | Blocked | — | Needs Amit's approval (Approval) |
+| EB-052 | M5 (V2-5) | Free `beta` plan with uniform fair-use limits; no checkout | DEC-07, PRD-BILL-006 | Not Started | — | — |
+| EB-053 | M5 (V2-5) | Transactional email (verification, digests) | PRD-NOTIF-* | Blocked | — | Needs Amit's approval (Approval (if paid; free tier first)) |
+| EB-054 | M5 (V2-5) | Digests, instant alerts, dedupe | PRD-NOTIF-*, PRD-SCHED-* | Not Started | — | — |
+| EB-055 | M5 (V2-5) | Admin console, export, deletion | PRD-ADMIN-*, PRD-ACCT-002..003 | Not Started | — | — |
+| EB-056 | M5 (V2-5) | Enable sources for invited users only after counsel review (G4-7) | DEC-11.3–11.4 | Blocked | — | Needs Amit's approval (Approval) |
+| EB-060 | M6 (V2-6) | Landing site with JobRadar brand from configuration | PRD-UX-001, DEC-05.1 | Not Started | — | — |
+| EB-061 | M6 (V2-6) | Move to Stage B sizing if the load requires it | DEC-06.5 | Blocked | — | Needs Amit's approval (Approval) |
+| EB-062 | M6 (V2-6) | Penetration test | PRD-SEC-009 | Blocked | — | Needs Amit's approval (Approval (vendor cost)) |
+| EB-063 | M6 (V2-6) | Privacy policy and terms finalized with counsel | DEC-11.2, PRD-PRIV-005 | Blocked | — | Needs Amit's approval (Approval) |
+| EB-064 | M6 (V2-6) | Payments and paid plans | DEC-07.4–07.5 | Deferred | — | — |
+
+## M0 additions outside the backlog
+
+Items the orchestrator prompt lists for Milestone 0 that the backlog does not name. Each maps to an existing requirement or decision.
+
+| Id | Item | Trace | Status | Implementation | Verification |
+|---|---|---|---|---|---|
+| M0-A | `JR_ENV` environment label and configuration validation (`jobradar config check`, refusal before `jobradar api` starts, doctor "Config" line) | PRD-MODE-001, PRD-MODE-002, EDITIONS §config, DEC-09.1 | Tests Passing | `config/settings.py`, `config/validation.py`, `interfaces/cli/main.py`, `application/doctor.py` | `tests/unit/test_config_validation.py` (21), `test_cli.py` (2 new), `test_doctor.py` (2 new) |
+| M0-B | Readiness checks the schema is at the code's migration head | OBSERVABILITY §6, API-OPS-02 | Tests Passing | `interfaces/api/app.py` `/readyz`, `DoctorService.schema_state` | `test_api.py::test_readiness_fails_when_schema_is_behind`, `test_doctor.py::test_schema_state_for_readiness` |
+| M0-C | Integration suite refuses a database whose name lacks `test` | PRD-MODE-003 (data preservation) | Tests Passing | `tests/integration/conftest.py` | Exercised by every CI run (the CI database is `jobradar_test`) |
+| M0-D | CI migration round trip (downgrade base → upgrade head → `alembic check`) | TC-MIG-03 groundwork | Implemented | `.github/workflows/ci.yml` | Executed locally; CI on the M0 PR |
+| M0-E | `npm audit` (runtime, high+) in CI | PRD-SEC (supply chain), SECURITY_ARCHITECTURE | Implemented | `.github/workflows/ci.yml` | 0 vulnerabilities locally |
+| M0-F | `backend/.env.example` and the developer guide | Prompt §9 (local setup) | Tests Passing | `backend/.env.example`, [DEVELOPMENT_GUIDE](DEVELOPMENT_GUIDE.md) | `test_env_example_parses_and_is_valid` |

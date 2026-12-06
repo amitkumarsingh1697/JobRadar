@@ -1,0 +1,39 @@
+# Deployment Runbook
+
+Two editions, two very different deployments ([DEPLOYMENT_ARCHITECTURE](../product-v2/02-architecture/DEPLOYMENT_ARCHITECTURE.md)). Today only the self-hosted edition exists.
+
+## 1. Self-hosted (Amit's Mac) — the only production today
+
+Standing authorization: merged releases are deployed to the Mac, provided the self-hosted regression check passes first (AT-31) and nothing in the release needs a manual data step. Full operations (launchd, backups, Telegram, Gmail) are in [docs/DEPLOYMENT.md](../DEPLOYMENT.md) and the [README](../../README.md#operations).
+
+### Deploy a release
+
+```bash
+cd ~/JobRadar && git fetch origin && git checkout main && git pull --ff-only
+cd backend && uv sync --locked
+uv run jobradar config check          # must print "Configuration is valid."
+uv run jobradar backup create         # only when the release has a migration
+uv run jobradar db upgrade            # no-op when there is no migration
+launchctl kickstart -k gui/$(id -u)/com.jobradar.server
+uv run jobradar doctor                # all OK (a Gmail sign-in WARN is known)
+curl -s http://127.0.0.1:8765/readyz  # {"status":"ready",...}
+```
+
+### Roll back
+
+1. `git checkout <previous tag or commit>` in `~/JobRadar`, then `uv sync --locked`.
+2. If the release had a migration: `uv run alembic downgrade <previous revision>` (every revision before 0022 is reversible), or restore the backup taken before the upgrade (`jobradar backup restore`).
+3. Restart with `launchctl kickstart -k …` and run `jobradar doctor`.
+
+### Release notes per milestone
+
+| Release | Mac action |
+|---|---|
+| M0 | Pull and restart only (no migration, no new setting needed; defaults keep `JR_MODE=self_hosted`). `jobradar doctor` gains a "Config" line, and `/readyz` now also checks the schema |
+
+## 2. SaaS — not deployable yet
+
+- `JR_MODE=saas` is refused at start-up until M1 delivers accounts and isolation (`jobradar config check` explains why).
+- Staging (Stage A) waits for the hosting comparison (EB-044) and Amit's approval of provider, region and monthly cost (EB-045, DEC-03, ₹5,000/month ceiling). Production deployments and production migrations always need explicit approval.
+- When it exists, every SaaS deployment must pass `jobradar config check` with `JR_ENV=staging|production`: an https public origin, a non-loopback database, secure cookies, the data key from the secret manager, JSON logs, no personal-edition settings and no LLM until a provider is approved.
+- Backup/restore, PITR and the DR drill for SaaS are specified in [INCIDENT_RESPONSE_AND_RECOVERY](../product-v2/10-operations/INCIDENT_RESPONSE_AND_RECOVERY.md) and will be filled in here when staging is provisioned.

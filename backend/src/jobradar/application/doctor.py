@@ -22,6 +22,7 @@ from jobradar.application.backups import BackupService
 from jobradar.application.gmail import GmailService
 from jobradar.application.schedules import ScheduleService
 from jobradar.application.telegram import TelegramService
+from jobradar.config.validation import ConfigIssue
 from jobradar.infrastructure.crypto import DataKey, DataKeyError, key_file
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
@@ -62,6 +63,7 @@ class DoctorService:
         backups: BackupService,
         llm: Callable[[], ModelServer] | None,
         disk_free: Callable[[Path], int] | None = None,
+        config_issues: Callable[[], list[ConfigIssue]] = list,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._sessions = sessions
@@ -75,10 +77,12 @@ class DoctorService:
         self._backups = backups
         self._llm = llm
         self._disk_free = disk_free or _free_bytes
+        self._config_issues = config_issues
         self._now = clock
 
     def run(self) -> list[Check]:
         checks: list[tuple[str, Callable[[], Check]]] = [
+            ("Config", self._config),
             ("Database", self._database),
             ("Data key", self._key),
             ("Web server", self._server),
@@ -98,6 +102,26 @@ class DoctorService:
         return out
 
     # ------------------------------------------------------------------ checks
+
+    def _config(self) -> Check:
+        issues = self._config_issues()
+        if not issues:
+            return Check("Config", OK, "valid")
+        level = FAIL if any(i.level == "error" for i in issues) else WARN
+        first = issues[0]
+        more = f" (+{len(issues) - 1} more)" if len(issues) > 1 else ""
+        return Check("Config", level, f"{first.env_var}: {first.message}{more}",
+                     "Run: jobradar config check")  # fmt: skip
+
+    def schema_state(self) -> str:
+        """`current`, `outdated` or `unavailable`, for the readiness probe (no details)."""
+        try:
+            with self._sessions() as session:
+                current = session.scalar(text("SELECT version_num FROM alembic_version"))
+        except Exception:
+            return "unavailable"
+        head = self._head()
+        return "outdated" if head and current != head else "current"
 
     def _database(self) -> Check:
         try:

@@ -1,0 +1,62 @@
+# Test Execution Report
+
+Every entry was executed and its output observed. Environment unless stated: cloud Linux container, Python 3.12 (uv, locked), PostgreSQL 16 local service, Node 22.23, headless Playwright Chromium. CI results on GitHub are linked from each milestone's pull request.
+
+## M0 — 6 Dec 2026
+
+### Baseline (before any change, `main` at `5d7b31f`)
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff check / format | Pass | 0 findings; 155 files formatted |
+| mypy strict | Pass | 104 files |
+| import-linter | Pass | 4 contracts kept |
+| pytest (unit + integration, PG 16) | **1,120 passed**, 0 failed, 0 skipped | 230 s; line coverage 90 % |
+| Alembic upgrade, `check`, downgrade base, upgrade | Pass | No pending model changes |
+| pip-audit (runtime) | Pass | No known vulnerabilities |
+| Frontend tsc, eslint, vitest, build | Pass | 14 tests; committed build identical |
+| npm audit (all, runtime) | Pass | 0 vulnerabilities |
+| `tools/validate_docs.py` | PASS | 0 errors, 0 warnings |
+| `jobradar api` start | Pass | `/healthz` 200, `/readyz` ready, SPA 200 |
+
+### After the M0 changes
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff check / format, mypy strict (105 files), import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted JR_ENV=test` | **1,148 passed**, 0 failed, 0 skipped | 232 s. +28 tests: config validation (21), CLI config/refusal (2), doctor config and schema state (2), readiness (1), synthetic builder (2) |
+| pytest, `JR_MODE=saas JR_ENV=test` (EB-004 leg) | **1,148 passed**, 0 failed | 218 s. The first SaaS-leg run failed one test (`test_doctor::test_cli_prints_report_and_exit_code`): root cause, the doctor CLI test read the ambient mode, so SaaS made its Config line FAIL. Fix: that test pins `mode=self_hosted`, because `jobradar doctor` is a personal-edition report (EDITIONS) |
+| Coverage, domain + application layers | 95 % | PRD-NFR-006 target ≥ 85 % |
+| Coverage, whole package | 90 % | Unchanged from baseline |
+| Alembic downgrade base → upgrade head → check | Pass | |
+| `jobradar config check` on defaults (`JR_ENV=development`) | Pass | "Configuration is valid." |
+| `jobradar config check` / `jobradar api` with `JR_MODE=saas` | Refused as designed | Exit 1 / exit 2 with "SaaS mode is not available yet … (roadmap V2-1)" |
+| `jobradar api` start (self-hosted) | Pass | `/healthz` `{"status":"ok"}`; `/readyz` `{"status":"ready","checks":{"database":"ok","schema":"current"}}`; SPA 200 |
+| `backend/.env.example` parses and validates clean | Pass | Unit test |
+| `tools/validate_docs.py` | PASS | 0 errors, 0 warnings |
+| Frontend | Not re-run | No frontend file changed in M0; baseline result stands |
+| Synthetic builder, 150 jobs (CI test) | Pass | 3 runs succeeded; jobs close by the real two-absence rule; no `is_fixture` rows; only synthetic company names and hosts |
+| Synthetic builder, 2,000 jobs | Pass | 110 s before the closure step was added; 2,065 jobs, 340 dedupe candidates |
+| Synthetic builder, 20,000 jobs | See below | |
+| Secret scan (gitleaks) | CI only | Could not be run in the development container; result on the M0 PR (KI-5) |
+
+### Synthetic 20k build (EB-002)
+
+| Measure | Value |
+|---|---|
+| First run (load ~20,400 board postings + feed) | 8 min 36 s: dedupe + persist 4 min 51 s, verify 2 min 24 s, eligibility + score 1 min 18 s, fetch/normalize < 3 s |
+| Totals | Filled in when the build finishes (see the M0 pull request) |
+
+The persist and verify stages handle jobs one at a time, which is why this is slow (KI-1). It does not affect a personal install's daily runs (tens to hundreds of new jobs), but matters for SaaS and is planned for M2.
+
+### Failures and fixes during M0
+
+| Failure | Root cause | Fix |
+|---|---|---|
+| Synthetic builder: every source `HTTP 404` | The in-memory handler read `request.url.host`, which is the resolved IP under `SafeFetcher`; the original host is in the `Host` header | Read the `Host` header (as the existing test helpers do) |
+| Synthetic builder: no job ever closed | Closure needs two absences ≥ 12 h apart; all runs happened within minutes | A documented simulated clock moves the first absence 13 h back before the third run, so the real rule closes the postings |
+| SaaS leg: doctor CLI test | Described above | Test pins the personal edition |
+
+### Remaining limitations
+
+- Amit's Mac, live sources, Telegram, Gmail and Ollama were not exercised (see BASELINE_REPORT §6). M0 needs no Mac action beyond pull and restart.

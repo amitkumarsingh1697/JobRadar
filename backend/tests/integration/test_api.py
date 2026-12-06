@@ -76,7 +76,10 @@ def _job(svc: Services) -> str:
 def test_health_and_security_headers(client: TestClient) -> None:
     r = client.get("/healthz")
     assert r.json() == {"status": "ok"}
-    assert client.get("/readyz").json() == {"status": "ready"}
+    assert client.get("/readyz").json() == {
+        "status": "ready",
+        "checks": {"database": "ok", "schema": "current"},
+    }
     h = r.headers
     assert "default-src 'self'" in h["content-security-policy"]
     assert "frame-ancestors 'none'" in h["content-security-policy"]
@@ -85,6 +88,17 @@ def test_health_and_security_headers(client: TestClient) -> None:
     assert h["x-frame-options"] == "DENY"
     assert len(h["x-request-id"]) == 16
     assert "strict-transport-security" not in h  # plain http on this machine
+
+
+def test_readiness_fails_when_schema_is_behind(
+    client: TestClient, svc: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(svc.doctor, "_head", lambda: "9999_not_applied")
+    r = client.get("/readyz")
+    assert r.status_code == 503
+    body = r.json()["error"]
+    assert body["code"] == "dependency_unavailable" and "9999" not in body["message"]
+    assert body["request_id"] == r.headers["x-request-id"]
 
 
 def test_owner_page_and_assets_are_served(client: TestClient) -> None:
