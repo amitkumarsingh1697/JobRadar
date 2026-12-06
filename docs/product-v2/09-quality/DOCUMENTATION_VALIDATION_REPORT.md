@@ -1,6 +1,6 @@
 # Documentation Validation Report
 
-Date: 5 Dec 2026 · Scope: every Markdown file under `docs/product-v2/` · Tool: [`tools/validate_docs.py`](../../../tools/validate_docs.py) (standard library; Mermaid parsing optional through Playwright).
+Date: 5 Dec 2026, re-run 6 Dec 2026 after the owner decisions · Scope: every Markdown file under `docs/product-v2/` · Tool: [`tools/validate_docs.py`](../../../tools/validate_docs.py) (standard library; Mermaid parsing optional through Playwright).
 
 ## 1. How to run
 
@@ -18,15 +18,15 @@ The script exits non-zero on any error, so it can run in CI (TC-REL-04, Gate 6 c
 
 | Check | Scope | Result |
 |---|---|---|
-| Relative links resolve | 247 links in 53 files | All resolve |
+| Relative links resolve | 290 links in 57 files | All resolve |
 | Anchors exist (GitHub slug rules) | Every `#anchor` link | All exist |
 | JSON examples parse | 16 `json` blocks (API specification, error catalogue, Telegram spec) | All valid |
 | Mermaid syntax | 31 diagrams (flowchart, sequence, ER, state, journey, gantt) | All parse with Mermaid 11 in headless Chromium |
-| Identifier definitions unique | PRD 191, US 99, AT 36, TC 228, API 135, SCR 28, WF 10, ADR-V2 20 | No duplicates |
-| Identifier references defined | ≈ 2,780 references (ranges such as `TC-ISO-01..05` expanded) | All defined |
-| Section references (`DOC §n`) | 182 references to numbered headings in v2 documents | All resolve |
-| Every requirement has tests | 191 / 191 requirements | All have ≥ 1 `AT-*`/`TC-*` that exists |
-| Every requirement in the traceability matrix | 191 / 191 | Complete, no extra rows |
+| Identifier definitions unique | PRD 198, US 102, AT 36, TC 236, API 135, SCR 28, WF 10, ADR-V2 22 | No duplicates |
+| Identifier references defined | ≈ 2,940 references (ranges such as `TC-ISO-01..05` expanded) | All defined |
+| Section references (`DOC §n`) | 207 references to numbered headings in v2 documents | All resolve |
+| Every requirement has tests | 198 / 198 requirements | All have ≥ 1 `AT-*`/`TC-*` that exists |
+| Every requirement in the traceability matrix | 198 / 198 | Complete, no extra rows |
 | Matrix modules exist in MODULE_DESIGN | All module names | All defined |
 | Matrix entities exist in DATA_MODEL | All table names and `candidate_*`-style groups | All defined |
 
@@ -62,5 +62,9 @@ Checked by reading, not by script:
 - The validator checks structure and references, not whether a design is right. Designs are reviewable proposals.
 - Numeric targets marked *(hypothesis)* (workload, plan limits, quality thresholds, estimates) are not validated data.
 - Legal statements are engineering intent, not legal advice; counsel review is a Gate 6 criterion.
-- Risk (`RK-`), threat (`T-`), gate (`G`), dependency (`X-`) and question (`Q`) ids are checked by reading only.
+- Risk (`RK-`), threat (`T-`), gate (`G`), dependency (`X-`), question (`Q`), decision (`DEC-`) and backlog (`EB-`) ids are checked by reading only.
 - Product code was not changed or executed for this documentation set, apart from running the existing backend unit tests once during the architecture assessment (599 passed). Integration tests were not run (no PostgreSQL in the assessment environment).
+
+## 6. Change log
+
+- 6 Dec 2026: Amit's 12 decisions applied ([OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md)). Added OWNER_DECISIONS, EDITIONS, UI_REVIEW_PREP and ENGINEERING_BACKLOG; 7 requirements, 8 test cases, 3 stories and ADR-V2-021/022; updated PRD, TDD, ADRs, roadmap, risks, release gates (G1-7, G1-8, G6-12), deployment (Stage A/B, India vs EU), observability (cost tracking), personas and design system (dark-first). Validator re-run: PASS, 0 errors, 0 warnings, 31/31 Mermaid diagrams parsed.

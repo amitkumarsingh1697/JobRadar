@@ -2,11 +2,13 @@
 
 | | |
 |---|---|
-| Status | **Draft for owner review** (5 Dec 2026) |
-| Implements | [PRD](../01-product/PRD.md) (191 requirements) |
+| Status | **Draft for owner review** (5 Dec 2026); updated 6 Dec 2026 for the owner's decisions ([OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md)) |
+| Implements | [PRD](../01-product/PRD.md) (198 requirements) |
 | Baseline | Code on `main` at `11c1300` ([CURRENT_ARCHITECTURE](CURRENT_ARCHITECTURE.md)) |
-| Decisions | [ARCHITECTURE_DECISION_RECORDS](ARCHITECTURE_DECISION_RECORDS.md) (ADR-V2-001…020) |
+| Decisions | [ARCHITECTURE_DECISION_RECORDS](ARCHITECTURE_DECISION_RECORDS.md) (ADR-V2-001…022) |
 | Vocabularies | [CANONICAL_DEFINITIONS](../CANONICAL_DEFINITIONS.md) |
+
+**Owner decisions that shape this design (6 Dec 2026):** paid no-training AI provider only after an approved comparison, Ollama for self-hosted (DEC-01); in-house auth behind an `IdentityProvider` port after a security review (DEC-02); hosting deferred to V2-4 (DEC-03); India-first audience on a globally extensible model (DEC-04); configurable brand and one official bot (DEC-05); ₹5,000/month cost ceiling with paid services off by default (DEC-06); free alpha/beta (DEC-07); dark-first UI (DEC-08); private repository before SaaS code, with approval (DEC-09); Gmail and apply assist only in the personal edition (DEC-12, [EDITIONS](EDITIONS.md)).
 
 This document is the single entry point for engineers. Where a topic has its own document, this TDD states the design decisions and interfaces and links to the detail; it does not repeat tables.
 
@@ -296,6 +298,8 @@ Alembic revisions 0011–0022, expand → migrate → contract, backups enforced
 
 ## 14. Authentication and authorization
 
+- **First step (DEC-02.2, PRD-SEC-010):** security review of the existing auth code; high/critical findings fixed before new auth features.
+- Identity sits behind an `IdentityProvider` port (in-house implementation; an external IdP can be added later without changing callers).
 - Identity module: `register`, `verify_email`, `authenticate`, `start_password_reset`, `reset_password`, `change_password`, `revoke_session`. Passwords: existing scrypt format (N, r, p recorded; parameters raised over time with rehash-on-login). Sessions: 256-bit random id, sha256 stored, idle/absolute expiry, rotation.
 - Authorization: handler access level (`public, user, verified_user, support, admin`) + resource scoping via `UserScope`. Admin writes require re-auth within 15 min.
 - Self-hosted: `SingleUserIdentity` — the one user; login by username or email; no registration endpoints.
@@ -504,7 +508,7 @@ Outbox with dedupe keys and items; channels Telegram/email/web; quiet hours; cap
 
 ## 33. Privacy
 
-Data minimization in extraction; consent for AI processing; identifiers never in profile/logs; export/delete; processor DPAs; per-user LLM calls. [PRIVACY_AND_CONSENT](../08-security/PRIVACY_AND_CONSENT.md), [DATA_RETENTION](../03-data/DATA_RETENTION.md).
+Data minimization in extraction; consent for AI processing; no paid AI calls until the provider is approved (PRD-PRIV-006); cost tracking and caps (OBSERVABILITY §8, ADR-V2-022); identifiers never in profile/logs; export/delete; processor DPAs; per-user LLM calls. [PRIVACY_AND_CONSENT](../08-security/PRIVACY_AND_CONSENT.md), [DATA_RETENTION](../03-data/DATA_RETENTION.md).
 
 ## 34. Compliance
 
@@ -516,7 +520,7 @@ Structured logs (structlog, existing redaction), Prometheus-format metrics, erro
 
 ## 36. Deployment
 
-Self-hosted unchanged (launchd + Docker PostgreSQL); SaaS: container platform with `api`, `scheduler`, `worker` roles, managed PostgreSQL with PITR, object storage, secret manager, CI/CD with migrations as a release step. [DEPLOYMENT_ARCHITECTURE](DEPLOYMENT_ARCHITECTURE.md).
+Self-hosted unchanged (launchd + Docker PostgreSQL); SaaS: starts lean (one container running all roles, smallest managed PostgreSQL, within ₹5,000/month, DEPLOYMENT_ARCHITECTURE §4 Stage A) and grows to a container platform with `api`, `scheduler`, `worker` roles, managed PostgreSQL with PITR, object storage, secret manager, CI/CD with migrations as a release step. [DEPLOYMENT_ARCHITECTURE](DEPLOYMENT_ARCHITECTURE.md).
 
 ## 37. Disaster recovery
 
@@ -548,6 +552,6 @@ Twenty ADRs in [ARCHITECTURE_DECISION_RECORDS](ARCHITECTURE_DECISION_RECORDS.md)
 | Deterministic matching (ADR-V2-006) | Explainable, cheap, testable | Taxonomy maintenance; lower recall for unusual titles |
 | Permission-gated sources (ADR-V2-012) | Legal safety, trust | Lower coverage of large employers on custom portals at launch |
 
-## 42. Open questions (decisions needed from the owner)
+## 42. Owner decisions and remaining approvals
 
-Listed once, with recommendations and "what changes if different", in [RISKS_AND_ASSUMPTIONS](../11-execution/RISKS_AND_ASSUMPTIONS.md) §3.
+The twelve questions were answered on 6 Dec 2026; see [OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md). What remains open is classed there as Deferred (hosting provider and region at V2-4, bot username and domain, plan prices) or Approval Required (paid AI provider, any paid infrastructure, repository visibility, counsel cost, payments). Engineering order is in [ENGINEERING_BACKLOG](../11-execution/ENGINEERING_BACKLOG.md).

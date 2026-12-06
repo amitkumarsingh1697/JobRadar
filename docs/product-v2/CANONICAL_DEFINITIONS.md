@@ -93,6 +93,7 @@ Two independent fields on `employer_source`.
 | `licensed` | Data comes under a written licence or partner agreement. |
 | `permitted_by_employer` | The employer gave written permission. |
 | `manual_only` | Only user-submitted links or manual verification; no automated fetching. |
+| `needs_legal_review` | Terms are unclear or restrict the intended use; flagged for counsel (DEC-11.3). Blocks collection in SaaS until resolved and approved. |
 | `prohibited` | Terms, contract or law forbid automated access. Never collected. |
 
 Collection requires `status ∈ {approved, active, degraded}` **and** `permission_status ∈ {documented_public_api, official_feed, licensed, permitted_by_employer}`. robots.txt is an additional technical constraint, never a permission (SOURCE_GOVERNANCE).

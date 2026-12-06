@@ -11,6 +11,8 @@
 | PRD-MODE-002 | MVP | V2-1 | US-001 | all | bootstrap | - | API-AUTH-11 | - | TC-MODE-03 |
 | PRD-MODE-003 | MVP | V2-1 | US-002 | - | migrations | all | - | - | AT-27, AT-31, TC-MIG-01, TC-MIG-02, TC-MIG-03, TC-MIG-04, TC-MIG-05, TC-MIG-06, TC-MIG-07 |
 | PRD-MODE-004 | MVP | V2-1 | US-003 | SCR-20, SCR-21 | gmail, apply_assist, materials | gmail_account, apply_assist_run, material | v1 endpoints | WF-USER | TC-MODE-04 |
+| PRD-MODE-005 | MVP | V2-1 | US-004 | SCR-03, SCR-20 | bootstrap, capabilities, config | - | API-AUTH-11 | - | TC-MODE-06 |
+| PRD-MODE-006 | MVP | V2-1 | US-004 | all | config, frontend | - | API-AUTH-11 | - | TC-MODE-07 |
 | PRD-AUTH-001 | MVP | V2-1 | US-010 | SCR-02 | identity | app_user, user_identity, user_consent | API-AUTH-02 | WF-USER | AT-01, TC-AUTH-01, TC-AUTH-02 |
 | PRD-AUTH-002 | MVP | V2-1 | US-010 | SCR-02 | identity | email_token | API-AUTH-03, API-AUTH-04 | WF-USER | AT-01, TC-AUTH-03 |
 | PRD-AUTH-003 | MVP | V2-1 | US-010 | SCR-02 | identity | app_user | API-AUTH-02, API-AUTH-08 | - | TC-AUTH-04 |
@@ -159,11 +161,13 @@
 | PRD-SEC-007 | MVP | V2-1 | US-120 | - | api | - | all | - | AT-36, TC-SEC-08 |
 | PRD-SEC-008 | MVP | V2-1 | US-120 | - | ci | - | - | - | TC-SEC-09 |
 | PRD-SEC-009 | Beta | V2-6 | US-120 | - | all | - | all | - | TC-SEC-14 |
+| PRD-SEC-010 | MVP | V2-1 | US-120 | - | identity | - | - | - | TC-SEC-15 |
 | PRD-PRIV-001 | MVP | V2-3 | US-019 | SCR-04 | resume, accounts | user_consent | API-AUTH-16 | WF-USER | TC-PRIV-01 |
 | PRD-PRIV-002 | MVP | V2-3 | US-023 | - | llm | llm_cache | - | WF-USER | TC-PRIV-04 |
 | PRD-PRIV-003 | MVP | V2-5 | US-121 | - | retention | all | - | WF-RETENTION | TC-PRIV-05 |
 | PRD-PRIV-004 | MVP | V2-1 | US-121 | - | observability | - | - | - | TC-PRIV-06 |
 | PRD-PRIV-005 | Beta | V2-6 | US-122 | SCR-01 | legal | - | - | - | TC-REL-01 |
+| PRD-PRIV-006 | MVP | V2-3 | US-121 | - | llm, config | llm_call | - | - | TC-PRIV-07 |
 | PRD-COMP-001 | MVP | V2-2 | US-045 | SCR-27 | sources | source_permission_review | API-ADM-09 | WF-COLLECT | AT-10, TC-SRC-02, TC-SRC-13 |
 | PRD-COMP-002 | MVP | V2-4 | US-049 | SCR-13 | feed | source_provider | API-JOB-05 | - | TC-SRC-11 |
 | PRD-COMP-003 | Beta | V2-6 | US-045 | SCR-27 | sources | source_permission_review | API-ADM-09 | - | TC-REL-02 |
@@ -172,6 +176,7 @@
 | PRD-BILL-003 | Beta | V2-6 | US-130 | - | entitlements | - | - | - | TC-BILL-03 |
 | PRD-BILL-004 | Later | Later | US-132 | SCR-23 | billing | subscription | - | - | TC-BILL-04 |
 | PRD-BILL-005 | Beta | V2-6 | US-130 | SCR-23 | entitlements | - | - | - | TC-BILL-05 |
+| PRD-BILL-006 | MVP | V2-5 | US-133 | SCR-23 | entitlements | plan, subscription | API-AUTH-22, API-AUTH-23 | - | TC-BILL-06 |
 | PRD-ADMIN-001 | MVP | V2-5 | US-140 | SCR-26 | admin | employer, employer_suggestion | API-ADM-01, API-ADM-02, API-ADM-03, API-ADM-04, API-ADM-05 | - | TC-ADM-01 |
 | PRD-ADMIN-002 | MVP | V2-5 | US-141 | SCR-27 | admin | employer_source, source_permission_review | API-ADM-06, API-ADM-07, API-ADM-08, API-ADM-09, API-ADM-10 | WF-COLLECT | TC-ADM-02 |
 | PRD-ADMIN-003 | MVP | V2-5 | US-142 | SCR-28 | admin, tasks | task | API-OPS-06, API-OPS-07, API-OPS-08 | - | TC-ADM-03 |
@@ -182,6 +187,7 @@
 | PRD-OPS-003 | MVP | V2-6 | US-151 | - | backups | - | - | WF-BACKUP | TC-OPS-04 |
 | PRD-OPS-004 | MVP | V2-4 | US-085 | SCR-10, SCR-13, SCR-14 | feed | employer_source | API-JOB-02, API-EMP-03 | - | TC-FEED-08 |
 | PRD-OPS-005 | Beta | V2-6 | US-152 | - | ops | - | - | - | TC-REL-03 |
+| PRD-OPS-006 | MVP | V2-4 | US-153 | SCR-25 | observability, entitlements | cost_entry, usage_record | API-OPS-06 | - | TC-OPS-06, TC-OPS-07 |
 | PRD-UX-001 | Beta | V2-6 | US-160 | SCR-01 | frontend.landing | - | API-AUTH-23 | - | TC-UX-01 |
 | PRD-UX-002 | MVP | V2-4 | US-161 | SCR-03..SCR-08 | frontend.onboarding | app_user | API-AUTH-11 | - | AT-01, TC-UX-02 |
 | PRD-UX-003 | MVP | V2-4 | US-162 | all | frontend.shell | - | - | - | TC-UX-03 |
@@ -191,6 +197,7 @@
 | PRD-UX-007 | MVP | V2-4 | US-162 | all | frontend | - | - | - | TC-UX-07 |
 | PRD-UX-008 | Beta | V2-6 | US-164 | SCR-24 | frontend, support | - | - | - | TC-UX-08 |
 | PRD-UX-009 | Beta | V2-6 | US-131 | SCR-23 | frontend | usage_counter | API-AUTH-22 | - | TC-BILL-02 |
+| PRD-UX-010 | MVP | V2-4 | US-162 | all | frontend | - | - | - | TC-UX-09 |
 | PRD-NFR-001 | Beta | V2-6 | US-150 | - | ops | - | API-OPS-02 | - | TC-OPS-03 |
 | PRD-NFR-002 | Beta | V2-6 | US-150 | - | api | - | API-JOB-02, API-JOB-04, API-JOB-05 | - | TC-PERF-01 |
 | PRD-NFR-003 | MVP | V2-5 | US-094 | - | matching, notifications | job_match, notification | - | WF-MATCH, WF-NOTIFY | TC-PERF-03 |

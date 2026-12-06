@@ -49,18 +49,20 @@ Migration numbers match the phase order in [DATABASE_MIGRATIONS](../03-data/DATA
 
 | Id | Dependency | Needed by | Owner | Start by | Blocks if late |
 |---|---|---|---|---|---|
-| X-1 | Owner decisions Q1–Q5, Q9 (RISKS_AND_ASSUMPTIONS §3) | V2-0 end | Amit | Now | V2-3 (AI), V2-4 (staging hosting) |
-| X-2 | SaaS hosting account, region, budget approval | V2-4 (staging) | Amit | V2-2 | Alpha |
-| X-3 | Domain name and brand for SaaS (landing, email, bot page) | V2-4 | Amit | V2-2 | Alpha invites, email |
-| X-4 | Official Telegram bot registered via BotFather (separate from Amit's personal bot) | V2-5 | Amit | V2-4 | Beta bot |
+| X-1 | Owner decisions Q1–Q12 | Done 6 Dec 2026 ([OWNER_DECISIONS](OWNER_DECISIONS.md)) | Amit | — | Approval Required items below |
+| X-2 | SaaS hosting provider and region (India vs EU comparison, DEPLOYMENT_ARCHITECTURE §6) and paid infrastructure approval (DEC-03) | V2-4 (staging) | Amit | V2-3 | Alpha |
+| X-3 | Domain for SaaS (landing, email, bot page), after an availability check and approval (DEC-05.5) | V2-4 | Amit | V2-3 | Alpha invites, email |
+| X-4 | Official Telegram bot username checked and registered via BotFather after approval (separate from Amit's personal bot; DEC-05) | V2-5 | Amit | V2-4 | Beta bot |
 | X-5 | Transactional email provider with domain authentication (SPF, DKIM, DMARC) | V2-5 | Engineering + Amit | V2-4 | Verification emails in SaaS (alpha can use invite links) |
-| X-6 | AI provider agreement with no-training / limited retention terms (if Q1 = hosted) | V2-3 (SaaS only) | Amit | V2-2 | AI-assisted extraction in SaaS (deterministic path still works) |
-| X-7 | Counsel: terms, privacy policy, DPAs, source redistribution reviews | V2-5 (sources), V2-6 (policies) | Amit | V2-3 | R2 (G4-7), R3 |
+| X-6 | AI provider comparison documented and approved, then a no-training, limited-retention agreement (DEC-01) | V2-3 (SaaS only) | Amit | V2-2 | AI-assisted extraction in SaaS (deterministic path still works) |
+| X-7 | Counsel engaged in V2-3 (DEC-11): terms, privacy policy, DPAs, source redistribution reviews | V2-3 (start), V2-5 (sources), V2-6 (policies) | Amit | V2-2 | R2 (G4-7), R3 |
 | X-8 | Penetration test vendor | V2-6 | Amit | V2-5 | R3 |
 | X-9 | Alpha/beta users and feedback channel | V2-4 | Amit | V2-3 | R1 learning |
 | X-10 | Provider API stability (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, HN, remote feeds) | All | — (monitored) | — | Coverage |
 | X-11 | ECB reference rates availability | V2-2 | — (monitored) | — | FX freshness (fallback: last rate with date) |
-| X-12 | Gmail restricted-scope verification (only if Gmail is ever offered in SaaS) | Later | Amit | — | Not on the v2 path |
+| X-12 | Gmail restricted-scope verification (only if Gmail is ever offered in SaaS; not planned, DEC-12) | Later | Amit | — | Not on the v2 path |
+| X-13 | Budget approval for each paid item (cost estimate against the ₹5,000/month ceiling, DEC-06) | Before each paid item | Amit | 1 week before need | Staging, AI, email, domain, pen test |
+| X-14 | Repository made private after Amit approves (DEC-09, ADR-V2-021) | No later than the start of V2-4 (DEC-09.4) | Amit | V2-3 | SaaS-only code (admin, anti-abuse, billing) |
 
 ## 3. Things that do not depend on SaaS decisions
 

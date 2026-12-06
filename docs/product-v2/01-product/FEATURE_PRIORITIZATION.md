@@ -1,6 +1,6 @@
 # Feature Prioritization
 
-Status: **Draft**. MoSCoW per release, with the scoring used to order work inside a phase. Release classes match the PRD (MVP = needed for private beta; Beta = needed for public beta; Later). Requirement counts come from the PRD catalogue (191 requirements).
+Status: **Draft**. MoSCoW per release, with the scoring used to order work inside a phase. Release classes match the PRD (MVP = needed for private beta; Beta = needed for public beta; Later). Requirement counts come from the PRD catalogue (198 requirements).
 
 ## 1. Method
 
@@ -21,7 +21,7 @@ Each epic is scored 1–5 on **user value**, **trust/risk reduction**, **enablem
 | E16 Applications | 4 | 2 | 1 | 4 | 11 | MVP |
 | E19 Admin + E7 Employers | 2 | 4 | 3 | 3 | 12 | MVP |
 | E1 Accounts (export, deletion) | 2 | 5 | 1 | 4 | 12 | MVP |
-| E18 Plans | 2 | 3 | 2 | 4 | 11 | Beta |
+| E18 Plans (free `beta` plan, fair-use limits, entitlement checks; payments Deferred per DEC-07) | 2 | 3 | 2 | 4 | 11 | Beta |
 | E21 Experience (landing, help) | 3 | 3 | 1 | 4 | 11 | Beta |
 | E1 Accounts (2FA, Google) | 2 | 4 | 1 | 4 | 11 | Beta |
 | E20 Operations + E22 Quality | 1 | 5 | 2 | 3 | 11 | Beta |
@@ -34,10 +34,10 @@ Each epic is scored 1–5 on **user value**, **trust/risk reduction**, **enablem
 
 | | R1 private alpha | R2 private beta | R3 public beta |
 |---|---|---|---|
-| **Must** | Self-hosted continuity; accounts + isolation; source governance; lifecycle invariants; resume → profile → roles; per-user matching; feed with sections, grouping, filters; job detail with explanation | Official bot (webhook) with parity; digests and instant alerts with dedupe; admin console; export/deletion; job reports | Plans and quotas; landing, legal, help; pen test; SLOs and alerts; DR drill; counsel sign-off |
+| **Must** | Self-hosted continuity; accounts + isolation; source governance; lifecycle invariants; resume → profile → roles; per-user matching; feed with sections, grouping, filters; job detail with explanation | Official bot (webhook) with parity; digests and instant alerts with dedupe; admin console; export/deletion; job reports | Free beta plan with fair-use limits and entitlement checks (DEC-07); cost ledger within ₹5,000/month (DEC-06); landing, legal, help; pen test; SLOs and alerts; DR drill; counsel sign-off |
 | **Should** | FTS search with typo tolerance; saved searches | Email channel; employer suggestions | 2FA; Google sign-in |
 | **Could** | Employer follow/exclude | Quiet hours | Product analytics dashboard |
-| **Won't (this release)** | Payments; estimated salaries; SaaS Gmail/apply assist; auto-submission (never) | — | — |
+| **Won't (this release)** | Payments (Deferred, DEC-07); estimated salaries; SaaS Gmail/apply assist; auto-submission (never) | — | — |
 
 ## 3. What we cut deliberately
 

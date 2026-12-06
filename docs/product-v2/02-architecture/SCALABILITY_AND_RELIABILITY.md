@@ -27,6 +27,8 @@ Self-hosted model (today, measured): 1 user, ~40 sources, a few thousand jobs, r
 
 ## 3. Capacity plan (SaaS, launch)
 
+This is the Stage B plan for public beta at the modelled load. Alpha and early beta run the lean Stage A layout within the ₹5,000/month ceiling (DEPLOYMENT_ARCHITECTURE §4); moving to Stage B needs owner approval (DEC-06).
+
 | Component | Launch size *(hypothesis)* | Headroom trigger |
 |---|---|---|
 | `api` | 2 containers × 1 vCPU / 1 GB | p95 > 800 ms at < 70 % CPU → investigate queries first; CPU > 70 % → add container |
@@ -64,7 +66,7 @@ Graceful degradation order (what we sacrifice first under load): instant alerts 
 | Read replica | Primary CPU > 60 % with read share > 70 % | Single primary |
 | Partitioning `job_match` | > 100M rows or vacuum lag | Plain table with per-user indexes |
 | Separate worker deployments per queue | Queue interference observed (collect starving notify) | Per-queue concurrency limits |
-| Multi-region | Paying customers require residency or latency demands it | One region (open question Q3) |
+| Multi-region | Paying customers require residency or latency demands it | One region (DEC-03: India or EU, chosen in V2-4) |
 
 ## 6. Performance budgets
 

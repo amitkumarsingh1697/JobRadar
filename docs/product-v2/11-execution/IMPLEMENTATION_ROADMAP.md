@@ -3,6 +3,8 @@
 Status: **Proposed**. Phases `V2-0`…`V2-6` referenced by every requirement in the [PRD](../01-product/PRD.md) and story in [EPICS_AND_USER_STORIES](EPICS_AND_USER_STORIES.md). Each phase ends with a working system on Amit's self-hosted instance (deployed under the standing authorization) and, from V2-4, on a staging SaaS environment. Estimates assume one engineer with AI assistance *(hypothesis; recalibrate after V2-1)*.
 
 Rules for every phase:
+- Owner decisions ([OWNER_DECISIONS](OWNER_DECISIONS.md)) apply: **Approval Required** steps (paid AI provider, paid infrastructure, domain and bot registration, repository visibility, counsel and pen-test spend, payments) are prepared and then wait for Amit; **Deferred** items never block unrelated work. Itemized order: [ENGINEERING_BACKLOG](ENGINEERING_BACKLOG.md).
+- Total recurring spend stays within ₹5,000/month unless Amit approves more (DEC-06).
 - Expand/contract migrations only; each revision reversible until 0022 ([DATABASE_MIGRATIONS](../03-data/DATABASE_MIGRATIONS.md)).
 - CI runs in both modes; no test is skipped to get green.
 - Self-hosted regression check (AT-31) before every deploy to the Mac.
@@ -13,12 +15,12 @@ Rules for every phase:
 | | |
 |---|---|
 | Objective | Lock the decisions the later phases depend on, without changing the product |
-| Tasks | Owner answers RISKS_AND_ASSUMPTIONS §3 (at least Q1–Q5, Q9); create staging plan; tag the current production state (`v1-final`); add CI job running the suite with `JR_MODE=saas` stub; add `tools/validate_docs.py` to CI; build the realistic self-hosted migration fixture (synthetic 20k jobs) |
+| Tasks | Owner decisions recorded (done 6 Dec 2026, OWNER_DECISIONS); create staging plan; tag the current production state (`v1-final`); add CI job running the suite with `JR_MODE=saas` stub; add `tools/validate_docs.py` to CI; build the realistic self-hosted migration fixture (synthetic 20k jobs) |
 | DB | None |
 | API | None |
 | Frontend | None |
 | Tests | Fixture builder; docs validation in CI |
-| Risks | Decisions take longer than a week → V2-1 can still start (it does not depend on Q1/Q3) |
+| Risks | None blocking: remaining open items are Deferred or Approval Required and do not block V2-1 |
 | Exit criteria | Decisions recorded in ADRs (Proposed → Accepted/Rejected); fixture committed (synthetic only); CI green |
 
 ## V2-1 — Identity and isolation (≈ 4 weeks) → R0, Gate 1
@@ -26,7 +28,7 @@ Rules for every phase:
 | | |
 |---|---|
 | Objective | Multi-user-ready data model with Amit's instance upgraded in place and nothing broken |
-| Tasks | `JR_MODE` + bootstrap composition; `app_user`, sessions, registration/verification/reset (SaaS mode only), consents, audit extension; `UserScope` repositories; `user_id` on all existing user-owned tables; RLS + DB roles; table renames (ADR-V2-019) with ORM renames; `db verify-v2`; capability registry skeleton |
+| Tasks | **First: security review of the existing auth code, fix high/critical findings (DEC-02.2, PRD-SEC-010)**; `IdentityProvider` port; `JR_MODE` + bootstrap composition; edition boundary and brand configuration (EDITIONS, PRD-MODE-005/006); `app_user`, sessions, registration/verification/reset (SaaS mode only), consents, audit extension; `UserScope` repositories; `user_id` on all existing user-owned tables; RLS + DB roles; table renames (ADR-V2-019) with ORM renames; `db verify-v2`; capability registry skeleton |
 | DB | 0011 identity_foundation, 0012 user_scope_expand, 0013 user_scope_enforce (incl. RLS), 0014 target_vocabulary |
 | API | `/api/v2` skeleton, error envelope, idempotency keys; API-AUTH-01..16, API-AUTH-24 |
 | Frontend | Sign-up/verify/reset pages behind SaaS mode; v1 screens unchanged |
@@ -52,7 +54,7 @@ Rules for every phase:
 | | |
 |---|---|
 | Objective | Resume → confirmed profile → approved role families → explainable per-user matches |
-| Tasks | Upload pipeline (sniffing, limits, sandboxed parsing, scan); deterministic extractor + optional LLM assist behind the provider port; PII scrub; profile editing and versioning; global role taxonomy seed (≥ 40 families) and title classifier; role suggestions with evidence; per-user location/search/employer preferences; matching engine (eligibility, relevance, coverage, preference fit, rank) with geo ladder and salary classification; rescore triggers; migrate Amit's YAML claim profile and hard-coded role families into his v2 profile (private data stays out of the repo) |
+| Tasks | Upload pipeline (sniffing, limits, sandboxed parsing, scan); deterministic extractor; LLM assist behind the provider port (Ollama self-hosted; SaaS `none` until approval); **AI provider comparison report for approval (DEC-01)**; **start legal consultation (DEC-11, counsel cost needs approval)**; taxonomy covering full-stack, EM, staff/principal and AI/ML/agentic roles (DEC-04); PII scrub; profile editing and versioning; global role taxonomy seed (≥ 40 families) and title classifier; role suggestions with evidence; per-user location/search/employer preferences; matching engine (eligibility, relevance, coverage, preference fit, rank) with geo ladder and salary classification; rescore triggers; migrate Amit's YAML claim profile and hard-coded role families into his v2 profile (private data stays out of the repo) |
 | DB | 0018 candidate_intelligence |
 | API | API-RES-*, API-PRO-*, API-ROLE-*, API-PREF-*, API-MATCH-* |
 | Frontend | Onboarding SCR-03..SCR-08; Profile hub |
@@ -65,7 +67,7 @@ Rules for every phase:
 | | |
 |---|---|
 | Objective | The new Jobs experience and simplified navigation, on web and staging SaaS |
-| Tasks | Feed sections, grouping (one or two dimensions), facets, JobFilterV1; PG FTS + trigram search; saved/dismissed/seen; job detail redesign; employer pages; applications reshape (stage + outcome); navigation to six items (INFORMATION_ARCHITECTURE §4); SPA moves to `/api/v2`; staging SaaS environment; alpha terms |
+| Tasks | **Before UI work: 15-minute UI walkthrough (UI_REVIEW_PREP)**; **hosting comparison India vs EU and approval before provisioning staging (DEC-03)**; **repository made private before SaaS-specific code, with approval (DEC-09)**; cost ledger and alerts (PRD-OPS-006); dark-first design system (DEC-08); per-user country wording instead of India-specific labels; Feed sections, grouping (one or two dimensions), facets, JobFilterV1; PG FTS + trigram search; saved/dismissed/seen; job detail redesign; employer pages; applications reshape (stage + outcome); navigation to six items (INFORMATION_ARCHITECTURE §4); SPA moves to `/api/v2`; staging SaaS environment; alpha terms |
 | DB | 0019 search (incl. `saved_search`) |
 | API | API-JOB-*, API-SRCH-01..06, API-APP-*, API-PREF-06..08 |
 | Frontend | SCR-09..SCR-17, SCR-21; accessibility and responsive checks |
@@ -78,7 +80,7 @@ Rules for every phase:
 | | |
 |---|---|
 | Objective | Reliable delivery at multi-user scale and operable administration |
-| Tasks | Saved-search schedules and digests per user timezone; instant alerts with caps/quiet hours/pause; notification items and dedupe; email channel; webhook transport + official bot linking; parity registry; job reports; employer suggestions; admin console SCR-25..SCR-28; export and deletion workflows; dead-task handling |
+| Tasks | Official bot username and domain registered after approval (DEC-05); free `beta` plan with fair-use limits, no checkout (DEC-07); Saved-search schedules and digests per user timezone; instant alerts with caps/quiet hours/pause; notification items and dedupe; email channel; webhook transport + official bot linking; parity registry; job reports; employer suggestions; admin console SCR-25..SCR-28; export and deletion workflows; dead-task handling |
 | DB | 0020 delivery, 0021 saas_accounts (export/deletion tables; plans seeded but not enforced) |
 | API | API-SRCH-07..14, API-TG-*, API-NOTIF-*, API-AUTH-17..21, API-ADM-01..05, API-OPS-09..15, API-JOB-12, API-EMP-05..06 |
 | Frontend | SCR-18..SCR-20, SCR-22, SCR-25..SCR-28 |
@@ -91,7 +93,7 @@ Rules for every phase:
 | | |
 |---|---|
 | Objective | Safe to open sign-ups |
-| Tasks | Plans, usage metering and quotas; landing site, help, legal pages; TOTP and Google sign-in; observability stack, SLO alerts, status page; DR drill; load test; penetration test and fixes; counsel review; contract migration 0022 after one release with no readers |
+| Tasks | Fair-use limits and metering hardened (no paid plans; payments are R4 and Approval Required); landing site, help, legal pages; TOTP and Google sign-in; observability stack, SLO alerts, status page; DR drill; load test; penetration test and fixes; counsel review; contract migration 0022 after one release with no readers |
 | DB | 0022 contract_job_user_columns |
 | API | API-AUTH-22, API-AUTH-23 |
 | Frontend | SCR-01, SCR-23, SCR-24 |

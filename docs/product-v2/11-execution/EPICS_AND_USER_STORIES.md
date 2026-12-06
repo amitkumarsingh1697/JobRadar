@@ -10,6 +10,7 @@
 | US-001 | As the self-hosted owner, I want JobRadar to keep running on my Mac exactly as today after upgrades, so that my job search is never interrupted. | V2-1 | PRD-MODE-001, PRD-MODE-002, PRD-NFR-007 |
 | US-002 | As the self-hosted owner, I want my existing jobs, applications and settings preserved by the upgrade, so that I lose no history. | V2-1 | PRD-MODE-003 |
 | US-003 | As the self-hosted owner, I want Gmail sync, apply assist and tailored materials to keep working, so that I keep the features I use. | V2-1 | PRD-MODE-004 |
+| US-004 | As the owner, I want the personal and SaaS editions cleanly separated and the brand configurable, so that SaaS users never see personal-only features and branding can change without code. | V2-1 | PRD-MODE-005, PRD-MODE-006 |
 
 ### E1 Accounts
 
@@ -171,8 +172,8 @@
 
 | ID | Story | Phase | Requirements |
 |---|---|---|---|
-| US-120 | As a user, I want the service hardened against common attacks, so that my data stays safe. | V2-1 | PRD-SEC-002, PRD-SEC-003, PRD-SEC-004, PRD-SEC-005, PRD-SEC-006, PRD-SEC-007, PRD-SEC-008, PRD-SEC-009 |
-| US-121 | As a user, I want data kept only as long as needed and never in logs, so that exposure is minimal. | V2-5 | PRD-PRIV-003, PRD-PRIV-004 |
+| US-120 | As a user, I want the service hardened against common attacks, so that my data stays safe. | V2-1 | PRD-SEC-002, PRD-SEC-003, PRD-SEC-004, PRD-SEC-005, PRD-SEC-006, PRD-SEC-007, PRD-SEC-008, PRD-SEC-009, PRD-SEC-010 |
+| US-121 | As a user, I want data kept only as long as needed and never in logs, so that exposure is minimal. | V2-5 | PRD-PRIV-003, PRD-PRIV-004, PRD-PRIV-006 |
 | US-122 | As the business, I want legal documents reviewed, so that we launch compliantly. | V2-6 | PRD-PRIV-005 |
 
 ### E18 Plans
@@ -182,6 +183,7 @@
 | US-130 | As the business, I want plans and entitlements, so that the service can be sustainable. | V2-6 | PRD-BILL-001, PRD-BILL-003, PRD-BILL-005 |
 | US-131 | As a user, I want to see my plan, limits and usage, so that limits never surprise me. | V2-6 | PRD-BILL-002, PRD-UX-009 |
 | US-132 | As a user, I want to upgrade with a secure checkout, so that I can unlock more. | Later | PRD-BILL-004 |
+| US-133 | As a beta user, I want JobRadar free with clear fair-use limits, so that I can try it without paying. | V2-5 | PRD-BILL-006 |
 
 ### E19 Admin
 
@@ -200,6 +202,7 @@
 | US-150 | As the operator, I want logs, metrics, alerts and SLOs, so that I know the service is healthy. | V2-5 | PRD-OPS-001, PRD-OPS-002, PRD-NFR-001, PRD-NFR-002 |
 | US-151 | As the operator, I want tested backups, so that data survives disasters. | V2-6 | PRD-OPS-003, PRD-NFR-005 |
 | US-152 | As the operator, I want an incident process, so that outages are handled well. | V2-6 | PRD-OPS-005 |
+| US-153 | As the owner, I want every recurring cost tracked against my monthly ceiling, so that spending never surprises me. | V2-4 | PRD-OPS-006 |
 
 ### E21 Experience
 
@@ -207,7 +210,7 @@
 |---|---|---|---|
 | US-160 | As a visitor, I want a clear landing page, so that I understand the product before signing up. | V2-6 | PRD-UX-001 |
 | US-161 | As a new user, I want a short guided onboarding, so that I get value in minutes. | V2-4 | PRD-UX-002 |
-| US-162 | As a user, I want simple navigation and clear states, so that the app never confuses me. | V2-4 | PRD-UX-003, PRD-UX-004, PRD-UX-007 |
+| US-162 | As a user, I want simple navigation and clear states, so that the app never confuses me. | V2-4 | PRD-UX-003, PRD-UX-004, PRD-UX-007, PRD-UX-010 |
 | US-163 | As a user with any device or ability, I want an accessible, responsive app, so that I can use it anywhere. | V2-4 | PRD-UX-005, PRD-UX-006 |
 | US-164 | As a user, I want help and a way to report problems, so that I get unstuck. | V2-6 | PRD-UX-008 |
 

@@ -2,11 +2,12 @@
 
 | | |
 |---|---|
-| Status | **Draft for owner review** (5 Dec 2026) |
+| Status | **Draft for owner review** (5 Dec 2026); updated 6 Dec 2026 with the owner's decisions |
+| Decisions | [OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md) — each decision classed Confirmed, Deferred or Approval Required |
 | Owner | Amit (product owner) |
 | Scope | Evolve the self-hosted, single-user JobRadar into a multi-user SaaS **while keeping self-hosted mode working unchanged** |
 | Companion | [TDD](../02-architecture/TDD.md) (how), [CANONICAL_DEFINITIONS](../CANONICAL_DEFINITIONS.md) (vocabularies), [TRACEABILITY_MATRIX](../09-quality/TRACEABILITY_MATRIX.md) |
-| Requirement count | 191 numbered requirements (§9), each mapped to tests |
+| Requirement count | 198 numbered requirements (§9), each mapped to tests |
 
 Conventions: **MVP** = required for private beta; **Beta** = required for public beta (Gate 6); **Later** = after public beta. Phases `V2-0`…`V2-6` are defined in [IMPLEMENTATION_ROADMAP](../11-execution/IMPLEMENTATION_ROADMAP.md). Values marked *(hypothesis)* are starting points to validate with data, not promises.
 
@@ -38,7 +39,9 @@ Experienced technology professionals searching internationally face five problem
 
 ## 4. Target customers
 
-Primary: experienced individual-contributor and lead engineers (5–15 years) in software, data/AI and cloud, searching across several countries, including candidates in India targeting global or remote roles. Secondary: engineering managers; early-career engineers (later, different defaults). Not targeted at launch: recruiters, employers, non-technical roles. See [TARGET_USERS_AND_PERSONAS](TARGET_USERS_AND_PERSONAS.md).
+**Initial audience (DEC-04, Confirmed):** software engineers and technology professionals **in India** looking for roles in India, global remote and international markets — Java and backend engineers, full-stack engineers, technical leads and engineering managers, senior/staff/principal engineers, and AI, ML and agentic-AI engineers. Other technology professionals follow as the platform evolves (Deferred). Not targeted at launch: recruiters, employers, non-technical roles.
+
+**Global by design:** the audience is India-first, the product is not. Nothing is hard-coded for Indian job seekers or employers; countries, currencies, remote eligibility and location restrictions are per-user settings from day one (PRD-GEO-*, PRD-SALARY-*, PRD-PREF-*). See [TARGET_USERS_AND_PERSONAS](TARGET_USERS_AND_PERSONAS.md).
 
 ## 5. User personas (summary)
 
@@ -47,6 +50,7 @@ Primary: experienced individual-contributor and lead engineers (5–15 years) in
 | **Arjun — Senior backend engineer, Bengaluru** | 9 years Java/Spring/Kafka; wants India hybrid or global remote; needs sponsorship for EU | Role breadth (backend, tech lead), remote scope truth, salary in INR and USD, Telegram alerts |
 | **Lena — Staff engineer, Berlin** | Considering DE, NL, CH; strict on salary floor | Country × salary grouping, verified postings, no noise |
 | **Maya — ML engineer pivoting to LLM work, Toronto** | Mixed profile | Role inference with honest gaps, transferable skills |
+| **Priya — Agentic AI engineer, Hyderabad** | 5 years backend + 2 years LLM/agent systems; wants global remote and India roles | Emerging-title recognition ("AI engineer", "agent engineer"), skills over titles, remote scope truth |
 | **Rahul — Engineering manager, Gurugram** | People manager; wants EM roles only | Leadership-aware matching, exclusions |
 | **Amit — Self-hosting owner** | Runs JobRadar on his Mac for free | Nothing breaks; local LLM; own bot |
 
@@ -98,6 +102,8 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-MODE-002 | One codebase and one schema serve both modes; `JR_MODE` (default `self_hosted`) selects adapters at start-up; features unavailable in a mode return `404 not_available_in_mode` and are hidden in the UI and bot. | MVP | V2-1 | TC-MODE-03 |
 | PRD-MODE-003 | Upgrading a self-hosted database to v2 preserves all existing jobs, applications, events, materials, preferences, schedules, Telegram link and sign-in credentials (row counts and values verified by `jobradar db verify-v2`). | MVP | V2-1 | AT-27, AT-31, TC-MIG-01, TC-MIG-02, TC-MIG-03, TC-MIG-04, TC-MIG-05, TC-MIG-06, TC-MIG-07 |
 | PRD-MODE-004 | Self-hosted-only capabilities (Gmail sync, apply assist, claim-cited tailored materials) remain available in self-hosted mode with unchanged behaviour. | MVP | V2-1 | TC-MODE-04 |
+| PRD-MODE-005 | The edition boundary is enforced: in `saas` mode Gmail sync, apply assist and tailored materials are absent from onboarding, navigation, API (404 not_available_in_mode) and bot commands, and no Gmail OAuth scope or browser automation is ever requested; personal (self-hosted) and SaaS configuration live in separate settings and secret stores (EDITIONS). | MVP | V2-1 | TC-MODE-06 |
+| PRD-MODE-006 | Product name, logo, support address, public URL and official bot username are configuration (`JR_BRAND_*`), so a branding change needs no code change; self-hosted keeps the owner's bot. | MVP | V2-1 | TC-MODE-07 |
 
 ### 9.2 Authentication and identity (`PRD-AUTH-*`)
 
@@ -336,6 +342,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-SEC-007 | Rate limits per API_CONVENTIONS §7 protect authentication, uploads, heavy operations and the webhook. | MVP | V2-1 | AT-36, TC-SEC-08 |
 | PRD-SEC-008 | Dependency audit, static analysis and secret scanning run in CI; critical findings block release. | MVP | V2-1 | TC-SEC-09 |
 | PRD-SEC-009 | An external penetration test covering tenant isolation, auth, uploads and the webhook is completed with no open critical/high findings before public beta. | Beta | V2-6 | TC-SEC-14 |
+| PRD-SEC-010 | A documented security review of the existing authentication and session code is completed, and its high and critical findings fixed, before new authentication features (registration, verification, reset) are built; the identity layer sits behind an `IdentityProvider` port so an external provider can be added later. | MVP | V2-1 | TC-SEC-15 |
 
 ### 9.20 Privacy (`PRD-PRIV-*`)
 
@@ -346,6 +353,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-PRIV-003 | Data retention follows DATA_RETENTION §2 and is enforced by a daily task with counted results. | MVP | V2-5 | TC-PRIV-05 |
 | PRD-PRIV-004 | Logs and error reports never contain resume text, passwords, tokens, full emails or salary expectations (redaction tested). | MVP | V2-1 | TC-PRIV-06 |
 | PRD-PRIV-005 | Privacy policy, terms, and DPAs with processors are reviewed by qualified counsel before public beta. | Beta | V2-6 | TC-REL-01 |
+| PRD-PRIV-006 | No SaaS request is sent to a paid external AI provider until a documented provider comparison (privacy, retention, security, accuracy, cost, structured output) and its expected monthly cost are approved by the product owner; the provider is selected by configuration behind the `LlmProvider` port and is disabled by default. | MVP | V2-3 | TC-PRIV-07 |
 
 ### 9.21 Compliance (`PRD-COMP-*`)
 
@@ -360,10 +368,11 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | ID | Requirement | Release | Phase | Acceptance |
 |---|---|---|---|---|
 | PRD-BILL-001 | Plans (Free, Pro, Premium, self-hosted unlimited) define limits for resumes, role families, saved searches, search-now per day, alert channels/frequency, job history and AI processing. | Beta | V2-6 | TC-BILL-01 |
-| PRD-BILL-002 | Usage is metered per user and period; exceeding a limit returns 429 quota_exceeded with the reset time and is shown in the UI and bot. | Beta | V2-6 | TC-BILL-02 |
+| PRD-BILL-002 | Usage is metered per user and period; exceeding any limit (beta fair-use limits or later plan limits) returns 429 quota_exceeded with the reset time and is shown in the UI and bot. | Beta | V2-6 | TC-BILL-02 |
 | PRD-BILL-003 | Entitlement checks are isolated from discovery and matching code (no plan names in core modules). | Beta | V2-6 | TC-BILL-03 |
 | PRD-BILL-004 | Payment collection is integrated only when paid tiers launch, via a hosted checkout. | Later | Later | TC-BILL-04 |
 | PRD-BILL-005 | Security, privacy, export, deletion and account notifications are available on every plan. | Beta | V2-6 | TC-BILL-05 |
+| PRD-BILL-006 | During alpha and beta every SaaS user is on one free `beta` plan: no payment gateway, no subscriptions, no paid-plan restrictions; only uniform abuse- and cost-protection limits apply, and they are shown in the UI and bot. | MVP | V2-5 | TC-BILL-06 |
 
 ### 9.23 Administration (`PRD-ADMIN-*`)
 
@@ -384,6 +393,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-OPS-003 | Backups with point-in-time recovery (SaaS) or encrypted nightly backups (self-hosted) are taken, and a restore is tested monthly. | MVP | V2-6 | TC-OPS-04 |
 | PRD-OPS-004 | Users see when data is stale (delayed sources, last verification times) instead of silent gaps. | MVP | V2-4 | TC-FEED-08 |
 | PRD-OPS-005 | An incident response process with severity levels, on-call contact and a status page is defined before public beta. | Beta | V2-6 | TC-REL-03 |
+| PRD-OPS-006 | Recurring costs are tracked per category (infrastructure, database, storage, AI API, email, other) each month against a configurable ceiling (initially ₹5,000/month for dev, test and early beta); alerts fire at 50 %, 80 % and 100 %, and metered AI and email usage stops at its configured monthly limit rather than exceed the ceiling. | MVP | V2-4 | TC-OPS-06, TC-OPS-07 |
 
 ### 9.25 User experience (`PRD-UX-*`)
 
@@ -398,6 +408,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-UX-007 | Motion is limited to state transitions ≤ 200 ms and disabled under prefers-reduced-motion; no decorative charts. | MVP | V2-4 | TC-UX-07 |
 | PRD-UX-008 | Help and support: in-app help pages, a contact form, and a 'report a problem' action that includes the request id. | Beta | V2-6 | TC-UX-08 |
 | PRD-UX-009 | Subscription and usage screen shows plan, limits and current usage. | Beta | V2-6 | TC-BILL-02 |
+| PRD-UX-010 | The visual design is premium and dark-first: dark is the default theme (light remains available), with one design system across screens, strong typography and hierarchy, subtle depth, and motion only where it aids feedback. | MVP | V2-4 | TC-UX-09 |
 
 ### 9.26 Non-functional requirements (`PRD-NFR-*`)
 
@@ -419,7 +430,7 @@ The measurable NFRs are `PRD-NFR-*` and `PRD-SEC-*` above. Workload assumptions 
 
 ## 11. User stories
 
-99 user stories in 23 epics are listed in [EPICS_AND_USER_STORIES](../11-execution/EPICS_AND_USER_STORIES.md), each linked to the requirements above.
+102 user stories in 23 epics are listed in [EPICS_AND_USER_STORIES](../11-execution/EPICS_AND_USER_STORIES.md), each linked to the requirements above.
 
 ## 12. User journeys
 
@@ -485,7 +496,11 @@ Source approval policy (robots.txt is not permission), limited republication wit
 
 ## 25. Subscription readiness
 
-Plans and entitlements are built in V2-6; payments later. **Proposed initial limits** *(hypotheses; prices not set)*:
+**Alpha and beta are free (DEC-07, Confirmed).** Every SaaS user is on a single `beta` plan with the same fair-use limits, which exist only to protect against abuse and to keep within the cost ceiling (DEC-06): no payment gateway, no subscriptions and no paid-plan restrictions (PRD-BILL-006). The entitlement and metering framework is built so that plans can be introduced later without a rewrite, but it must not delay the core product. Introducing payments or paid restrictions is **Approval Required**.
+
+**Beta fair-use limits** *(hypothesis; tuned to the budget)*: 1 resume (+2 history), 5 approved role families, 10 countries, 5 saved searches, "search now" 10/day, instant alerts 20/day, digests daily + weekly, job history 1 year, AI resume extractions 3/month (only once a paid provider is approved; deterministic extraction is unlimited), unlimited application tracking. Security, privacy, export and deletion are never limited.
+
+**Possible later plans** *(Deferred, hypotheses only; prices not set)*:
 
 | Dimension | Free | Pro | Premium | Self-hosted |
 |---|---|---|---|---|
@@ -502,7 +517,7 @@ Plans and entitlements are built in V2-6; payments later. **Proposed initial lim
 | Estimated salary insights (later) | — | — | yes | — |
 | Security, privacy, export, deletion | **all plans** | all | all | all |
 
-Cost implications: per-user marginal cost is dominated by (a) AI resume extraction (one-time per upload, bounded by the limits above), (b) email volume, (c) storage of match rows. Matching compute is negligible (JOB_MATCHING_ENGINE §7); Telegram is free. The global ingestion cost is fixed per source, not per user. Limits are designed so a Free user costs a small fixed amount per month; exact numbers depend on the hosting and AI choices still open (RISKS_AND_ASSUMPTIONS Q1, Q3).
+Cost implications (all spend within the ₹5,000/month ceiling unless approved, DEC-06): per-user marginal cost is dominated by (a) AI resume extraction (one-time per upload, bounded by the limits above), (b) email volume, (c) storage of match rows. Matching compute is negligible (JOB_MATCHING_ENGINE §7); Telegram is free. The global ingestion cost is fixed per source, not per user. Limits are designed so a Free user costs a small fixed amount per month; exact numbers depend on the hosting (Deferred to V2-4, DEC-03) and AI provider (Approval Required, DEC-01) decisions.
 
 ## 26. Analytics and success metrics
 
@@ -526,7 +541,7 @@ MoSCoW and sequencing in [FEATURE_PRIORITIZATION](FEATURE_PRIORITIZATION.md). Cr
 
 ## 28. Dependencies
 
-Counsel review (terms, privacy policy, DPAs, source permissions); choice of SaaS hosting region and provider (ADR-V2-017); AI provider for SaaS extraction (ADR-V2-011); transactional email provider; Telegram bot registration for the official bot; budget approval for the first recurring costs. Full map: [DEPENDENCY_MAP](../11-execution/DEPENDENCY_MAP.md).
+Counsel review starting in V2-3 (DEC-11); hosting region and provider decided at V2-4 (DEC-03, ADR-V2-017); AI provider comparison and approval (DEC-01, ADR-V2-011); transactional email provider; official bot username and domain after availability checks (DEC-05); approval of each recurring cost within the ₹5,000/month ceiling (DEC-06); repository made private before SaaS code lands (DEC-09, Approval Required). Full map: [DEPENDENCY_MAP](../11-execution/DEPENDENCY_MAP.md).
 
 ## 29. Risks
 
@@ -542,10 +557,12 @@ Release acceptance = all `S1` scenarios in ACCEPTANCE_CRITERIA pass, gate criter
 
 ## 32. Release plan
 
+No release that needs paid infrastructure, a paid AI provider, a domain or the official bot proceeds until the related Approval Required item in [OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md) is approved. R0 needs no approval and no spend.
+
 | Release | Contents (phases) | Audience | Entry criteria |
 |---|---|---|---|
 | R0 Self-hosted v2 foundation | V2-1 (identity, isolation, renames, migrations) — Amit's instance upgraded | Amit only | Gate 1 + AT-27, AT-31 |
-| R1 Private alpha | V2-2, V2-3, V2-4 (discovery engine, candidate intelligence, discovery UX) | Amit + ≤ 10 invited users on a staging SaaS | Gates 2 and 4 (partial: no public redistribution yet; invited users acknowledge alpha terms) |
+| R1 Private alpha | V2-2, V2-3, V2-4 (discovery engine, candidate intelligence, discovery UX) | Amit + ≤ 10 invited users on a staging SaaS | Approvals: hosting and its cost (DEC-03.3, DEC-06.5), repository visibility (DEC-09.3). Gates 2 and 4 (partial: no public redistribution yet; invited users acknowledge alpha terms) |
 | R2 Private beta | V2-5 (automation, official Telegram bot, notifications, admin) | ≤ 200 invited users | Gates 3 and 5, and Gate 4 in full (permission reviews for redistribution) |
-| R3 Public beta | V2-6 (plans, landing, hardening, monitoring, DR, legal) | Public sign-up with limits | Gate 6 |
-| R4 Paid tiers | Payments, estimated salary insights | Public | Business decision |
+| R3 Public beta | V2-6 (fair-use limits, landing, hardening, monitoring, DR, legal) | Public sign-up, free, with fair-use limits | Gate 6 |
+| R4 Paid tiers | Payments, estimated salary insights | Public | Approval Required (DEC-07.5) |

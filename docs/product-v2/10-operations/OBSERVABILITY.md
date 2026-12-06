@@ -75,3 +75,17 @@ Provider-level roll-up alerts when > 20 % of a provider's sources are failing (l
 ## 7. Health endpoints
 
 `/healthz` (liveness: process up), `/readyz` (DB reachable, migrations at head, scheduler heartbeat fresh for scheduler role), admin summaries via API-OPS-03 (source health) and API-OPS-06 (tasks). Self-hosted `jobradar doctor` keeps its existing checks and adds v2 checks (mode, RLS enabled, task backlog, SLIs).
+
+## 8. Cost tracking and budget (DEC-06, PRD-OPS-006)
+
+| Item | Rule |
+|---|---|
+| Ceiling | Configurable `JR_COST_CEILING_INR_MONTH`, initially **₹5,000** for development, testing and early beta (excluding one-time costs). A ceiling, not a target |
+| Categories | infrastructure (compute), database, storage, AI API, email, other (domain renewals, monitoring, etc.) |
+| Sources | Provider invoices entered monthly into `cost_entry` (or imported from billing exports); metered usage (`usage_record`: AI tokens, emails) priced with the current unit price for a live estimate between invoices |
+| Alerts | 50 %, 80 % and 100 % of the ceiling (month-to-date actual + estimate) → admin alert and owner Telegram message |
+| Hard limits | Monthly caps for AI calls and emails derived from the ceiling; at the cap, AI extraction falls back to deterministic and email digests fall back to Telegram/web, with a notice (TC-OPS-07) |
+| Approvals | A new paid service is enabled by configuration only after its expected monthly cost is documented and approved; exceeding the ceiling needs explicit approval (OWNER_DECISIONS DEC-06.5) |
+| Report | Monthly cost report per category and per weekly active user on the admin home (SCR-25) |
+
+Self-hosted mode has no recurring cost; the section applies to SaaS environments only.

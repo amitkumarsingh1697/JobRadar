@@ -36,7 +36,8 @@ Containment toolbox: feature flags (instant alerts, email, LLM assist, sign-up),
 
 | Mode | Mechanism | RPO | RTO | Test |
 |---|---|---|---|---|
-| SaaS | Managed PITR (35 days) + standby; weekly encrypted logical export to a separate account | ≤ 15 min (PRD-NFR-005) | ≤ 4 h | Monthly drill: restore to a scratch instance, run `db verify-v2`, re-apply deletions (DATA_RETENTION §4), record duration (WF-BACKUP) |
+| SaaS lean stage (alpha, early beta; DEPLOYMENT_ARCHITECTURE §4 Stage A) | Nightly encrypted dump to object storage (existing `jobradar backup`), PITR if the lean database tier includes it | ≤ 24 h | ≤ 8 h | Monthly restore drill |
+| SaaS public beta (Stage B) | Managed PITR (35 days) + standby; weekly encrypted logical export to a separate account | ≤ 15 min (PRD-NFR-005) | ≤ 4 h | Monthly drill: restore to a scratch instance, run `db verify-v2`, re-apply deletions (DATA_RETENTION §4), record duration (WF-BACKUP) |
 | Self-hosted | Nightly encrypted dump at 02:30 IST, GFS 7/4/6 (existing `jobradar backup`) | ≤ 24 h | ≤ 1 h on the same Mac | `jobradar backup verify` restores into a throwaway database (existing) |
 
 Object storage: versioning on, 30-day noncurrent retention; resumes can be restored independently of the DB.
