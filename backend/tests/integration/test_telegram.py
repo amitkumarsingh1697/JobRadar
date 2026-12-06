@@ -718,3 +718,75 @@ def test_apply_assist_from_telegram(svc: Services) -> None:
     assert "o application link" in _texts(d.handle(_msg(f"/assist {job[:8]}")))
     assert "No apply assist" in _texts(d.handle(_msg(f"/assist {job[:8]} stop")))
     assert "Usage" in _texts(d.handle(_msg("/assist")))
+
+
+# ----------------------------------------------- interim other postings (DEC-10.10)
+
+
+def _posting(svc: Services, city: str, title: str = "Staff Engineer", n: int = 0) -> str:
+    result = svc.intake.from_text(
+        CLI,
+        title=title,
+        company="Wrike",
+        text=f"Hybrid role in {city}. 7+ years of experience with Java and Spring Boot.",
+        location=city,
+        url=f"https://example.com/wrike/{city}/{n}".replace(" ", "-"),
+    )
+    return str(result.job_id)
+
+
+def test_other_postings_in_jobs_card_and_others(
+    svc: Services, sessions: sessionmaker[Session]
+) -> None:
+    _link(svc)
+    ids = [_posting(svc, c, n=i) for i, c in enumerate(("Berlin", "London", "London"))]
+    d = Dispatcher(svc)
+    listing = _texts(d.handle(_msg("/jobs staff")))
+    assert listing.count("Staff Engineer") == 1  # grouping unchanged
+    assert "also listed in" in listing and "similar" not in listing
+    assert "duplicate" not in listing.lower()
+    top = svc.runs.list_jobs(5, eligibility=["eligible", "uncertain"], group=True)[0]
+    card = _texts(d.handle(_msg(f"/job {top.id[:8]}")))
+    assert "Other postings with this title (2):" in card
+    assert "may be separate openings" in card
+    for p in top.other_postings:
+        assert f"#{p.id[:8]}" in card
+    # /top uses the same card (it lists eligible jobs only)
+    from sqlalchemy import update
+
+    from jobradar.infrastructure.db.models import Job
+
+    with sessions.begin() as s:
+        s.execute(update(Job).values(eligibility="eligible"))
+    assert "Other postings with this title (2):" in _texts(d.handle(_msg("/top 1")))
+    # every other posting opens on its own, never redirected to the grouped entry
+    for pid in ids:
+        own = _texts(d.handle(_msg(f"/job {pid[:8]}")))
+        assert f"#{pid[:8]}" in own.split("\n")[3]
+    others = _texts(d.handle(_msg(f"/others {top.id[:8]}")))
+    assert "Page 1 of 1." in others and "Posting: https://example.com/wrike/" in others
+    assert "not tracked" in others
+    assert "Usage" in _texts(d.handle(_msg("/others")))
+    single = _posting(svc, "Pune", title="Principal Engineer")
+    assert "No other postings" in _texts(d.handle(_msg(f"/others {single[:8]}")))
+    assert "others" in [c for c, _ in COMMANDS]
+
+
+def test_long_other_postings_are_paged_within_telegram_limits(svc: Services) -> None:
+    _link(svc)
+    for i in range(20):
+        _posting(svc, f"City {i:02d} " + "y" * 60)
+    d = Dispatcher(svc)
+    top = svc.runs.list_jobs(5, eligibility=None, group=True)[0]
+    assert top.other_postings_total == 19
+    card = d.handle(_msg(f"/job {top.id[:8]}"))
+    assert "…and 16 more: /others" in card[0].text and len(card[0].text) < 4096
+    listing = _texts(d.handle(_msg("/jobs staff")))
+    assert "+" in listing and len(listing) < 4096
+    seen: set[str] = set()
+    for page in (1, 2, 3, 4):
+        out = _texts(d.handle(_msg(f"/others {top.id[:8]} {page}")))
+        assert len(out) < 4096 and f"Page {page} of 4." in out
+        seen |= {p.id for p in top.other_postings if f"#{p.id[:8]}" in out}
+    assert seen == {p.id for p in top.other_postings}
+    assert "Page 4 of 4." in _texts(d.handle(_msg(f"/others {top.id[:8]} 99")))

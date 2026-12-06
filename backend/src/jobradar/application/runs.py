@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, CursorResult, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, CursorResult, delete, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -29,11 +29,19 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application import audit, refs
 from jobradar.application.actor import Actor
 from jobradar.application.company_registry import company_for
-from jobradar.application.dto import JobCounts, JobPostingView, JobView, RunSourceView, RunView
+from jobradar.application.dto import (
+    JobCounts,
+    JobPostingView,
+    JobView,
+    OtherPostingView,
+    RunSourceView,
+    RunView,
+)
 from jobradar.application.errors import NotFoundError, RunAlreadyActiveError, ValidationFailedError
 from jobradar.application.evaluation import EvaluationService
 from jobradar.domain.dedupe import JobFingerprint, similarity
 from jobradar.domain.jobs import NormalizedJob, RejectedRecord
+from jobradar.domain.postings import posting_place
 from jobradar.domain.text import normalize_company_name, normalize_title
 from jobradar.domain.urls import canonical_url, detect_ats, url_hash
 from jobradar.domain.verification import (
@@ -790,11 +798,23 @@ class RunService:
                 others[key].append(str(j.id))
             else:
                 firsts[key], others[key] = (j, name, status), []
-        out = [
-            replace(_job_view(j, name, status), similar_ids=others[key][:20])
-            for key, (j, name, status) in firsts.items()
-        ]
-        return out[:limit]
+        kept = list(firsts.items())[:limit]
+        with self._sessions() as session:
+            postings = _other_postings(
+                session, [key for key, _ in kept], include_fixtures=include_fixtures
+            )
+        out: list[JobView] = []
+        for key, (j, name, status) in kept:
+            mine = [p for p in postings.get(key, []) if p.id != str(j.id)]
+            out.append(
+                replace(
+                    _job_view(j, name, status),
+                    similar_ids=others[key][:20],
+                    other_postings=mine[:OTHER_POSTINGS_CAP],
+                    other_postings_total=len(mine),
+                )
+            )
+        return out
 
     def job_counts(self, since: datetime | None = None) -> JobCounts:
         """Counts for the Discover quick views, grouped by company + title like the list."""
@@ -867,7 +887,56 @@ class RunService:
             ).first()
             if row is None:
                 raise NotFoundError("job not found")
-            return _job_view(row[0], row[1], row[2])
+            j = row[0]
+            group_key = (j.company_id, j.normalized_title)
+            postings = _other_postings(session, [group_key], include_fixtures=j.is_fixture)
+            mine = [p for p in postings.get(group_key, []) if p.id != str(j.id)]
+            return replace(
+                _job_view(j, row[1], row[2]),
+                other_postings=mine[:OTHER_POSTINGS_CAP],
+                other_postings_total=len(mine),
+            )
+
+
+# Interim (DEC-10.10): other postings with the same company + title. Read-only; the
+# grouping itself is unchanged and nothing is merged. EB-074 (V2-4) replaces this.
+OTHER_POSTINGS_CAP = 100
+
+
+def _other_postings(
+    session: Session, keys: Sequence[tuple[uuid.UUID, str]], *, include_fixtures: bool
+) -> dict[tuple[uuid.UUID, str], list[OtherPostingView]]:
+    """Every stored posting for each (company, normalized title) key, best first.
+
+    All eligibility states are included and labelled, so a posting folded under a
+    grouped entry is always reachable on its own."""
+    if not keys:
+        return {}
+    query = (
+        select(Job, Application.status)
+        .outerjoin(Application, Application.job_id == Job.id)
+        .where(tuple_(Job.company_id, Job.normalized_title).in_(list(set(keys))))
+        .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc(), Job.id)
+    )
+    if not include_fixtures:
+        query = query.where(Job.is_fixture.is_(False))
+    out: dict[tuple[uuid.UUID, str], list[OtherPostingView]] = {}
+    for j, status in session.execute(query):
+        out.setdefault((j.company_id, j.normalized_title), []).append(
+            OtherPostingView(
+                id=str(j.id),
+                place=posting_place(list(j.locations), j.remote_type),
+                locations=list(j.locations),
+                remote_type=j.remote_type,
+                sources=list(j.sources),
+                url=j.canonical_url,
+                apply_url=j.apply_url,
+                eligibility=j.eligibility,
+                application_status=status,
+                priority=None if j.priority is None else float(j.priority),
+            )
+        )
+    return out
 
 
 def _job_view(j: Job, company: str, status: str | None = None) -> JobView:

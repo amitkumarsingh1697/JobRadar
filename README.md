@@ -249,6 +249,7 @@ examples:
 
 - `/status`, `/run` and `/top` show the server status, start a search and list your best matches.
 - `/jobs`, `/job <id>` and `/why <id>` list and explain jobs.
+- `/others <id> [page]` lists other postings with the same company and title. Each has its own id, place and links; they may be separate openings. This is interim (DEC-10.10).
 - `/applied <id>` and the other status commands update your tracker.
 - `/materials <id>` sends a resume and cover letter as DOCX files.
 - `/schedules`, `/companies`, `/approve`, `/addcompany <url>` and `/discover` manage searches and companies.

@@ -5,6 +5,7 @@ import { ScoreRing } from "@/components/ui/score-ring";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { age, experience, salary } from "@/lib/format";
+import { placesParts, placesSummary } from "@/lib/postings";
 import type { Job } from "@/lib/types";
 import { isTracked, locationFit, STATUS_LABEL, STATUS_TONE } from "@/lib/vocab";
 
@@ -34,6 +35,9 @@ export const JobRow = forwardRef<HTMLDivElement, Props>(function JobRow({ job, s
   const posted = job.posted_at ? age(job.posted_at) : `seen ${age(job.first_seen_at)}`;
   const meta = [exp, pay, posted].filter(Boolean) as string[];
   const dismissed = job.application_status === "skipped";
+  const places = job.other_postings.map((p) => p.place);
+  const others = placesParts(places, job.other_postings_total, 2);
+  const othersText = placesSummary(places, job.other_postings_total, 99);
 
   return (
     <div
@@ -82,7 +86,6 @@ export const JobRow = forwardRef<HTMLDivElement, Props>(function JobRow({ job, s
         </p>
         <div className="mt-1 flex items-center gap-1.5 text-sm text-faint">
           <span className="truncate">{meta.join(" · ")}</span>
-          {job.similar_ids.length > 0 && <span className="shrink-0">· +{job.similar_ids.length} similar</span>}
           {state && (
             <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted">
               <StatusDot tone={state.tone} />
@@ -90,6 +93,14 @@ export const JobRow = forwardRef<HTMLDivElement, Props>(function JobRow({ job, s
             </span>
           )}
         </div>
+        {others.parts.length > 0 && (
+          // Interim (DEC-10.10): grouped by company + title only; may be separate openings.
+          // The "+N more" count never truncates away.
+          <p className="mt-0.5 flex min-w-0 gap-1 text-sm text-faint" title={`Also listed in ${othersText}`}>
+            <span className="truncate">Also listed in {others.parts.join(", ")}</span>
+            {others.rest > 0 && <span className="shrink-0">+{others.rest} more</span>}
+          </p>
+        )}
       </div>
     </div>
   );

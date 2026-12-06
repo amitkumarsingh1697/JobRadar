@@ -35,12 +35,34 @@ export interface Job {
   india_eligibility: IndiaEligibility;
   location_tier: number | null;
   verification_state: string;
+  /** Kept for older consumers; other_postings carries the details. */
   similar_ids: string[];
   application_status: AppStatus | null;
   experience_min: number | null;
   experience_max: number | null;
   seniority: string;
   employment_type: string | null;
+  /** Interim (DEC-10.10): other stored postings with the same company and title. */
+  other_postings: OtherPosting[];
+  other_postings_total: number;
+}
+
+/**
+ * Interim (DEC-10.10): another posting with the same company and title. Grouping is by
+ * company + title only, so it may be a separate opening; it keeps its own id and links.
+ * EB-074 (V2-4) replaces this.
+ */
+export interface OtherPosting {
+  id: string;
+  place: string;
+  locations: string[];
+  remote_type: RemoteType;
+  sources: string[];
+  url: string;
+  apply_url: string | null;
+  eligibility: Eligibility;
+  application_status: AppStatus | null;
+  priority: number | null;
 }
 
 export interface Posting {

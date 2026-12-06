@@ -327,3 +327,42 @@ def test_failure_limiter_windows() -> None:
     limiter.fail("b")
     with pytest.raises(Exception, match="Too many"):
         limiter.check("c")  # global cap: 3 failures in 100 s
+
+
+def test_jobs_api_lists_other_postings_with_their_own_ids(
+    client: TestClient, svc: Services
+) -> None:
+    """Interim (DEC-10.10): grouped rows carry the other postings; old fields stay."""
+    _login(client, svc)
+    ids = []
+    for city in ("Berlin", "London"):
+        r = svc.intake.from_text(
+            CLI,
+            title="Staff Engineer",
+            company="Wrike",
+            text=f"Hybrid role in {city}. 7+ years of experience with Java and Spring Boot.",
+            location=city,
+            url=f"https://example.com/wrike/{city}",
+        )
+        ids.append(str(r.job_id))
+    items = client.get(
+        "/api/v1/jobs", params={"eligibility": ["eligible", "uncertain", "rejected", "unevaluated"]}
+    ).json()["items"]
+    assert len(items) == 1
+    row = items[0]
+    other = next(i for i in ids if i != row["id"])
+    assert row["similar_ids"] == [other]  # unchanged for older consumers
+    assert row["other_postings_total"] == 1
+    p = row["other_postings"][0]
+    assert p["id"] == other and p["url"] == f"https://example.com/wrike/{p['locations'][0]}"
+    assert set(p) >= {
+        "place",
+        "remote_type",
+        "sources",
+        "apply_url",
+        "eligibility",
+        "application_status",
+    }
+    detail = client.get(f"/api/v1/jobs/{other}").json()["job"]
+    assert detail["id"] == other  # each posting opens on its own
+    assert [x["id"] for x in detail["other_postings"]] == [row["id"]]
