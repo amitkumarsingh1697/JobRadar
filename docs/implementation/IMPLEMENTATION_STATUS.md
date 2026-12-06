@@ -9,7 +9,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | Milestone | Phase | Objective | Status |
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
-| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Not started; proposed plan in §4 |
+| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1 complete (§4); M1.2–M1.5 planned (§5) |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | Not started |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
@@ -66,16 +66,35 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | D Documentation | Pass | Baseline, traceability, test report, status, known issues, runbook, changelog, developer guide; README updated. PRD/TDD unchanged and still accurate |
 | E Operational | Pass | Readiness reflects schema state; doctor shows configuration problems; self-hosted deployment needs no action (no migration, defaults unchanged); rollback = previous commit (DEPLOYMENT_RUNBOOK) |
 
-## 4. Proposed next milestone: M1.1 (first step of V2-1)
+## 4. M1.1 — Auth security review, identity port, edition boundary
 
 | | |
 |---|---|
-| Backlog items | EB-010 auth security review (first, DEC-02.2); EB-012 bootstrap composition by mode and capability registry; EB-013 edition boundary (`404 not_available_in_mode` for Gmail, apply assist, materials in SaaS; Playwright moved to a `personal` extra); EB-014 brand configuration `JR_BRAND_*`; EB-011 `IdentityProvider` port around today's owner auth |
-| Files expected | `application/auth.py`, `bootstrap.py`, new `application/capabilities.py`, `interfaces/api/app.py` (mode guard), Telegram command registry, `pyproject.toml` (extras), `docs/product-v2/08-security/AUTH_SECURITY_REVIEW.md` (new) |
-| Database | None in M1.1 (0011–0014 come in M1.2–M1.3) |
-| API | `404 not_available_in_mode` envelope for mode-gated routes; no change in self-hosted |
-| Tests | TC-MODE-03, TC-MODE-04, TC-MODE-06, TC-MODE-07; auth review findings get regression tests |
-| Acceptance | Review report merged with high/critical findings fixed; self-hosted suite unchanged and green; SaaS leg proves the edition boundary |
-| Risks | Moving Playwright to an extra could break the Mac install if `uv sync` is not run with the extra: the Mac deploy step will use `--extra personal` and doctor will check it |
+| Objective | Review today's authentication before building new auth (DEC-02.2), put identity behind a port, and make the SaaS edition unable to reach personal-only features |
+| Backlog items | EB-010 (Tests Passing), EB-011 (Tests Passing), EB-012 and EB-013 (In Progress: API and bot parts done) |
+| Implemented | [AUTH_SECURITY_REVIEW](../product-v2/08-security/AUTH_SECURITY_REVIEW.md): no critical or high findings; fixed F-1 (scrypt N raised to 2^17 with rehash at next sign-in), F-2 (a new sign-in revokes the browser's previous session), F-3 (sign-out issues a new CSRF token). `IdentityProvider` port with `OwnerIdentity`; the API authenticates through it. Capability registry (12 capabilities with edition, layer, API routes, bot commands and buttons); the API answers personal-only routes with `404 not_available_in_mode` in SaaS before anything else runs; `/auth/me` returns `mode` and the offered capabilities; the bot's menu, `/help`, commands and buttons follow the edition |
+| Files changed | `application/auth.py`, `application/capabilities.py` (new), `application/identity.py` (new), `bootstrap.py`, `interfaces/api/app.py`, `interfaces/telegram/handlers.py`, `interfaces/telegram/bot.py`; tests `integration/test_editions.py` (new), `test_api.py`, personal-edition suites marked `personal`; `tests/conftest.py`; `pyproject.toml` (marker); `docs/product-v2/08-security/AUTH_SECURITY_REVIEW.md` (new), `SECURITY_ARCHITECTURE.md` §3.1 |
+| Database changes | None. The owner's stored password hash is rewritten with the stronger parameters at the next successful sign-in (no migration) |
+| API changes | `/auth/me` gains `mode` and `capabilities` (additive). New error code use: `404 not_available_in_mode` (already in API_ERROR_CATALOG). Sign-out now also sets a fresh `jr_csrf` cookie |
+| Tests | 1,194 passed in each mode (+46 since M0); domain + application coverage 95 % |
+| Security | No open critical/high. F-4..F-7 apply to SaaS sign-in only and block it until fixed (M1.5) |
+| Remaining | Brand settings and SPA navigation from capabilities (M1.2) |
 
-Then M1.2 (0011 identity foundation, 0012 `user_id` expand, owner → first user), M1.3 (0013 RLS + `UserScope`, 0014 renames, `db verify-v2`, rehearsal on the synthetic database, Mac upgrade with backup), M1.4 (SaaS registration, verification, reset, sessions).
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Boundary enforced on API and bot (39 tests); identity port in use by every authenticated route |
+| B Quality | Pass | Full suite in both modes, lint, format, mypy strict, import contracts |
+| C Security | Pass | Review done; self-hosted findings fixed with regression tests; SaaS-only findings tracked and SaaS start-up still refused |
+| D Documentation | Pass | Review document, SECURITY_ARCHITECTURE update, traceability, status, test report, changelog |
+| E Operational | Pass | No migration; Mac deploy is pull and restart; the owner signs in once to upgrade the hash (DEPLOYMENT_RUNBOOK) |
+
+## 5. Plan for the rest of M1 (V2-1)
+
+| Step | Scope | Database |
+|---|---|---|
+| M1.2 | Brand configuration `JR_BRAND_*` in web, bot and messages (EB-014); SPA navigation built from `/auth/me` capabilities (EB-013 remainder) | None |
+| M1.3 | Identity foundation: `app_user`, identities, sessions moved to users, consents, audit extension; the owner becomes user 1 (EB-015) | 0011, 0012 (expand) |
+| M1.4 | `UserScope` repositories, RLS and DB roles, ADR-V2-019 renames, `db verify-v2`; rehearsal on the synthetic 20k database; Mac upgrade with a verified backup and 48 h observation (EB-015, EB-016, EB-018) | 0013, 0014 |
+| M1.5 | SaaS registration, verification, reset and sessions behind `JR_MODE=saas`, after closing review findings F-4..F-7 (EB-017) | Within 0011 tables |

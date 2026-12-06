@@ -184,6 +184,7 @@ def test_naive_since_is_refused(client: TestClient) -> None:
     assert r.status_code == 422
 
 
+@pytest.mark.personal
 def test_catalogues(client: TestClient) -> None:
     assert client.get("/api/v1/materials").json()["items"] == []
     assert client.get("/api/v1/profile").json()["revisions"] == []
@@ -201,6 +202,7 @@ def test_web_app_routes_get_the_page(client: TestClient) -> None:
     assert client.get("/favicon.ico").status_code == 404
 
 
+@pytest.mark.personal
 def test_catalogues_need_a_session(svc: Services) -> None:
     with TestClient(create_app(svc), base_url=ORIGIN) as anon:
         for path in (

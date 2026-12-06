@@ -35,7 +35,8 @@ from jobradar.infrastructure.gmail.oauth import SCOPE, OAuthClient, OAuthError, 
 from jobradar.interfaces.telegram.handlers import Dispatcher
 from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
 
-pytestmark = pytest.mark.integration
+# A personal-edition feature (EDITIONS.md): runs as self_hosted in every CI leg.
+pytestmark = [pytest.mark.integration, pytest.mark.personal]
 CLI = Actor.cli()
 TG = Actor(ActorKind.TELEGRAM, "5550001")
 KEY = DataKey(b"k" * 32)

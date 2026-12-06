@@ -2,6 +2,22 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M1.1 — Auth review and edition boundary (6 Dec 2026)
+
+### Security
+- Reviewed the existing sign-in and session code ([AUTH_SECURITY_REVIEW](../product-v2/08-security/AUTH_SECURITY_REVIEW.md)); no critical or high findings.
+- Password hashing cost raised to scrypt N=2^17 (OWASP minimum); older hashes still work and are upgraded at the next sign-in.
+- Signing in again revokes the session the browser already held; signing out issues a new CSRF token.
+
+### Added
+- Identity port (`IdentityProvider`) with the single-owner implementation.
+- Capability registry: every feature's edition, layer, API routes and bot commands.
+- SaaS edition: personal-only API routes answer `404 not_available_in_mode`; the bot's menu, help, commands and buttons follow the edition.
+- `/auth/me` returns `mode` and the offered capabilities.
+
+### Unchanged
+- No migration; self-hosted behaviour unchanged apart from the security fixes above.
+
 ## M0 — Repository readiness (6 Dec 2026)
 
 ### Added

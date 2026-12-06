@@ -35,7 +35,8 @@ from jobradar.infrastructure.db.session import transaction
 from jobradar.infrastructure.llm.client import LlmError, LlmResult, OllamaClient
 from tests.integration.helpers import ACTOR
 
-pytestmark = pytest.mark.integration
+# A personal-edition feature (EDITIONS.md): runs as self_hosted in every CI leg.
+pytestmark = [pytest.mark.integration, pytest.mark.personal]
 PROFILE = (Path(__file__).parents[1] / "fixtures" / "claims" / "profile.yaml").read_text()
 JD = (
     "Senior Backend Engineer at Acme. You will build payment services in Java with Spring "

@@ -32,8 +32,10 @@ MAX_PASSWORD = 256
 IDLE_TIMEOUT = timedelta(days=7)
 ABSOLUTE_TIMEOUT = timedelta(days=30)
 TOUCH_EVERY = timedelta(minutes=5)
-# scrypt cost: ~64 MiB, ~0.1 s; the format records it so it can be raised later.
-_SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2**16, 8, 1
+# scrypt cost: N=2^17, r=8, p=1 (~128 MiB, the OWASP minimum). The stored format records
+# the parameters, so older hashes still verify and are upgraded at the next sign-in.
+_SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2**17, 8, 1
+_SCRYPT_MAXMEM = 2**28
 _DUMMY_HASH: str | None = None
 
 
@@ -184,11 +186,19 @@ class AuthService:
     # ------------------------------------------------------------------ sessions
 
     def login(
-        self, username: str, password: str, *, client_key: str, user_agent: str | None = None
+        self,
+        username: str,
+        password: str,
+        *,
+        client_key: str,
+        user_agent: str | None = None,
+        previous_token: str | None = None,
     ) -> LoginResult:
         """Check the credentials; on success return a new session token.
 
-        The error never says whether the username or the password was wrong.
+        The error never says whether the username or the password was wrong. A session
+        the browser still held (``previous_token``) is revoked, so a sign-in always
+        leaves exactly one live session for that browser.
         """
         self._limiter.check(client_key)
         with self._sessions() as session:
@@ -206,6 +216,21 @@ class AuthService:
         token = secrets.token_urlsafe(32)
         now = self._now()
         with transaction(self._sessions) as session:
+            if needs_rehash(stored):
+                session.execute(
+                    update(OwnerAccount)
+                    .where(OwnerAccount.id == 1)
+                    .values(password_hash=hash_password(password[:MAX_PASSWORD]))
+                )
+            if previous_token and len(previous_token) <= 100:
+                session.execute(
+                    update(WebSession)
+                    .where(
+                        WebSession.token_sha256 == _sha(previous_token),
+                        WebSession.revoked_at.is_(None),
+                    )
+                    .values(revoked_at=now)
+                )
             row = WebSession(
                 token_sha256=_sha(token),
                 created_at=now,
@@ -268,7 +293,7 @@ class AuthService:
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(
-        password.encode(), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, maxmem=2**27
+        password.encode(), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, maxmem=_SCRYPT_MAXMEM
     )
     b64 = base64.urlsafe_b64encode
     return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${b64(salt).decode()}${b64(digest).decode()}"
@@ -282,11 +307,20 @@ def verify_password(password: str, stored: str) -> bool:
         salt = base64.urlsafe_b64decode(salt_b64)
         expected = base64.urlsafe_b64decode(digest_b64)
         actual = hashlib.scrypt(
-            password.encode(), salt=salt, n=int(n), r=int(r), p=int(p), maxmem=2**27
+            password.encode(), salt=salt, n=int(n), r=int(r), p=int(p), maxmem=_SCRYPT_MAXMEM
         )
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, MemoryError):
         return False
     return hmac.compare_digest(actual, expected)
+
+
+def needs_rehash(stored: str) -> bool:
+    """True for a hash made with weaker parameters than today's (upgraded at sign-in)."""
+    try:
+        scheme, n, r, p, *_ = stored.split("$")
+        return scheme != "scrypt" or (int(n), int(r), int(p)) < (_SCRYPT_N, _SCRYPT_R, _SCRYPT_P)
+    except ValueError:
+        return True
 
 
 def _dummy_hash() -> str:

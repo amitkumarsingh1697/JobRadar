@@ -24,14 +24,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from jobradar.application import capabilities
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.auth import (
-    AuthService,
     NotAuthenticatedError,
     RateLimitedError,
     SessionView,
 )
 from jobradar.application.errors import AppError, ConflictError, NotFoundError
+from jobradar.application.identity import IdentityProvider
 from jobradar.application.runs import JobFilters
 from jobradar.application.schedules import PRESETS
 from jobradar.bootstrap import Services
@@ -60,6 +61,7 @@ _STATUS_FOR = {
     "forbidden": 403,
     "csrf_failed": 403,
     "not_found": 404,
+    "not_available_in_mode": 404,
     "conflict": 409,
     "run_already_active": 409,
     "validation_failed": 422,
@@ -173,9 +175,9 @@ class ApiError(Exception):
 
 
 def current_session(request: Request) -> SessionView:
-    auth: AuthService = request.app.state.auth
+    identity: IdentityProvider = request.app.state.identity
     try:
-        return auth.authenticate(request.cookies.get(SESSION_COOKIE))
+        return identity.authenticate(request.cookies.get(SESSION_COOKIE))
     except NotAuthenticatedError as exc:
         raise ApiError(401, "not_authenticated", str(exc)) from exc
 
@@ -186,6 +188,7 @@ Owner = Annotated[SessionView, Depends(current_session)]
 def create_app(services: Services) -> FastAPI:
     auth = services.auth
     settings = services.settings
+    mode = settings.mode
     port = settings.api_port
     origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", f"http://[::1]:{port}"}
     if settings.api_public_origin:
@@ -204,6 +207,7 @@ def create_app(services: Services) -> FastAPI:
         openapi_url=f"{API}/openapi.json",
     )
     app.state.auth = auth
+    app.state.identity = services.identity
 
     # ------------------------------------------------------------ middleware
 
@@ -213,12 +217,18 @@ def create_app(services: Services) -> FastAPI:
     ) -> Response:
         request_id = uuid.uuid4().hex[:16]
         request.state.request_id = request_id
-        if request.method not in SAFE_METHODS and request.url.path.startswith(API):
+        cap = capabilities.for_api_path(request.url.path)
+        if cap is not None and not cap.offered_in(mode):
+            # The edition boundary (EDITIONS.md): answered before anything else runs.
+            response: Response = _error(
+                404, "not_available_in_mode", f"{cap.title} is not available here.", request_id
+            )
+        elif request.method not in SAFE_METHODS and request.url.path.startswith(API):
             origin = request.headers.get("origin")
             cookie = request.cookies.get(CSRF_COOKIE, "")
             header = request.headers.get(CSRF_HEADER, "")
             if origin not in origins:
-                response: Response = _error(403, "csrf_failed", "Origin not allowed.", request_id)
+                response = _error(403, "csrf_failed", "Origin not allowed.", request_id)
             elif not cookie or not secrets.compare_digest(cookie, header):
                 response = _error(403, "csrf_failed", "Missing or wrong CSRF token.", request_id)
             else:
@@ -317,6 +327,7 @@ def create_app(services: Services) -> FastAPI:
             body.password,
             client_key=client,
             user_agent=request.headers.get("user-agent"),
+            previous_token=request.cookies.get(SESSION_COOKIE),
         )
         response = JSONResponse({"session": jsonable_encoder(result.session)})
         response.set_cookie(
@@ -344,11 +355,26 @@ def create_app(services: Services) -> FastAPI:
         auth.logout(request.cookies.get(SESSION_COOKIE))
         response = JSONResponse({"signed_out": True})
         response.delete_cookie(SESSION_COOKIE, path="/")
+        # A fresh CSRF token, so the signed-out page shares nothing with the old session.
+        response.set_cookie(
+            CSRF_COOKIE,
+            secrets.token_urlsafe(32),
+            httponly=False,
+            secure=secure_cookie,
+            samesite="strict",
+            path="/",
+        )
         return response
 
     @app.get(f"{API}/auth/me")
     def me(session: Owner) -> dict[str, Any]:
-        return {"session": jsonable_encoder(session)}
+        return {
+            "session": jsonable_encoder(session),
+            "mode": mode.value,
+            "capabilities": [
+                {"key": c.key, "layer": c.layer.value} for c in capabilities.offered(mode)
+            ],
+        }
 
     # -------------------------------------------------------------- dashboard
 
