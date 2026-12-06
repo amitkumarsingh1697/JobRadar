@@ -134,7 +134,7 @@ export function DiscoverPage() {
           </Button>
         }
       >
-        JobRadar fills this list from your approved companies and job sources.
+        This list fills from your approved companies and job sources.
       </EmptyState>
     ) : (
       <EmptyState icon={Inbox} title={state.view === "top" ? "You're through your top matches" : "Nothing here"}>

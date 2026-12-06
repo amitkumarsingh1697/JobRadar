@@ -1,6 +1,6 @@
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
-import { PRIMARY_NAV, SETTINGS_NAV } from "./nav";
+import { useNav } from "./nav";
 
 const GENERAL: [string, string][] = [
   ["⌘ K", "Search and commands"],
@@ -36,7 +36,7 @@ function Rows({ title, rows }: { title: string; rows: [string, string][] }) {
 }
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-  const nav: [string, string][] = [...PRIMARY_NAV, SETTINGS_NAV].map((n) => [`G ${n.key.toUpperCase()}`, n.label]);
+  const nav: [string, string][] = useNav().all.map((n) => [`G ${n.key.toUpperCase()}`, n.label]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title="Keyboard shortcuts" className="w-[min(560px,calc(100vw-32px))]">

@@ -1,6 +1,7 @@
 import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
 import { api, ApiError, type Query } from "./api";
-import type { Application, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, Material, Run, Schedule, Session, Source, Task } from "./types";
+import { DEFAULT_BRAND, offered } from "./capabilities";
+import type { Application, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, Material, Me, Run, Schedule, Source, Task } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -14,6 +15,7 @@ export const queryClient = new QueryClient({
 
 export const keys = {
   session: ["session"] as const,
+  brand: ["brand"] as const,
   jobs: (q: Query) => ["jobs", q] as const,
   jobsAll: ["jobs"] as const,
   job: (id: string) => ["job", id] as const,
@@ -36,13 +38,31 @@ export const keys = {
   assist: (jobId: string) => ["assist", jobId] as const,
 };
 
-export const useSession = () =>
-  useQuery({
-    queryKey: keys.session,
-    queryFn: () => api.get<{ session: Session }>("/auth/me").then((r) => r.session),
+const meQuery = {
+  queryKey: keys.session,
+  queryFn: () => api.get<Me>("/auth/me"),
+  retry: false,
+  staleTime: 60_000,
+} as const;
+
+export const useSession = () => useQuery({ ...meQuery, select: (me: Me) => me.session });
+
+/** Is a capability offered in this edition? False until the session has loaded. */
+export const useCapabilities = () => {
+  const me = useQuery(meQuery);
+  return offered(me.data?.capabilities);
+};
+
+/** The brand: public, so the sign-in page has it too. Falls back to the default name. */
+export const useBrand = (): Brand => {
+  const q = useQuery({
+    queryKey: keys.brand,
+    queryFn: () => api.get<{ brand: Brand }>("/brand").then((r) => r.brand),
+    staleTime: Infinity,
     retry: false,
-    staleTime: 60_000,
   });
+  return q.data ?? DEFAULT_BRAND;
+};
 
 export const useJobs = (q: Query) =>
   useQuery({
@@ -91,6 +111,7 @@ export const useSources = () =>
 
 export const useMaterials = () =>
   useQuery({
+    enabled: useCapabilities().has("materials"),
     queryKey: keys.materials,
     queryFn: () => api.get<{ items: Material[] }>("/materials").then((r) => r.items),
   });
@@ -108,6 +129,7 @@ export interface ProfileRevision {
 
 export const useProfile = () =>
   useQuery({
+    enabled: useCapabilities().has("materials"),
     queryKey: keys.profile,
     queryFn: () => api.get<{ revisions: ProfileRevision[] }>("/profile").then((r) => r.revisions),
     staleTime: 5 * 60_000,
@@ -131,9 +153,10 @@ export const useSchedules = () =>
 
 export const usePendingEmails = () =>
   useQuery({
+    enabled: useCapabilities().has("gmail_sync"),
     queryKey: keys.emails("pending"),
     queryFn: () => api.get<{ emails: Email[] }>("/emails", { review: "pending", limit: 100 }).then((r) => r.emails),
   });
 
 export const useGmail = () =>
-  useQuery({ queryKey: keys.gmail, queryFn: () => api.get<{ gmail: GmailStatus }>("/integrations/gmail").then((r) => r.gmail) });
+  useQuery({ enabled: useCapabilities().has("gmail_sync"), queryKey: keys.gmail, queryFn: () => api.get<{ gmail: GmailStatus }>("/integrations/gmail").then((r) => r.gmail) });

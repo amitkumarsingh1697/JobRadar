@@ -6,11 +6,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { safeUrl } from "@/features/discover/JobActions";
 import { JobMaterials } from "@/features/jobs/Materials";
 import { Tracking } from "@/features/jobs/Tracking";
-import { useJob } from "@/lib/queries";
+import { useCapabilities, useJob } from "@/lib/queries";
 import { locationFit } from "@/lib/vocab";
 
 export function ApplicationSheet({ jobId, onClose }: { jobId: string | null; onClose: () => void }) {
   const detail = useJob(jobId ?? undefined);
+  const caps = useCapabilities();
   const d = detail.data;
   const link = d ? safeUrl(d.job.apply_url || d.job.url) : null;
   return (
@@ -48,10 +49,12 @@ export function ApplicationSheet({ jobId, onClose }: { jobId: string | null; onC
       ) : (
         <div className="space-y-7 p-5">
           <Tracking jobId={d.job.id} title={d.job.title} app={d.application} />
-          <section>
-            <p className="mb-3 eyebrow">Documents for this job</p>
-            <JobMaterials jobId={d.job.id} materials={d.materials} />
-          </section>
+          {caps.has("materials") && (
+            <section>
+              <p className="mb-3 eyebrow">Documents for this job</p>
+              <JobMaterials jobId={d.job.id} materials={d.materials} />
+            </section>
+          )}
         </div>
       )}
     </Sheet>

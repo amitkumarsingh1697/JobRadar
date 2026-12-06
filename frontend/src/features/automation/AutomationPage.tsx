@@ -158,7 +158,7 @@ function Searches() {
       </div>
       {schedules.data && !schedules.data.scheduler_active && (
         <p className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-          <AlertTriangle className="size-4 text-warning" aria-hidden /> The scheduler isn't running in this server process, so nothing runs on time. Restart JobRadar on the Mac.
+          <AlertTriangle className="size-4 text-warning" aria-hidden /> The scheduler isn't running in this server process, so nothing runs on time. Restart the server on the Mac.
         </p>
       )}
       {schedules.isPending ? (
@@ -168,7 +168,7 @@ function Searches() {
           {user.length === 0 && (
             <div className="rounded-md border border-border bg-surface-1">
               <EmptyState icon={Workflow} title="No automated searches" action={<Button variant="primary" onClick={() => setCreating(true)}>Create one</Button>}>
-                Add a search and JobRadar checks your sources on a schedule.
+                Add a search to check your sources on a schedule.
               </EmptyState>
             </div>
           )}

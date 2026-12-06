@@ -134,8 +134,8 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
 )  # fmt: skip
 
-# Routes that belong to no feature: sign-in and session handling.
-CORE_API = frozenset({"/auth/csrf", "/auth/session", "/auth/me"})
+# Routes that belong to no feature: sign-in, session handling and the public brand.
+CORE_API = frozenset({"/auth/csrf", "/auth/session", "/auth/me", "/brand", "/brand/logo"})
 CORE_TELEGRAM = frozenset({"start", "help"})
 
 

@@ -254,6 +254,25 @@ export interface Session {
   expires_at?: string;
 }
 
+/** Product brand from JR_BRAND_* (PRD-MODE-006). Public: shown before sign-in too. */
+export interface Brand {
+  name: string;
+  url: string;
+  support_email: string;
+  bot_username: string;
+  has_logo: boolean;
+}
+
+export type CapabilityLayer = "everyday" | "operations" | "advanced";
+
+/** GET /auth/me: the session plus what this edition offers (EDITIONS.md). */
+export interface Me {
+  session: Session;
+  mode: "self_hosted" | "saas";
+  brand: Brand;
+  capabilities: { key: string; layer: CapabilityLayer }[];
+}
+
 export interface DashboardSummary {
   last_run: Run | null;
   top_jobs: Job[];

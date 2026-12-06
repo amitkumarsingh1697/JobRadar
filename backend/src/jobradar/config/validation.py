@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit
 
+from jobradar.config.brand import brand_problems
 from jobradar.config.settings import Environment, Mode, Settings
 
 Level = Literal["error", "warning"]
@@ -82,6 +83,9 @@ def _common(s: Settings) -> list[ConfigIssue]:
                 "must be a bare origin such as https://jobradar.example.ts.net (no path)",
             )
         )
+    # A bad brand value falls back to the default, so it only blocks start-up in SaaS mode.
+    level: Level = "error" if s.mode is Mode.SAAS else "warning"
+    out += [ConfigIssue(level, k, m) for k, m in brand_problems(s).items()]
     return out
 
 

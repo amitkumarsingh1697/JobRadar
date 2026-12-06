@@ -2,14 +2,14 @@ import { MoreHorizontal } from "lucide-react";
 import { NavLink, useNavigate } from "react-router";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
-import { PRIMARY_NAV, SETTINGS_NAV } from "./nav";
-
-const MAIN = PRIMARY_NAV.slice(0, 4);
-const MORE = [...PRIMARY_NAV.slice(4), SETTINGS_NAV];
+import { SETTINGS_NAV, useNav } from "./nav";
 
 /** Bottom tab bar below 768 px: the four daily destinations + More. */
 export function MobileNav() {
   const navigate = useNavigate();
+  const { primary } = useNav();
+  const MAIN = primary.slice(0, 4);
+  const MORE = [...primary.slice(4), SETTINGS_NAV];
   return (
     <nav
       aria-label="Pages"

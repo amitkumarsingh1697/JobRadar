@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { relativeTime, shortDate } from "@/lib/format";
-import { useJobs } from "@/lib/queries";
+import { useBrand, useJobs } from "@/lib/queries";
 import { STATUS_LABEL, STATUS_TONE as APP_TONE } from "@/lib/vocab";
 import { COMPANY_STATUS_LABEL, INDIA, REJECT_REASONS, STATUS_TONE, useCompany, type CompanyDetail } from "./api";
 import { DecisionMenu } from "./DecisionMenu";
@@ -33,7 +33,7 @@ const FACT_LABEL: Record<string, string> = {
   india_offices: "India offices",
 };
 
-const ACTOR: Record<string, string> = { owner: "You", system: "JobRadar", cli: "You (terminal)", telegram: "You (Telegram)" };
+const ACTOR: Record<string, string> = { owner: "You", cli: "You (terminal)", telegram: "You (Telegram)" };
 
 function safeHref(url: string | null): string | null {
   if (!url) return null;
@@ -100,6 +100,7 @@ export function CompanyDetailPage() {
   const { id = "" } = useParams();
   const company = useCompany(id);
   const jobs = useJobs({ company_id: id, limit: 50 });
+  const brand = useBrand();
 
   if (company.isPending)
     return (
@@ -206,7 +207,7 @@ export function CompanyDetailPage() {
             {jobs.isPending ? (
               <Skeleton className="m-4 h-24" />
             ) : (jobs.data?.length ?? 0) === 0 ? (
-              <p className="px-4 py-6 text-sm text-muted">No open jobs from this company in JobRadar yet.</p>
+              <p className="px-4 py-6 text-sm text-muted">No open jobs from this company yet.</p>
             ) : (
               <ul className="divide-y divide-border">
                 {jobs.data!.map((j) => (
@@ -341,7 +342,7 @@ export function CompanyDetailPage() {
                       {COMPANY_STATUS_LABEL[to] ?? to}
                     </div>
                     <div className="mt-0.5 text-xs text-faint">
-                      {ACTOR[actor] ?? actor} · {relativeTime(at)}
+                      {actor === "system" ? brand.name : (ACTOR[actor] ?? actor)} · {relativeTime(at)}
                       {reason && ` · ${REJECT_REASONS.find((r) => r.value === reason)?.label ?? reason.replace(/_/g, " ")}`}
                     </div>
                   </li>

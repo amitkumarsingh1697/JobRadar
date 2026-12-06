@@ -134,7 +134,7 @@ export function ApplyAssist({ jobId, jobTitle, materials, appStatus }: { jobId: 
   if (!r.enabled)
     return (
       <p className="text-sm text-muted">
-        Apply assist is off. When it's on, JobRadar opens this job's application form in a browser window on your Mac, fills in your name, contact details, links, resume and cover letter, and stops. You always check the form
+        Apply assist is off. When it's on, it opens this job's application form in a browser window on your Mac, fills in your name, contact details, links, resume and cover letter, and stops. You always check the form
         and press Submit yourself.{" "}
         <Link to="/settings/apply" className="text-accent hover:underline">
           Turn it on in Settings

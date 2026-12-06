@@ -6,8 +6,16 @@ import { Monogram } from "@/components/ui/monogram";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import type { Tone } from "@/lib/vocab";
-import { PRIMARY_NAV, SETTINGS_NAV, type NavItem } from "./nav";
+import { useBrand } from "@/lib/queries";
+import { SETTINGS_NAV, useNav, type NavItem } from "./nav";
 import { useShellCounts } from "./useShellCounts";
+
+/** The brand's logo when one is configured (JR_BRAND_LOGO_PATH), else the built-in mark. */
+export function BrandMark({ className }: { className?: string }) {
+  const brand = useBrand();
+  if (brand.has_logo) return <img src="/api/v1/brand/logo" alt="" className={cn("size-6 rounded-sm object-contain", className)} />;
+  return <RadarMark className={className} />;
+}
 
 export function RadarMark({ className }: { className?: string }) {
   return (
@@ -84,6 +92,8 @@ export function Sidebar({
 }) {
   const counts = useShellCounts();
   const navigate = useNavigate();
+  const brand = useBrand();
+  const { primary } = useNav();
   const countFor = (to: string): { count?: number; tone?: Tone } => {
     if (to === "/jobs") return { count: counts.newJobs };
     if (to === "/applications") return { count: counts.followUps, tone: "warning" };
@@ -100,8 +110,8 @@ export function Sidebar({
       aria-label="Main navigation"
     >
       <div className={cn("group/brand flex h-14 shrink-0 items-center gap-2.5 px-4", collapsed && "justify-center px-0")}>
-        <RadarMark />
-        {!collapsed && <span className="flex-1 text-md font-semibold tracking-tight text-fg">JobRadar</span>}
+        <BrandMark />
+        {!collapsed && <span className="flex-1 truncate text-md font-semibold tracking-tight text-fg">{brand.name}</span>}
         {!collapsed && (
           <Tooltip content="Collapse sidebar" side="right">
             <button
@@ -117,7 +127,7 @@ export function Sidebar({
       </div>
 
       <nav className="flex flex-1 flex-col gap-0.5 px-3 pt-2" aria-label="Pages">
-        {PRIMARY_NAV.map((item) => {
+        {primary.map((item) => {
           const c = countFor(item.to);
           return (
             <NavRow

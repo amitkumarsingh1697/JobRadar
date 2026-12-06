@@ -46,7 +46,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   try {
     res = await fetch(BASE + path + toSearch(query), init);
   } catch {
-    throw new ApiError(0, "network", "JobRadar is not reachable. Is the server running?");
+    throw new ApiError(0, "network", "The server is not reachable. Is it running?");
   }
   const data: unknown = await res.json().catch(() => ({}));
   if (!res.ok) {

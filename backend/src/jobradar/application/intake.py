@@ -67,7 +67,7 @@ class IntakeService:
             raise ValidationFailedError(f"URL not allowed: {exc}") from exc
         if domain := restricted_domain(url):
             raise IntakeRefusedError(
-                f"{domain} does not allow automated access, so JobRadar will not fetch it. "
+                f"{domain} does not allow automated access, so it will not be fetched. "
                 "Paste the posting text instead (jobradar intake text ...)."
             )
         try:

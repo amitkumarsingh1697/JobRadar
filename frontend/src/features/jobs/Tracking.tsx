@@ -10,10 +10,12 @@ import type { AppStatus, Application } from "@/lib/types";
 import { isTracked, PICKABLE, STATUS_LABEL, STATUS_TONE } from "@/lib/vocab";
 import { FOLLOW_UP_CHOICES, followUpIso } from "./FollowUpPicker";
 import { useSetStatus } from "./useSetStatus";
+import { useBrand } from "@/lib/queries";
 
-const ACTOR: Record<string, string> = { web: "you, web", cli: "you, terminal", telegram: "you, Telegram", scheduler: "JobRadar", gmail: "from email", system: "JobRadar" };
+const ACTOR: Record<string, string> = { web: "you, web", cli: "you, terminal", telegram: "you, Telegram", gmail: "from email" };
 
 export function History({ app }: { app: Application }) {
+  const brand = useBrand();
   const events = [...app.history].sort((a, b) => b.at.localeCompare(a.at));
   if (events.length === 0) return <p className="text-sm text-muted">No history yet.</p>;
   return (
@@ -36,7 +38,7 @@ export function History({ app }: { app: Application }) {
           </p>
           {e.note && <p className="mt-1 text-sm whitespace-pre-line text-muted">{e.note}</p>}
           <p className="mt-0.5 text-xs text-faint" title={dateTime(e.at)}>
-            {relativeTime(e.at)} · {ACTOR[e.actor] ?? e.actor}
+            {relativeTime(e.at)} · {e.actor === "scheduler" || e.actor === "system" ? brand.name : (ACTOR[e.actor] ?? e.actor)}
           </p>
         </li>
       ))}

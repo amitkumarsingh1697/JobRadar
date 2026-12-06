@@ -11,20 +11,28 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dateTime, relativeTime } from "@/lib/format";
 import { applyTheme, themeChoice, writeLocal, type ThemeChoice } from "@/lib/local";
-import { useSession } from "@/lib/queries";
+import { visible } from "@/lib/capabilities";
+import { useCapabilities, useSession } from "@/lib/queries";
 import { GmailPanel } from "./Gmail";
 import { BoolPref, NumberPref, pick, usePrefs, type Prefs } from "./prefs";
 import { TelegramPanel } from "./Telegram";
+
+interface SectionDef {
+  key: string;
+  label: string;
+  capability?: string;
+  anyOf?: string[];
+}
 
 const SECTIONS = [
   { key: "preferences", label: "Search preferences" },
   { key: "matching", label: "Match score" },
   { key: "notifications", label: "Notifications" },
-  { key: "integrations", label: "Integrations" },
-  { key: "apply", label: "Apply assist" },
+  { key: "integrations", label: "Integrations", anyOf: ["own_telegram_bot", "gmail_sync"] },
+  { key: "apply", label: "Apply assist", capability: "apply_assist" },
   { key: "appearance", label: "Appearance" },
   { key: "account", label: "Account" },
-] as const;
+] as const satisfies readonly SectionDef[];
 type Section = (typeof SECTIONS)[number]["key"];
 
 function Rows({ children }: { children: React.ReactNode }) {
@@ -264,12 +272,14 @@ function Account({ revision, savedAt }: { revision: number | undefined; savedAt:
 export function SettingsPage() {
   const { section } = useParams();
   const prefs = usePrefs();
+  const caps = useCapabilities();
+  const sections = visible<SectionDef>(SECTIONS, caps);
   const navRef = useRef<HTMLElement>(null);
   useEffect(() => {
     navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [section]);
   if (!section) return <Navigate to="/settings/preferences" replace />;
-  if (!SECTIONS.some((s) => s.key === section)) return <Navigate to="/settings/preferences" replace />;
+  if (!sections.some((s) => s.key === section)) return <Navigate to="/settings/preferences" replace />;
   const current = section as Section;
   const needsPrefs = current === "preferences" || current === "matching" || current === "notifications" || current === "apply";
   const p = prefs.data?.preferences;
@@ -279,7 +289,7 @@ export function SettingsPage() {
       <nav ref={navRef} aria-label="Settings sections" className="-mx-4 shrink-0 overflow-x-auto px-4 md:mx-0 md:w-52 md:px-0">
         <h1 className="mb-3 hidden text-xl font-semibold md:block">Settings</h1>
         <ul className="flex gap-1 md:flex-col">
-          {SECTIONS.map((s) => (
+          {sections.map((s) => (
             <li key={s.key}>
               <NavLink
                 to={`/settings/${s.key}`}
@@ -310,8 +320,8 @@ export function SettingsPage() {
           <Notifications prefs={p} />
         ) : current === "integrations" ? (
           <div className="space-y-5">
-            <TelegramPanel />
-            <GmailPanel />
+            {caps.has("own_telegram_bot") && <TelegramPanel />}
+            {caps.has("gmail_sync") && <GmailPanel />}
           </div>
         ) : current === "apply" ? (
           <ApplyAssistSettings prefs={p} />

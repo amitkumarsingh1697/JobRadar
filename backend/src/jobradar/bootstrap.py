@@ -36,6 +36,7 @@ from jobradar.application.sources import SourceService
 from jobradar.application.telegram import TelegramService
 from jobradar.application.tracker import TrackerService
 from jobradar.application.worker import Worker
+from jobradar.config.brand import brand_from
 from jobradar.config.settings import Settings, get_settings
 from jobradar.config.validation import check_settings
 from jobradar.domain.intake import MANUAL_SOURCE
@@ -96,7 +97,7 @@ def build_services(settings: Settings | None = None) -> Services:
 
     kinds = {key: a.kind.value for key, a in adapters.items()} | {MANUAL_SOURCE: "manual"}
     evaluation = EvaluationService(sessions, kinds)
-    exports = ExportService(sessions, settings.data_dir)
+    exports = ExportService(sessions, settings.data_dir, brand_from(settings).name)
     system = Actor(ActorKind.SYSTEM, "pipeline")
     preferences = PreferenceService(sessions, on_change=evaluation.reevaluate_open)
 

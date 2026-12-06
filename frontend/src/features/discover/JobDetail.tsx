@@ -15,7 +15,7 @@ import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { relativeTime, shortDate } from "@/lib/format";
 import { readLocal, writeLocal } from "@/lib/local";
-import { useJob } from "@/lib/queries";
+import { useCapabilities, useJob } from "@/lib/queries";
 import { locationFit, matchBand, sourceLabel } from "@/lib/vocab";
 import { AnalysisTab } from "./AnalysisTab";
 import { DescriptionTab } from "./DescriptionTab";
@@ -56,6 +56,7 @@ export function EmptyDetail() {
 export function JobDetailPanel({ jobId, className }: { jobId: string; className?: string }) {
   const detail = useJob(jobId);
   const setStatus = useSetStatus();
+  const caps = useCapabilities();
   const [tab, setTabState] = useState<Tab>(() => (readLocal("discover.tab") as Tab | null) ?? "analysis");
   const setTab = (t: Tab) => {
     setTabState(t);
@@ -127,14 +128,18 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
             <DescriptionTab detail={d} />
           </TabsContent>
           <TabsContent value="application" className="space-y-7">
-            <section>
-              <p className="mb-3 eyebrow">Tailored documents</p>
-              <JobMaterials jobId={job.id} materials={d.materials} />
-            </section>
-            <section>
-              <p className="mb-3 eyebrow">Apply assist</p>
-              <ApplyAssist jobId={job.id} jobTitle={job.title} materials={d.materials} appStatus={job.application_status} />
-            </section>
+            {caps.has("materials") && (
+              <section>
+                <p className="mb-3 eyebrow">Tailored documents</p>
+                <JobMaterials jobId={job.id} materials={d.materials} />
+              </section>
+            )}
+            {caps.has("apply_assist") && (
+              <section>
+                <p className="mb-3 eyebrow">Apply assist</p>
+                <ApplyAssist jobId={job.id} jobTitle={job.title} materials={d.materials} appStatus={job.application_status} />
+              </section>
+            )}
             <section>
               <p className="mb-3 eyebrow">Tracking</p>
               <Tracking

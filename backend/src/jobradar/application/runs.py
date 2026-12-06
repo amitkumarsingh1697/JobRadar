@@ -737,7 +737,7 @@ class RunService:
             for run in rows:
                 run.status = "failed"
                 run.finished_at = _now()
-                run.error_summary = "interrupted: JobRadar stopped while this run was active"
+                run.error_summary = "interrupted: the server stopped while this run was active"
                 session.execute(
                     update(RunStage)
                     .where(RunStage.run_id == run.id, RunStage.status.in_(("pending", "running")))

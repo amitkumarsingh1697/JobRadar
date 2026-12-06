@@ -121,7 +121,7 @@ function PasswordDialog({
         <form className="space-y-3" onSubmit={(e) => (e.preventDefault(), void submit())}>
           {children}
           <div>
-            <Label htmlFor="tg-pw">Your JobRadar password</Label>
+            <Label htmlFor="tg-pw">Your web password</Label>
             <Input id="tg-pw" type="password" autoComplete="current-password" value={password} maxLength={256} onChange={(e) => setPassword(e.target.value)} autoFocus={!children} />
           </div>
           <FieldError>{error}</FieldError>
@@ -173,7 +173,7 @@ export function TelegramPanel() {
     >
       <div className="space-y-4 p-4 text-sm">
         <p className="text-muted">
-          Alerts and the full JobRadar bot on your phone. Your bot is private: only the Telegram account you link can use it.
+          Alerts and the full bot on your phone. Your bot is private: only the Telegram account you link can use it.
         </p>
 
         {hasToken && (

@@ -163,7 +163,7 @@ export function JobActions({ job, onGenerate }: { job: Job; onGenerate: () => vo
                   Tailor resume…
                 </MenuItem>
                 <MenuItem icon={<Link2 />} onSelect={copyLink}>
-                  Copy JobRadar link
+                  Copy link to this job
                 </MenuItem>
                 {isTracked(status) && status !== "withdrawn" && (
                   <>

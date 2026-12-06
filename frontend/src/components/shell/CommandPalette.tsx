@@ -11,7 +11,7 @@ import { applyTheme, writeLocal } from "@/lib/local";
 import { useDebounced } from "@/lib/useDebounced";
 import type { Job } from "@/lib/types";
 import { locationFit } from "@/lib/vocab";
-import { PRIMARY_NAV, SETTINGS_NAV } from "./nav";
+import { useNav } from "./nav";
 
 interface CompanyHit {
   id: string;
@@ -28,6 +28,7 @@ const group = "px-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2 
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const navigate = useNavigate();
   const runNow = useRunNow();
+  const nav = useNav().all;
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim(), 200);
 
@@ -106,7 +107,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               {q.length < 2 && (
                 <>
                   <Command.Group heading="Go to" className={group}>
-                    {[...PRIMARY_NAV, SETTINGS_NAV].map((n) => (
+                    {nav.map((n) => (
                       <Command.Item key={n.to} value={`nav-${n.to}`} onSelect={() => go(n.to)} className={item}>
                         <n.icon />
                         <span className="flex-1">{n.label}</span>

@@ -77,7 +77,7 @@ export function ScheduleSheet({
       open={open}
       onOpenChange={onOpenChange}
       title={editing ? `Edit “${schedule?.name}”` : "New automated search"}
-      description="Runs on your Mac while JobRadar is running. Missed runs catch up when it wakes."
+      description="Runs on your Mac while the server is running. Missed runs catch up when it wakes."
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
