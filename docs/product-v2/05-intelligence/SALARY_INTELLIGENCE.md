@@ -25,9 +25,9 @@ Field-specific facts verified for each adapter in its fixture tests before relyi
 
 ## 3. Parsing rules
 
-- Currency: symbol + context (`$` with US/CA/AU/SG location → USD/CAD/AUD/SGD; ambiguous `$` with no location → `currency=NULL`, `salary_status=not_comparable`), ISO codes, words ("lakh", "LPA" → INR; "k" → ×1,000; "L"/"lakh" → ×100,000; "Cr" → ×10,000,000).
-- Period: explicit ("per year/annum/yr", "/hour", "monthly", "per day"); `LPA` → year; numbers < 1,000 with "hour" context → hour; else unknown → do not annualize.
-- Range: "X – Y", "X to Y", "from X" (min only), "up to Y" (max only, `inferred` min null).
+- Currency: symbol + context (`$` with US/CA/AU/SG location → USD/CAD/AUD/SGD, stored with `currency_basis='location'` and displayed with that note, e.g. "$150k–190k / year (USD, from the US location)"; ambiguous `$` with no location → `currency=NULL`, `salary_status=not_comparable`), ISO codes, words ("lakh", "LPA" → INR; "k" → ×1,000; "L"/"lakh" → ×100,000; "Cr" → ×10,000,000).
+- Period: explicit ("per year/annum/yr", "/hour", "monthly", "per day"); `LPA` → year; numbers < 1,000 with "hour" context → hour; else `period=unknown` → never guessed, never annualized, shown as "pay period not stated" (PRD-SALARY-009).
+- Amount kind: "X – Y", "X to Y" → `range`; one amount → `fixed`; "from X" → `min_only`; "up to Y" → `max_only` (min null); "negotiable", "DOE" → `negotiable`; "commission", "OTE with commission" → component `commission`; pay mentioned without an amount → `unspecified`.
 - Component: words "base", "OTE" (→ total_cash), "total compensation/TC" (→ total_comp), "equity/RSU/options" (→ equity, amount or text only), "day rate"/"hourly rate" for contracts.
 - Multiple ranges per location ("NYC: $X–Y; Remote US: $A–B") → one row per range with `country_code`/note.
 - Sanity bounds after annualization in USD: base < $3,000 or > $2,000,000 → flagged `confidence=low`, not displayed as disclosed until reviewed.
@@ -65,7 +65,23 @@ Below-floor jobs are not hidden by default; they rank lower (preference fit) and
 
 ## 7. Display
 
-- Card: "€85k–105k base · ≈ $92k–114k" with an info tooltip "ECB rate 1 USD = 0.9239 EUR on 1 Feb 2027".
+- **One shared formatter** (`domain/salary_format.py`, PRD-SALARY-009) produces every salary string for the web app, digests, emails and the Telegram bot; renderers only add markup.
+- Order: original amount and currency → pay period → amount kind → component → labelled conversion. The conversion is never shown alone and never without the word "converted".
+- Forms:
+
+| Case | Display |
+|---|---|
+| Range, annual | "€85k–105k / year base · ≈ $92k–114k / year (converted, ECB 1 Feb 2027)" |
+| Fixed | "€90k / year base (fixed)" |
+| Minimum only / maximum only | "From €85k / year" · "Up to €105k / year" |
+| Monthly or hourly | "₹3.5 L / month" · "$70 / hour" (annualized values are used for filters only, labelled "annualized" where shown) |
+| Period not stated | "€85k–105k (pay period not stated)" — no annualizing, no conversion to a yearly band |
+| Not disclosed | "Salary not disclosed" |
+| Negotiable | "Salary negotiable" |
+| Commission-based | "Commission-based" plus any stated base: "€40k / year base + commission" |
+| Unspecified | "Compensation mentioned, amount not stated" |
+
+- Conversion label on hover/tap shows rate, date and source ("ECB rate 1 USD = 0.9239 EUR on 1 Feb 2027").
 - Bands for grouping (USD annual, base when available): `<50k`, `50–100k`, `100–150k`, `150–200k`, `200–300k`, `300k+`, `Not disclosed`, `Not comparable`. Bands are configurable per user (custom breakpoints) in a later release.
 - India-specific display: INR amounts may be shown in lakhs ("₹45–60 L") when the user's locale is `en-IN`.
 

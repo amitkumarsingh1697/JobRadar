@@ -102,7 +102,8 @@ Command names: short, lowercase, Telegram-valid (`[a-z0-9_]{1,32}`). `BotCommand
 | `/discovery` | Run discovery: fetch new jobs (self-hosted: collect configured sources now; SaaS: re-match and coalesced refresh of followed employers' sources; quota) | — | Jobs → Run discovery | both |
 | `/refresh` | Re-check configured sources for updates to known jobs | — | Jobs → Refresh | both |
 | `/job <ref>` | One job card | Save / Applied / Why / Open link | Job detail | both |
-| `/why <ref>` | Match explanation | — | Match tab | both |
+| `/why <ref>` | Requirements with match status and the match explanation | — | Job detail → Job details | both |
+| `/listings <ref>` | Every posting of a job: source, link, location, first seen, last verified | Open link | Job detail → Also posted | both |
 | `/saved` | Saved jobs | Unsave / Applied | Saved jobs | both |
 | `/save <ref>` / `/unsave <ref>` | Save / unsave | — | Save button | both |
 | `/applied <ref>` | Mark applied (creates application, stage applied) | Set follow-up | Tracker | both |
@@ -143,13 +144,16 @@ Job card (HTML parse mode, escaped):
 ```text
 <b>Senior Backend Engineer (Java)</b> — Example Payments GmbH
 📍 Berlin, Germany · Hybrid
-💶 €85k–105k base (≈ $92k–114k) · employer disclosed
+💶 €85k–105k / year base · ≈ $92k–114k / year (converted) · employer disclosed
 🎯 Strong match 84 · high confidence
 ✅ Java, Spring Boot, Kafka, PostgreSQL
 ⚠️ Missing: Go (required) · Sponsorship not mentioned
 🗓 Posted 3 Feb · First seen 3 Feb · Verified 5 Feb
+🔁 Also posted 1 more time · /listings 12
 [Apply on employer site] [Save] [Applied] [Why?] [Not for me]
 ```
+
+Salary lines come from the same shared formatter as the web app (PRD-SALARY-009), so text is identical.
 
 Rules: ≤ 4,096 characters per message (Telegram limit) — cards are ≈ 500 chars; digests send at most 10 cards per message group (header message + one message per card, or a compact list of 10 with "Open" buttons, user's choice), then "Show more" pagination; per-user cap per day (default 30 alert cards) and quiet hours honoured; remote scope always shown ("Remote · Scope not stated"); salary shows "Not disclosed" explicitly; links point to the employer's application page when known (`apply_url_kind=employer_ats|employer_site`), else to the JobRadar job page.
 

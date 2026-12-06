@@ -92,6 +92,7 @@
 | PRD-JOB-009 | MVP | V2-4 | US-053 | SCR-13, SCR-28 | jobs, admin | job_report | API-JOB-12, API-OPS-11, API-OPS-12 | - | TC-JOB-01 |
 | PRD-JOB-010 | MVP | V2-2 | US-050 | - | ingestion | job | - | WF-PROCESS | TC-ING-04 |
 | PRD-JOB-011 | MVP | V2-2 | US-054 | SCR-13 | jobs | job | API-JOB-05 | WF-PROCESS | TC-JOB-02 |
+| PRD-JOB-012 | MVP | V2-4 | US-052 | SCR-10, SCR-13, SCR-30 | dedupe, feed | job_source_record, dedupe_candidate | API-JOB-05 | - | TC-DEDUP-06, TC-DEDUP-07 |
 | PRD-MATCH-001 | MVP | V2-3 | US-060 | - | matching | job_match, candidate_role, user_location_preference | - | WF-MATCH | AT-18, TC-MATCH-01, TC-PERF-03 |
 | PRD-MATCH-002 | MVP | V2-3 | US-061 | SCR-13 | matching | job_match | API-MATCH-01 | WF-MATCH | AT-18, TC-MATCH-02 |
 | PRD-MATCH-003 | MVP | V2-3 | US-062 | SCR-13 | matching | job_match, scoring_config | API-MATCH-01 | WF-MATCH | TC-MATCH-03, TC-MATCH-04 |
@@ -112,6 +113,7 @@
 | PRD-SALARY-006 | MVP | V2-4 | US-072 | SCR-10, SCR-12 | feed | job_match, job_compensation | API-JOB-02, API-JOB-03 | - | AT-20, TC-SAL-07 |
 | PRD-SALARY-007 | MVP | V2-2 | US-070 | - | salary.fx | fx_rate | - | WF-FX | TC-SAL-08 |
 | PRD-SALARY-008 | MVP | V2-3 | US-072 | SCR-10 | matching.salary | job_match | API-JOB-02 | WF-MATCH | TC-SAL-09 |
+| PRD-SALARY-009 | MVP | V2-4 | US-072 | SCR-10, SCR-13 | salary, feed, telegram | job_compensation | API-JOB-02, API-JOB-05 | - | TC-SAL-10, TC-SAL-11 |
 | PRD-DISC-001 | MVP | V2-4 | US-080 | SCR-10, SCR-11 | feed | job_match, candidate_role | API-JOB-01, API-JOB-02 | - | AT-19, TC-FEED-01 |
 | PRD-DISC-002 | MVP | V2-4 | US-080 | SCR-11 | feed | job_match | API-JOB-02 | - | AT-19, TC-FEED-02 |
 | PRD-DISC-003 | MVP | V2-4 | US-081 | SCR-12 | feed | job_match | API-JOB-02, API-JOB-03 | - | AT-20, TC-FEED-03 |
@@ -206,6 +208,7 @@
 | PRD-UX-013 | MVP | V2-4 | US-165 | SCR-09 | frontend | - | API-JOB-01, API-JOB-10, API-NOTIF-01 | - | TC-UX-12 |
 | PRD-UX-014 | MVP | V2-4 | US-166 | SCR-30 | frontend | - | API-NOTIF-01 | - | TC-UX-13 |
 | PRD-UX-015 | MVP | V2-4 | US-162 | SCR-09, SCR-18, SCR-20 | frontend, notifications, search | notification_preference, saved_search | API-SRCH-07..14, API-PREF-04 | WF-NOTIFY | TC-UX-14 |
+| PRD-UX-016 | MVP | V2-4 | US-084 | SCR-13 | frontend | - | API-JOB-05, API-MATCH-01 | - | TC-UX-15 |
 | PRD-NFR-001 | Beta | V2-6 | US-150 | - | ops | - | API-OPS-02 | - | TC-OPS-03 |
 | PRD-NFR-002 | Beta | V2-6 | US-150 | - | api | - | API-JOB-02, API-JOB-04, API-JOB-05 | - | TC-PERF-01 |
 | PRD-NFR-003 | MVP | V2-5 | US-094 | - | matching, notifications | job_match, notification | - | WF-MATCH, WF-NOTIFY | TC-PERF-03 |

@@ -6,7 +6,7 @@ Status: **Draft for owner review** (5 Dec 2026). Documentation only: no product 
 
 ## Reading order
 
-1. [PRD](01-product/PRD.md) — what and why (206 numbered requirements).
+1. [PRD](01-product/PRD.md) — what and why (209 numbered requirements).
 2. [CURRENT_ARCHITECTURE](02-architecture/CURRENT_ARCHITECTURE.md) — what exists today, verified against the code.
 3. [TDD](02-architecture/TDD.md) — how (42 sections), with [ARCHITECTURE_DECISION_RECORDS](02-architecture/ARCHITECTURE_DECISION_RECORDS.md).
 4. [IMPLEMENTATION_ROADMAP](11-execution/IMPLEMENTATION_ROADMAP.md) and [RELEASE_GATES](09-quality/RELEASE_GATES.md) — when and how we know it's done.

@@ -22,7 +22,7 @@ Amit said the UI is "really bad" and some things are confusing, and asked to dis
 | 4 | "Resume Studio" holds resumes and tailored materials; profile facts live in a YAML file outside the UI | The user's profile is invisible and not editable in the app | **Confirmed, extended:** Profile is created and edited in the app with version history, preserved original resume and per-change accept/reject (PRD-PROFILE-007); YAML only as optional import/export. Tailored materials stay on the job detail (self-hosted) |
 | 5 | "Companies" mixes the employer registry, discovery review queue and personal follow/block decisions | Admin work and personal choices in one list | **Revised:** Companies stays an everyday section for tracking hiring activity: follow, block, explore, add with careers URL, discovered companies (PRD-EMP-007). Registry maintenance and discovery tuning move to Operations/Advanced |
 | 6 | Settings has "Match score" (weights) next to "Search preferences" | Users are asked to tune an algorithm | **Confirmed:** sensible defaults; weights in Advanced; everyday screens still show which factors produced each band (PRD-MATCH-012) |
-| 7 | Job detail tabs "Analysis / Description / Application & resume" | "Analysis" is vague | Single scroll: summary → why it matches → details → apply/track; description collapsible |
+| 7 | Job detail tabs "Analysis / Description / Application & resume" | "Analysis" is vague | **Confirmed (DEC-10.8):** fixed header plus three tabs, Job details (requirements merged with match analysis), Company, Application (PRD-UX-016) |
 | 8 | Status badges like "Last search partly failed" in the shell | Alarming without context or action | Shell shows freshness ("Updated 2 h ago · 2 sources delayed"); failures with a next step appear only where relevant |
 | 9 | Priority/eligibility terms (e.g., India eligibility, location tiers) shown as labels | Personal rules from code appear as product concepts | **Confirmed:** per-user eligibility with explanation (CANONICAL_DEFINITIONS) |
 
@@ -165,12 +165,18 @@ Tabs: Following, Discovered, Blocked, All. Each company shows hiring locations, 
 - Top: section tabs = approved role families in priority order + "All"; each shows new/strong counts.
 - Toolbar: search box (typo-tolerant), filter button (facets per PRD-DISC-005), group-by selector (one or two dimensions), sort (rank, newest, salary), view toggle (list/compact).
 - Toolbar actions: **Run discovery** and **Refresh** (with progress), distinct from the search box.
-- Card: title, employer, location(s) + remote scope chip worded for the user's own countries ("Remote — open to your country", "Remote — US only", "Remote — scope not stated"), salary (original + USD), band chip (Strong/Good/Partial; number shown as secondary text), freshness ("verified 3 h ago"), actions (save, dismiss, applied).
+- Card: title, employer, location(s) + remote scope chip worded for the user's own countries ("Remote — open to your country", "Remote — US only", "Remote — scope not stated"), salary from the shared formatter (original amount, currency and pay period first; conversion labelled, PRD-SALARY-009), band chip (Strong/Good/Partial; number shown as secondary text), freshness ("verified 3 h ago"), "Also posted N more times" when the job has duplicate postings (PRD-JOB-012), actions (save, dismiss, applied).
 - Grouped view: collapsible groups with counts, e.g. "Netherlands (14) → €90–110k (5), Not disclosed (6)".
 - States: loading skeleton; empty with reasons (no approved roles / filters too narrow / no coverage yet in selected countries); partial ("2 sources delayed; results may be incomplete").
 
 ### SCR-13 Job detail
-Order: summary → **Why this matches** (eligibility checklist, relevance with matched and missing skills, preference fit) → details (all locations, remote evidence quote, compensation with components and FX date, employment type, seniority) → freshness and sources → Apply on employer site + Track → report a problem. Never shows a "chance of getting hired" (AT-35).
+Approved layout (DEC-10.8, PRD-UX-016):
+
+- **Fixed header**, visible while scrolling and switching tabs: title, company, location and remote scope, salary (shared formatter), match classification (band with top reasons and the eligibility verdict), and **Apply**, **Save** and **Track**.
+- **Job details** (default tab): description, responsibilities, then the requirements and skills list where each item shows its match status (you have it / missing / not yet verified in your profile), then the match explanation (eligibility checklist, relevance with evidence coverage, preference fit), then facts (all locations, remote evidence quote, compensation components with conversion details, employment type, seniority), freshness, and every posting ("Also posted N more times", PRD-JOB-012). Requirements and match analysis are one view; nothing from the match explanation is dropped.
+- **Company**: company information and hiring context (careers page, hiring locations, other open roles, follow/block).
+- **Application**: resume and documents, application assistance (self-hosted edition only, DEC-12), application status and tracking. In SaaS it shows the resume used, status and tracking.
+- Report a problem stays in the page footer. Never shows a "chance of getting hired" (AT-35).
 
 ### SCR-05 Profile review
 Two columns on desktop: extracted fields (editable, confidence flags) and evidence snippets from the resume. Flagged items first. "Confirm profile" is disabled until required fields (at least one experience entry, ≥ 3 skills) exist.

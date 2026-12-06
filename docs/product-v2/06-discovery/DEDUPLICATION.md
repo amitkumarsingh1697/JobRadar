@@ -40,7 +40,7 @@ Candidate threshold 90 (existing constant). Blocking: compare only jobs with the
 
 - Same title in different cities with different requisition ids → distinct (L3 says so; L5 location score drops).
 - Same title, different seniority ("Software Engineer II" vs "Senior Software Engineer") → distinct (seniority conflict).
-- Re-posted job after closure with a new requisition id → new job; the UI may show "similar to a role closed on …".
+- Re-posted job after closure with a new requisition id → new job; the UI may show "A role with this title closed on …" (not a duplicate and not labelled "similar", CANONICAL_DEFINITIONS §14).
 - Multi-location single requisition → one job with several `job_location` rows.
 
 ## 5. Merge mechanics
@@ -51,4 +51,8 @@ Candidate threshold 90 (existing constant). Blocking: compare only jobs with the
 
 ## 6. Display-level grouping
 
-Even without a merge, the feed groups near-duplicates (same employer, title ratio ≥ 95, same country) into one card with "2 listings" (existing behaviour from Phase 4d), so users are not shown visual duplicates while the review queue is pending.
+Display follows CANONICAL_DEFINITIONS §14 and PRD-JOB-012 (DEC-10.8, replacing the v1 "+N similar" grouping):
+
+- **Merged duplicates** (deterministic keys): one card labelled "Also posted N more times"; expanding it lists every posting with source, link, location as posted, first seen and last verified.
+- **Possible duplicates** (`dedupe_candidate`, not yet confirmed): each job keeps its own card with a "Possible duplicate" note and the reason ("same company, title and city; posted on two sources"); the pair appears in the review queue under Needs verification.
+- **Same title, different city, seniority or requisition**: separate jobs, no duplicate label. The v1 rule that grouped these by "same employer, title ratio ≥ 95, same country" is retired because it could group distinct jobs.

@@ -116,9 +116,11 @@ Relevance is **never** described as a probability of being hired, interviewed or
 
 **`disclosure_type`:** `employer_disclosed` (in the posting or the employer's structured field), `third_party_estimated` (from a named external dataset; labelled with source), `inferred` (derived by JobRadar from text such as "up to $X"; labelled), `not_disclosed`.
 
-**`comp_component`:** `base`, `total_cash` (base + target bonus), `total_comp` (cash + equity), `equity`, `hourly`, `contract_rate`. Components are stored separately and never summed without a stated formula.
+**`comp_component`:** `base`, `total_cash` (base + target bonus), `total_comp` (cash + equity), `equity`, `hourly`, `contract_rate`, `commission` (commission-based pay, amount or text only).
 
-**`period`:** `year`, `month`, `week`, `day`, `hour`. Annualization factors: year 1, month 12, week 52, day 260, hour 2080 (existing `_PERIOD_FACTOR`, kept).
+**`amount_kind`:** `range` (min and max), `fixed` (one amount), `min_only` ("from X"), `max_only` ("up to Y"), `negotiable` (stated as negotiable, no amount), `unspecified` (mentioned without an amount). Components are stored separately and never summed without a stated formula.
+
+**`period`:** `year`, `month`, `week`, `day`, `hour`, `unknown`. `unknown` is stored when the posting does not state the period; it is never guessed and never annualized for display (PRD-SALARY-009). Annualization factors: year 1, month 12, week 52, day 260, hour 2080 (existing `_PERIOD_FACTOR`, kept).
 
 **`salary_confidence`:** `high` (structured employer field), `medium` (parsed from employer text), `low` (inferred or third party).
 
@@ -165,3 +167,15 @@ Every candidate profile field carries `provenance`: `resume_extracted`, `ai_infe
 ## 13. Error classes for sources (`error_kind`)
 
 `network_timeout`, `dns_failure`, `tls_error`, `http_4xx`, `http_404_board` (board gone), `http_429`, `http_5xx`, `blocked_challenge`, `parse_error`, `schema_changed`, `empty_suspect`, `payload_too_large`, `robots_disallowed`, `permission_revoked`.
+
+## 14. Duplicate postings and similar jobs
+
+Two different concepts that must never share a label (DEC-10.8, PRD-JOB-012):
+
+| Term | Meaning | Shown as |
+|---|---|---|
+| **Duplicate posting** | The same job advertised more than once, possibly on different sources (merged on deterministic keys, PRD-JOB-005) | One job, "Also posted N more times", with every posting's source and link |
+| **Possible duplicate** | A fuzzy match not yet confirmed (`dedupe_candidate`) | "Possible duplicate" with the reason; review queue, Needs verification |
+| **Similar job** | A different opportunity with comparable role, skills or requirements | Not offered in v2; if added later, always labelled "Similar job", never grouped with duplicates |
+
+Jobs that differ in city, seniority or requisition are separate jobs (PRD-JOB-006), never duplicates.
