@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | Status | **Draft for owner review** (5 Dec 2026); updated 6 Dec 2026 for the owner's decisions ([OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md)) |
-| Implements | [PRD](../01-product/PRD.md) (200 requirements) |
+| Implements | [PRD](../01-product/PRD.md) (205 requirements) |
 | Baseline | Code on `main` at `11c1300` ([CURRENT_ARCHITECTURE](CURRENT_ARCHITECTURE.md)) |
-| Decisions | [ARCHITECTURE_DECISION_RECORDS](ARCHITECTURE_DECISION_RECORDS.md) (ADR-V2-001…022) |
+| Decisions | [ARCHITECTURE_DECISION_RECORDS](ARCHITECTURE_DECISION_RECORDS.md) (ADR-V2-001…023) |
 | Vocabularies | [CANONICAL_DEFINITIONS](../CANONICAL_DEFINITIONS.md) |
 
 **Owner decisions that shape this design (6 Dec 2026):** paid no-training AI provider only after an approved comparison, Ollama for self-hosted (DEC-01); in-house auth behind an `IdentityProvider` port after a security review (DEC-02); hosting deferred to V2-4 (DEC-03); India-first audience on a globally extensible model (DEC-04); configurable brand and one official bot (DEC-05); ₹5,000/month cost ceiling with paid services off by default (DEC-06); free alpha/beta (DEC-07); dark-first UI (DEC-08); private repository before SaaS code, with approval (DEC-09); Gmail and apply assist only in the personal edition (DEC-12, [EDITIONS](EDITIONS.md)).
@@ -63,6 +63,7 @@ Blocking gaps for SaaS: no user model (singletons, no `user_id`); user-specific 
 - **Idempotent everything.** Tasks, notifications, webhook updates, application events, API retries.
 - **Unknown is a value.** Never coerce missing data to zero, false, worldwide or closed.
 - **One vocabulary.** CANONICAL_DEFINITIONS is authoritative.
+- **Three functional layers.** Every capability is tagged Everyday, Operations or Advanced (ADR-V2-023); navigation, admin permissions and Telegram parity are derived from the tag, so operations never leak into everyday screens and nothing is lost.
 
 ## 4. Proposed system architecture
 
@@ -544,7 +545,7 @@ Both modes in CI; invariants with property tests; contract tests from OpenAPI; m
 
 ## 41. Architecture decisions and trade-offs
 
-Twenty ADRs in [ARCHITECTURE_DECISION_RECORDS](ARCHITECTURE_DECISION_RECORDS.md). The three with the largest trade-offs:
+Twenty-three ADRs in [ARCHITECTURE_DECISION_RECORDS](ARCHITECTURE_DECISION_RECORDS.md). The three with the largest trade-offs:
 
 | Decision | Gain | Cost |
 |---|---|---|
@@ -554,4 +555,4 @@ Twenty ADRs in [ARCHITECTURE_DECISION_RECORDS](ARCHITECTURE_DECISION_RECORDS.md)
 
 ## 42. Owner decisions and remaining approvals
 
-The twelve questions were answered on 6 Dec 2026; see [OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md). What remains open is classed there as Deferred (hosting provider and region at V2-4, bot username and domain, plan prices) or Approval Required (paid AI provider, any paid infrastructure, repository visibility, counsel cost, payments). Engineering order is in [ENGINEERING_BACKLOG](../11-execution/ENGINEERING_BACKLOG.md).
+The twelve questions were answered on 6 Dec 2026; see [OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md). What remains open is classed there as Deferred (hosting provider and region at V2-4, bot username and domain, plan prices) or Approval Required (paid AI provider, any paid infrastructure, repository visibility, counsel cost, payments). Engineering order is in [ENGINEERING_BACKLOG](../11-execution/ENGINEERING_BACKLOG.md). The UI walkthrough (DEC-10) was completed in writing on 6 Dec 2026; its results are in [UI_REVIEW_PREP](../01-product/UI_REVIEW_PREP.md) §6–§7.

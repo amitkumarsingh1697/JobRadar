@@ -52,7 +52,7 @@ Anonymous internet users; registered users (curious or malicious); compromised u
 | T-13 | Information disclosure | LLM provider retains or leaks resume data | M | H | Consent, PII scrub before calls, provider with no-training/zero-retention terms, per-user calls | TC-PRIV-01, TC-PRIV-02 |
 | T-14 | Information disclosure | Logs or error reports contain PII/secrets | M | M | structlog redaction, scrubbing in error tracking, tests | TC-PRIV-06 |
 | T-15 | Elevation | Insider (support/admin) browses user data | L | H | Support cannot read resumes/profiles; admin break-glass with reason, audited, reviewed weekly | TC-ADM-05 |
-| T-16 | Denial of service | API abuse, heavy "Search now", upload floods | M | M | Rate limits, plan quotas, task fairness caps | AT-36 |
+| T-16 | Denial of service | API abuse, heavy "Run discovery" (each call can request source refreshes), upload floods | M | M | Rate limits, plan quotas, task fairness caps; refreshes coalesced per source and bounded by per-source rate limits | AT-36 |
 | T-17 | Denial of service | Source outage or poisoned payload causing mass closures | M | H | Lifecycle invariant J-1, quarantine, completeness flag | AT-12 |
 | T-18 | Repudiation | User disputes an action (deleted resume, stage change) | L | L | Audit events with request ids | TC-AUD-* |
 | T-19 | Tampering | Supply-chain compromise of a dependency or GitHub Action | L | Critical | Lockfiles, audits, pinned actions, SBOM, review of updates | TC-SEC-09 |

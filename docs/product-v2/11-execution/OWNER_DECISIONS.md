@@ -25,7 +25,7 @@ One decision can have parts in more than one class. Each part has its own id (`D
 | DEC-07 | Pricing | Free in alpha and beta; entitlement-ready architecture | Plans, prices, payment provider | Introducing payments or paid restrictions |
 | DEC-08 | Visual style | Premium, dark-first, restrained motion, clarity first | Light theme refinement | — |
 | DEC-09 | Repository visibility | Secrets management and environment separation regardless of visibility | Timing of the change | Changing the repository to private |
-| DEC-10 | UI feedback session | Inspect the app and prepare screens and questions; expert-review approach and preliminary directions (DEC-10.3–10.4) | The 15-minute walkthrough | — |
+| DEC-10 | UI feedback session | Inspect the app and prepare screens and questions; expert-review approach, preliminary directions and the three-layer structure (DEC-10.3–10.5) | — (walkthrough done 6 Dec 2026) | — |
 | DEC-11 | Legal consultation | Start in V2-3 with the listed scope; flag sources needing review | Counsel selection | Engaging paid counsel; any source whose terms are unclear |
 | DEC-12 | Gmail sync and apply assist | Self-hosted edition only; preserve them; documented edition boundary | SaaS availability (later decision) | — |
 
@@ -128,9 +128,10 @@ This replaces the 1 Dec 2026 "3D-motion" direction.
 | Part | Class | Decision |
 |---|---|---|
 | DEC-10.1 | Confirmed | Inspect the existing app and document confusing areas, screens and specific questions ([UI_REVIEW_PREP](../01-product/UI_REVIEW_PREP.md)). |
-| DEC-10.2 | Deferred | A focused 15-minute walkthrough with Amit; it does not block other work. |
+| DEC-10.2 | Deferred → done | A focused 15-minute walkthrough with Amit; it does not block other work. Completed in writing on 6 Dec 2026. |
 | DEC-10.3 | Confirmed | (Amit, 6 Dec 2026, after reviewing the preparation) Treat it as an expert review: the walkthrough validates which observations affect his experience and priorities. Answers are recorded against the ten questions, and every finding is classed Confirmed, Partially Confirmed, Rejected or Requires Further Discussion. Findings are not implemented automatically. |
 | DEC-10.4 | Confirmed | N2, D1, D2, S1, R1, D4, N1 and N3 are preliminary V2-4 design directions, to be validated against the walkthrough and the SaaS PRD. Navigation may consolidate to six sections if user journeys support it, without hiding existing functionality; operations (background runs, source health, backups) move to admin or advanced areas. |
+| DEC-10.5 | Confirmed | (Amit, 6 Dec 2026, walkthrough answers) The product has three functional layers: **Everyday** (Home, Jobs, Applications, Companies, Profile), **Operations** (integrations, Gmail sync, backups, schedules, runs, sources, system health) and **Advanced** (match weights, scoring rules, discovery controls, advanced preferences). No core capability is dropped; access is simplified. Telegram stays first-class for the same functional operations. The resulting tasks are endorsed directions, built in phase order, not immediately (ADR-V2-023, UI_REVIEW_PREP §6–§8). |
 
 ### DEC-11 — Legal consultation
 
@@ -172,3 +173,4 @@ Recommended sequence when approved: confirm GitHub plan limits → check the his
 |---|---|
 | 6 Dec 2026 | Initial log from Amit's decisions; Q1–Q12 closed in RISKS_AND_ASSUMPTIONS §3 |
 | 6 Dec 2026 | DEC-10.3 and DEC-10.4 added after Amit reviewed UI_REVIEW_PREP; PRD-UX-003 reworded, PRD-UX-011 and PRD-UX-012 added |
+| 6 Dec 2026 | DEC-10.5 added from the walkthrough answers; ADR-V2-023; PRD-UX-013/014, PRD-PROFILE-007, PRD-EMP-007, PRD-MATCH-012 added; "Search now" renamed Run discovery |

@@ -28,6 +28,7 @@ Summary:
 | ADR-V2-020 | Telegram parity through a shared capability registry | Accepted | High |
 | ADR-V2-021 | Make the repository private before SaaS-specific code; secrets management regardless (DEC-09) | Proposed (Approval Required) | Medium |
 | ADR-V2-022 | Cost governance: ₹5,000/month ceiling, per-category tracking, paid services off by default (DEC-06) | Accepted | High |
+| ADR-V2-023 | Three functional layers (Everyday, Operations, Advanced) in the capability registry, navigation and permissions (DEC-10.5) | Accepted | Medium |
 
 ---
 
@@ -54,7 +55,7 @@ Summary:
 ## ADR-V2-003 — Shared ingestion, per-user matching
 
 - **Context.** The brief forbids per-user scraping. Today `job` holds per-owner columns (`priority`, `eligibility`).
-- **Decision.** Collection, normalization, dedupe and lifecycle are global and run once per source on the source's schedule. Per-user work is limited to matching (`job_match`) and delivery. Manual "Search now" never fetches sources; it re-runs matching against the current global index and shows source freshness.
+- **Decision.** Collection, normalization, dedupe and lifecycle are global and run once per source on the source's schedule. Per-user work is limited to matching (`job_match`) and delivery. Manual "Run discovery" re-runs matching against the current global index and shows source freshness. **Update (6 Dec 2026, DEC-10.5):** it may also request a priority refresh of the sources of employers the user follows; requests are coalesced per source and never exceed the source's rate limit or minimum interval, so collection stays global and cost does not grow per user.
 - **Reasons.** Cost scales with sources, not users; respects source rate limits; one canonical record per job.
 - **Trade-offs.** A user cannot force a fresh fetch of a specific employer. Admins can trigger a source refresh (rate-limited).
 - **Consequences.** `job` user columns move to `job_match` (migration 0016). Search-now SLA is about matching latency, not source freshness.
@@ -193,3 +194,14 @@ Summary:
 
 - **Decision.** Initial ceiling ₹5,000/month for development, testing and early beta, excluding one-time costs. Prefer free tiers and low-cost managed services; no extra infrastructure. Costs are tracked per category (infrastructure, database, storage, AI API, email, other) in `cost_entry` plus metered usage (`usage_record`), with alerts at 50/80/100 % (OBSERVABILITY §8). Paid integrations (AI provider, email, hosting) are off by default and enabled by configuration only after an approved cost estimate. Hitting a metered limit degrades gracefully (deterministic extraction, digest instead of email) instead of spending more.
 - **Reversibility.** High (the ceiling is configuration).
+
+## ADR-V2-023 — Three functional layers (Accepted, DEC-10.5)
+
+- **Context.** The current UI puts job-search work, system operations (backups, Gmail sync, runs) and algorithm tuning (match weights) side by side. Amit's walkthrough answers (6 Dec 2026) asked for a product that can be used every day without understanding its technical operations, without losing any capability.
+- **Decision.** Every capability in the registry of ADR-V2-020 carries a `layer`:
+  - **Everyday:** the job-search experience (Home, Jobs, Applications, Companies, Profile, plus the user's own alerts, connections and account).
+  - **Operations:** system management (integrations' sync controls, Gmail sync, backups, system schedules, run history, sources, system health).
+  - **Advanced:** power-user configuration (match weights, scoring rules, discovery controls, advanced preferences).
+  The web shell builds its primary navigation from Everyday capabilities only, and Operations and Advanced get their own areas. In SaaS, platform Operations and scoring rules are admin-only (role check in the API, not only hidden in the UI); in self-hosted the owner is the admin and reaches them under Settings → Operations and Settings → Advanced. Telegram exposes every Everyday capability and the Operations capabilities the owner uses (self-hosted), so parity is kept (PRD-TELEGRAM-006). A CI test fails if a capability has no layer or if an Operations/Advanced capability appears in primary navigation (TC-UX-11).
+- **Alternatives.** Hide operations behind feature flags (rejected: loses capability); a separate admin app (rejected for now: two front-ends for one maintainer).
+- **Reversibility.** Medium (layer tags are data; navigation follows them).

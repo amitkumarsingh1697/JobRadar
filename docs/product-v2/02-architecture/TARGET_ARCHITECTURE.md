@@ -37,7 +37,7 @@ Import contracts (import-linter, already in CI) gain the three rules listed in T
 |---|---|---|
 | Collect → process → match → notify | scheduler → `collect` task → raw payloads → `process` task → canonical job + lifecycle → `match` task → `job_match` rows → `notify` task → outbox → Telegram/email | [BACKGROUND_WORKFLOWS](BACKGROUND_WORKFLOWS.md) WF-COLLECT, WF-PROCESS, WF-MATCH, WF-NOTIFY |
 | Resume → profile → roles → matches | upload → scan → extract → user confirms → role suggestions → approval → rescore | [RESUME_INTELLIGENCE](../05-intelligence/RESUME_INTELLIGENCE.md), WF-USER |
-| Search now | user action → rescore against already-collected open jobs (no source fetch) | PRD-SCHED-003, AT-33 |
+| Run discovery | user action → rescore against open jobs; SaaS adds a coalesced priority refresh of followed employers' sources within rate limits (self-hosted collects now) | PRD-SCHED-004, AT-33 |
 | Telegram command | webhook (SaaS) or polling (self-hosted) → shared dispatcher → same application services as the web | [TELEGRAM_BOT_SPECIFICATION](../07-integrations/TELEGRAM_BOT_SPECIFICATION.md) |
 
 ## 5. Data ownership

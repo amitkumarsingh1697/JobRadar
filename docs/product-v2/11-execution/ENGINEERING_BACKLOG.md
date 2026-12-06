@@ -48,14 +48,14 @@ Status: **Proposed** (6 Dec 2026). Ordered work items per phase. Each item trace
 | EB-035 | Role taxonomy incl. full-stack, EM, staff/principal, AI/ML and agentic-AI families | DEC-04.1 | Ready | G2-2 on titles from these families |
 | EB-036 | Per-user matching, explanations, rescoring | PRD-MATCH-* | Ready | Gate 2 |
 | EB-037 | Start legal consultation with the DEC-11.2 scope | DEC-11.1 | **Approval** (cost of counsel) | Counsel engaged; questions list sent |
-| EB-038 | Create and edit the career profile in the web app (upload, review, edit, confirm); no terminal command needed. Self-hosted keeps YAML import as an option | UI R1, PRD-PROFILE-001, PRD-PROFILE-003, PRD-UX-002 | Ready (already an MVP requirement; the walkthrough refines the self-hosted flow) | AT-04, AT-06, TC-PRO-03 |
+| EB-038 | Create and maintain the career profile in the app: upload, extract, review and edit experience, skills, education, preferences and locations; version history; original resume kept; per-change accept/reject with diffs; YAML/JSON import-export optional | UI R1, PRD-PROFILE-001, PRD-PROFILE-003, PRD-PROFILE-007, PRD-RESUME-009 | Ready (V2-3, in phase order) | AT-04, AT-06, TC-PRO-03, TC-PRO-07 |
 
 ## V2-4 — Discovery experience (R1 alpha)
 
 | Id | Item | Trace | Gate | Done when |
 |---|---|---|---|---|
-| EB-040 | 15-minute UI walkthrough with Amit using UI_REVIEW_PREP; record answers to the ten questions and classify every finding | DEC-10.2, DEC-10.3 | Ready (to schedule; blocks only the items marked "after EB-040") | UI_REVIEW_PREP §6–§7 filled; IA, this backlog, PRD and TDD updated where a requirement changed |
-| EB-041 | New shell: primary navigation (≤ 6 sections, set confirmed from journeys in EB-040), Home, Jobs with sections and grouping, plain-language match bands | UI N1, PRD-UX-003, PRD-DISC-* | Ready for Home and Jobs; navigation set after EB-040 | TC-UX-03, TC-UX-11, TC-FEED-* |
+| EB-040 | UI walkthrough with Amit: record answers and classify every finding | DEC-10.2, DEC-10.3 | **Done** 6 Dec 2026 (in writing) | UI_REVIEW_PREP §6–§7 filled; IA, this backlog, PRD and TDD updated |
+| EB-041 | New shell on the three layers (ADR-V2-023): everyday navigation Home, Jobs, Applications, Companies, Profile; Settings in the account menu with Operations and Advanced areas; layer tag in the capability registry | UI N1, PRD-UX-003, PRD-UX-012, DEC-10.5 | Ready (V2-4, in phase order) | TC-UX-03, TC-UX-11 |
 | EB-042 | Dark-first theme as default; design-system pass on all screens | DEC-08, PRD-UX-010 | Ready | TC-UX-09 |
 | EB-043 | Replace India-specific labels ("Can apply from India", "India OK") with eligibility wording based on each user's countries and work authorization | UI D4, DEC-04.2, PRD-GEO-004, PRD-PROFILE-006, PRD-UX-011 | Ready | TC-UX-10, AT-17 |
 | EB-044 | Hosting comparison India vs EU with Stage A cost | DEC-03.2, DEPLOYMENT_ARCHITECTURE §6 | Deferred → V2-4 start (report Ready) | Report sent to Amit |
@@ -63,10 +63,14 @@ Status: **Proposed** (6 Dec 2026). Ordered work items per phase. Each item trace
 | EB-046 | Make the repository private before SaaS-specific code lands | DEC-09.3, ADR-V2-021 | **Approval** | Amit approves; plan limits checked; Mac credentials updated |
 | EB-047 | Cost ledger (`cost_entry`), monthly report and 50/80/100 % alerts | DEC-06.3–06.4, PRD-OPS-006 | Ready | TC-OPS-06, TC-OPS-07 |
 | EB-048 | PG full-text search and saved searches | PRD-DISC-010 | Ready | TC-FEED-* |
-| EB-065 | Distinct labels and controls for searching existing jobs, checking for new jobs now, and scheduled alerts; plain wording for run results | UI N2, UI N4, PRD-UX-011, PRD-SCHED-004, PRD-DISC-010 | Deferred → Ready after EB-040 (direction endorsed 6 Dec) | TC-UX-10, AT-33 |
-| EB-066 | Match explanation: band first, how much evidence was available, unknown parts shown as "Not enough information" and never as 0 | UI D1, UI D2, PRD-MATCH-004, PRD-MATCH-006, PRD-MATCH-008 | Deferred → Ready after EB-040 (direction endorsed 6 Dec) | TC-MATCH-05, TC-MATCH-07, AT-35 |
-| EB-067 | Matching preferences in plain terms; numeric weights move to Advanced, shown as a share of the whole score, with a preview before re-scoring | UI S1, UI S3, PRD-UX-012, PRD-MATCH-010 | Deferred → Ready after EB-040 (direction endorsed 6 Dec) | TC-UX-11 |
-| EB-068 | Separate operations from job-seeker screens: Advanced/System area (self-hosted) and admin (SaaS) for runs, system tasks, sources, backups and the employer registry; nothing removed | UI N3, UI C2, PRD-UX-012, PRD-ADMIN-001..005 | Deferred → Ready after EB-040 (direction endorsed 6 Dec) | TC-UX-11 |
+| EB-065 | Distinct actions and labels: Run discovery, Browse jobs, Refresh, Alerts, Find companies; plain run results (no "Terminal", "kept"); SaaS Run discovery coalesces priority refreshes per source | UI N2, UI N4, PRD-UX-011, PRD-SCHED-004, PRD-DISC-010 | Ready (V2-4, in phase order) | TC-UX-10, AT-33, TC-SCH-02 |
+| EB-066 | Match explanation: band first and number secondary; factors shown (skills, experience, eligibility, preferences); missing vs not yet verified; unknown never shown as 0 | UI D1, UI D2, PRD-MATCH-004, PRD-MATCH-006, PRD-MATCH-012 | Ready (V2-4, in phase order) | TC-MATCH-05, TC-MATCH-07, TC-MATCH-16, AT-35 |
+| EB-067 | Sensible default weights; manual weights move to Advanced, shown as a share of the whole score (preview before re-scoring optional, S3 partially confirmed) | UI S1, UI S3, PRD-UX-012, PRD-MATCH-010, PRD-MATCH-012 | Ready (V2-4, in phase order) | TC-UX-11, TC-MATCH-16 |
+| EB-068 | Operations area: integrations and sync controls, Gmail sync, backups, system schedules, runs, sources, system health, employer registry upkeep (self-hosted Settings → Operations; SaaS admin); nothing removed | UI N3, UI S2, UI C2, PRD-UX-012, PRD-ADMIN-001..005 | Ready (V2-4, in phase order) | TC-UX-11 |
+| EB-069 | Home as an action page: new jobs, strong and good matches, applications needing attention, review items, sync problems, upcoming scheduled activities; each item links to its action | UI N1, Q1, Q5, PRD-UX-013 | Ready (V2-4, in phase order) | TC-UX-12 |
+| EB-070 | Review queue with four categories (needs my decision, needs verification, system issue, awaiting external response); Gmail suggestions and profile changes feed it; routine notices excluded | UI D3, Q6, PRD-UX-014 | Ready (V2-4, in phase order) | TC-UX-13 |
+| EB-071 | Companies workspace: follow, block, explore careers page, locations, roles and openings; add by name and careers URL; discovered companies; one name per state | UI C1–C3, Q8, PRD-EMP-007 | Ready (V2-4, in phase order) | TC-EMP-07 |
+| EB-072 | Telegram parity for the new everyday actions: /discovery, /refresh, /review, /changes, quick profile edits, company follow/block/add/find | Q10, PRD-TELEGRAM-005, PRD-TELEGRAM-006 | Ready (V2-5 with the official bot; self-hosted commands may land in V2-4) | TC-TG-06, AT-32 |
 
 ## V2-5 — Automation and official bot (R2 beta)
 
@@ -95,4 +99,4 @@ Status: **Proposed** (6 Dec 2026). Ordered work items per phase. Each item trace
 - Every paid service is off by default and enabled by configuration only after its approval item closes (ADR-V2-022).
 - Self-hosted regression (AT-31) runs before every deploy to Amit's Mac; Gmail and apply-assist suites must stay green (DEC-12.2).
 - New UI copy never hard-codes a country, currency or the product name (DEC-04.2, DEC-05.1).
-- UI review findings (DEC-10) become tasks only after the walkthrough classifies them Confirmed or Partially Confirmed ([UI_REVIEW_PREP](../01-product/UI_REVIEW_PREP.md) §7); the endorsed directions EB-065..068 wait for that step.
+- UI review findings (DEC-10) became tasks only where the walkthrough classed them Confirmed or Partially Confirmed ([UI_REVIEW_PREP](../01-product/UI_REVIEW_PREP.md) §7). These are endorsed product directions, not authorization to build ahead of the phase plan: EB-038 and EB-065..072 are built in their phase, after the work before them. Findings marked Requires Further Discussion have no task.

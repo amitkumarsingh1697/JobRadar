@@ -42,7 +42,7 @@
 | ID | Story | Phase | Requirements |
 |---|---|---|---|
 | US-025 | As a job seeker, I want to see where each profile fact came from, so that I know what is verified. | V2-3 | PRD-PROFILE-001, PRD-PROFILE-002 |
-| US-026 | As a job seeker, I want to correct and confirm my profile, so that matches reflect reality. | V2-3 | PRD-PROFILE-003, PRD-PROFILE-004, PRD-PROFILE-005 |
+| US-026 | As a job seeker, I want to correct and confirm my profile, so that matches reflect reality. | V2-3 | PRD-PROFILE-003, PRD-PROFILE-004, PRD-PROFILE-005, PRD-PROFILE-007 |
 
 ### E4 Roles
 
@@ -79,6 +79,7 @@
 | US-041 | As an admin, I want new employers validated before activation, so that the registry stays accurate. | V2-2 | PRD-EMP-002, PRD-EMP-003 |
 | US-042 | As a job seeker, I want to browse employers with their open jobs and data freshness, so that I can research companies. | V2-4 | PRD-EMP-004, PRD-EMP-006 |
 | US-043 | As a job seeker, I want to suggest a missing employer, so that coverage improves. | V2-4 | PRD-EMP-005 |
+| US-167 | As a job seeker, I want to follow, block, explore and add companies, so that company tracking is part of my job discovery. | V2-4 | PRD-EMP-007 |
 
 ### E8 Sources
 
@@ -108,7 +109,7 @@
 | US-060 | As a job seeker, I want to receive only jobs that fit my approved roles and preferences, so that I don't waste time. | V2-3 | PRD-MATCH-001, PRD-MATCH-011 |
 | US-061 | As a job seeker, I want hard requirements (location, authorization, seniority) checked separately, so that ineligible jobs don't clutter my feed. | V2-3 | PRD-MATCH-002 |
 | US-062 | As a job seeker, I want a relevance score that handles missing information honestly, so that scores are meaningful. | V2-3 | PRD-MATCH-003, PRD-MATCH-004, PRD-MATCH-005 |
-| US-063 | As a job seeker, I want a clear explanation of matches and gaps, so that I decide quickly whether to apply. | V2-3 | PRD-MATCH-006, PRD-MATCH-007, PRD-MATCH-008 |
+| US-063 | As a job seeker, I want a clear explanation of matches and gaps, so that I decide quickly whether to apply. | V2-3 | PRD-MATCH-006, PRD-MATCH-007, PRD-MATCH-008, PRD-MATCH-012 |
 | US-064 | As a job seeker, I want to see how a job's score changed over time, so that I understand updates. | V2-4 | PRD-MATCH-009 |
 | US-065 | As the product team, I want scoring changes evaluated before release, so that quality never regresses silently. | V2-3 | PRD-MATCH-010 |
 
@@ -137,7 +138,7 @@
 | ID | Story | Phase | Requirements |
 |---|---|---|---|
 | US-090 | As the operator, I want durable, idempotent background workflows, so that the system recovers from failures without duplicates. | V2-5 | PRD-SCHED-001, PRD-SCHED-002, PRD-SCHED-003, PRD-SCHED-007 |
-| US-091 | As a job seeker, I want a 'Search now' button, so that I see new matches immediately after changes. | V2-4 | PRD-SCHED-004 |
+| US-091 | As a job seeker, I want a Run discovery action, so that I see new jobs and matches immediately after changes. | V2-4 | PRD-SCHED-004 |
 | US-092 | As a job seeker, I want daily or weekly digests at my local time, so that I review jobs on my schedule. | V2-5 | PRD-SCHED-005 |
 | US-093 | As a job seeker, I want saved searches, so that I revisit specific filters quickly. | V2-4 | PRD-SCHED-006 |
 
@@ -213,6 +214,8 @@
 | US-162 | As a user, I want simple navigation and clear states, so that the app never confuses me. | V2-4 | PRD-UX-003, PRD-UX-004, PRD-UX-007, PRD-UX-010, PRD-UX-011, PRD-UX-012 |
 | US-163 | As a user with any device or ability, I want an accessible, responsive app, so that I can use it anywhere. | V2-4 | PRD-UX-005, PRD-UX-006 |
 | US-164 | As a user, I want help and a way to report problems, so that I get unstuck. | V2-6 | PRD-UX-008 |
+| US-165 | As a user, I want Home to show what is new and what needs my action, so that I know where to start without visiting every section. | V2-4 | PRD-UX-013 |
+| US-166 | As a user, I want one review queue of decisions that need me, separated by kind, so that routine notices do not bury real decisions. | V2-4 | PRD-UX-014 |
 
 ### E22 Quality
 

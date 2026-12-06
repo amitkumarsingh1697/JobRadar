@@ -112,6 +112,7 @@
 | TC-PRO-04 | Integration | negative | Removed skill not re-added after re-extraction | PRD-PROFILE-003 |
 | TC-PRO-05 | Integration | positive | Confirm profile increments version and enqueues one rescore (debounced) | PRD-PROFILE-004 |
 | TC-PRO-06 | API contract | concurrency | Two edits with the same If-Match: second gets 409 stale_revision | PRD-PROFILE-005 |
+| TC-PRO-07 | E2E | positive | Create a profile from an uploaded resume entirely in the web app; accept one suggested change and reject another from a second resume; version history shows both; YAML export and re-import round-trip | PRD-PROFILE-007 |
 
 #### ROLE
 
@@ -158,6 +159,7 @@
 | TC-EMP-04 | API contract | positive | Employer list/search/detail with counts and freshness | PRD-EMP-004 |
 | TC-EMP-05 | API contract | boundary | 11th suggestion in a day → 429; unverified user → 403 | PRD-EMP-005 |
 | TC-EMP-06 | Integration | positive | Manual-only employer labelled on its page | PRD-EMP-006 |
+| TC-EMP-07 | E2E | positive | Follow, block, explore and add a company with a careers URL from the Companies screen; blocked company jobs disappear from Jobs; added company appears as validated (self-hosted) or as a pending suggestion (SaaS) | PRD-EMP-007 |
 
 #### SRC
 
@@ -225,6 +227,7 @@
 | TC-MATCH-07 | Unit | positive | Explanation lists matched, missing, uncertain, location and salary verdicts | PRD-MATCH-006 |
 | TC-MATCH-08 | Integration | positive | Profile confirm → matches rescored within SLO in test harness | PRD-PROFILE-004 |
 | TC-MATCH-09 | Integration | positive | Preference change recomputes eligibility/fit without relevance recompute | PRD-PREF-006 |
+| TC-MATCH-16 | Unit | positive | Explanation separates missing requirements from unverified ones; band is the primary label and the number is rendered as secondary text | PRD-MATCH-006, PRD-MATCH-012 |
 | TC-MATCH-10 | API contract | boundary | Weight override outside ±50 % → 422 | PRD-PREF-007 |
 | TC-MATCH-11 | Unit | negative | Every explanation string resolves from template placeholders (no free text) | PRD-MATCH-007 |
 | TC-MATCH-12 | Static | negative | Copy scan of UI strings, bot templates and API docs for probability wording | PRD-MATCH-008 |
@@ -266,7 +269,7 @@
 | ID | Level | Kind | Scenario | Requirements |
 |---|---|---|---|---|
 | TC-SCH-01 | Integration | positive | Default refresh intervals per provider kind | PRD-SOURCE-006 |
-| TC-SCH-02 | Integration | boundary | Search-now quota per plan; second concurrent request → 409 | PRD-SCHED-004 |
+| TC-SCH-02 | Integration | boundary | Run-discovery quota per plan; second concurrent request → 409; priority refreshes coalesced per source | PRD-SCHED-004 |
 | TC-SCH-03 | Unit | boundary | Digest next_run across DST changes in Europe/Berlin and America/New_York | PRD-SCHED-005 |
 | TC-SCH-04 | API contract | positive | Schedule CRUD, pause/resume | PRD-SCHED-005 |
 | TC-SCH-05 | API contract | positive | Saved search CRUD; duplicate name → 409 | PRD-SCHED-006 |
@@ -402,7 +405,9 @@
 | TC-UX-08 | E2E | positive | Help pages and report-a-problem include request id | PRD-UX-008 |
 | TC-UX-09 | E2E | positive | First visit renders the dark theme by default; light theme selectable; axe 0 violations in both | PRD-UX-010 |
 | TC-UX-10 | Unit | negative | Copy lint over UI strings and bot texts: no hard-coded country names in eligibility labels, no internal terms (pipeline, Terminal, kept), and the labels for search, check-for-new-jobs and alerts are distinct | PRD-UX-011 |
-| TC-UX-11 | E2E | positive | Capability placement check: every route and action of the current app maps to a primary section, Advanced/System (self-hosted) or admin (SaaS); job-seeker navigation shows no operational items | PRD-UX-012 |
+| TC-UX-11 | E2E | positive | Capability placement check: every route and action of the current app maps to a primary section, Advanced/System (self-hosted) or admin (SaaS); job-seeker navigation shows no operational items | PRD-UX-003, PRD-UX-012 |
+| TC-UX-12 | E2E | positive | Home shows new jobs, strong/good matches, applications needing attention, review items, sync problems and upcoming schedules; each item navigates to its target; no analytics charts | PRD-UX-013 |
+| TC-UX-13 | E2E | positive | Review queue groups items into the four categories; a routine notification (digest sent) never appears in it | PRD-UX-014 |
 
 #### PERF
 
