@@ -124,7 +124,7 @@ journey
 1. Uploads a new resume version (SCR-21, `API-RES-01`), sets it primary (`API-RES-05`); reviews the diff of extracted skills (SCR-05) and confirms (`API-PRO-03`).
 2. Role suggestion now proposes "Applied AI Engineer"; she approves it (`API-ROLE-04`).
 3. Edits location preferences (`API-PREF-02`) → WF-MATCH `match.user_rescore` with key `rescore:{user}:{profile_version}:{prefs_revision}`; eligibility and preference fit recomputed within 5 min p95 (PRD-PREF-006).
-4. Clicks **Search now** (`API-SRCH-06`) → re-matches against already-collected open jobs, no source fetch (AT-33); quota by plan (RL-HEAVY).
+4. Clicks **Run discovery** (`API-SRCH-06`) → re-matches against open jobs and requests a coalesced priority refresh of followed employers' sources within their rate limits (AT-33); quota by plan (RL-HEAVY).
 
 **Error flows:** quota exhausted → `429 quota_exceeded` with reset time, UI shows it (TC-BILL-*); rescore running → button shows progress, duplicate clicks coalesce by idempotency key.
 **Acceptance:** AT-06, AT-33, AT-36.

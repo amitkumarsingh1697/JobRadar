@@ -1,6 +1,6 @@
 # Feature Prioritization
 
-Status: **Draft**. MoSCoW per release, with the scoring used to order work inside a phase. Release classes match the PRD (MVP = needed for private beta; Beta = needed for public beta; Later). Requirement counts come from the PRD catalogue (200 requirements).
+Status: **Draft**. MoSCoW per release, with the scoring used to order work inside a phase. Release classes match the PRD (MVP = needed for private beta; Beta = needed for public beta; Later). Requirement counts come from the PRD catalogue (205 requirements).
 
 ## 1. Method
 

@@ -43,6 +43,7 @@
 | PRD-PROFILE-004 | MVP | V2-3 | US-026 | SCR-05 | profile, matching | candidate_profile, job_match | API-PRO-03 | WF-MATCH | TC-PRO-05, TC-MATCH-08 |
 | PRD-PROFILE-005 | MVP | V2-3 | US-026 | SCR-05 | profile | candidate_profile | API-PRO-02 | - | TC-PRO-06 |
 | PRD-PROFILE-006 | MVP | V2-3 | US-033 | SCR-07 | preferences | user_location_preference | API-PREF-02 | - | TC-GEO-06, TC-PRIV-03 |
+| PRD-PROFILE-007 | MVP | V2-3 | US-026 | SCR-05, SCR-21 | profile | candidate_profile, candidate_* | API-PRO-01, API-PRO-02 | - | AT-06, TC-PRO-07 |
 | PRD-ROLE-001 | MVP | V2-3 | US-027 | SCR-06 | roles | role_category, role_family, role_title, role_family_skill, role_family_exclusion | API-ROLE-01 | - | TC-ROLE-01 |
 | PRD-ROLE-002 | MVP | V2-3 | US-027 | SCR-06 | roles | candidate_role | API-ROLE-02, API-ROLE-03 | WF-USER | AT-05, TC-ROLE-02, TC-ROLE-03 |
 | PRD-ROLE-003 | MVP | V2-3 | US-028 | SCR-06 | roles | candidate_role | API-ROLE-04, API-ROLE-05 | - | TC-ROLE-04 |
@@ -68,6 +69,7 @@
 | PRD-EMP-004 | MVP | V2-4 | US-042 | SCR-14 | employers | employer, employer_source | API-EMP-01, API-EMP-02, API-EMP-03, API-EMP-04 | - | TC-EMP-04 |
 | PRD-EMP-005 | MVP | V2-4 | US-043 | SCR-14 | employers | employer_suggestion | API-EMP-05, API-EMP-06 | WF-DISCOVERY | TC-EMP-05 |
 | PRD-EMP-006 | MVP | V2-4 | US-042 | SCR-14 | employers | employer_source | API-EMP-03 | - | TC-EMP-06 |
+| PRD-EMP-007 | MVP | V2-4 | US-167 | SCR-29, SCR-14 | employers | employer, employer_suggestion | API-EMP-01, API-EMP-02, API-EMP-05, API-PREF-07, API-PREF-08 | WF-DISCOVERY | TC-EMP-07 |
 | PRD-SOURCE-001 | MVP | V2-2 | US-044 | SCR-27 | sources | employer_source, source_provider | API-ADM-06, API-ADM-07, API-ADM-08 | WF-COLLECT | AT-10, TC-SRC-01 |
 | PRD-SOURCE-002 | MVP | V2-2 | US-045 | SCR-27 | sources | source_permission_review | API-ADM-09 | WF-COLLECT | AT-10, TC-SRC-02, TC-SRC-03 |
 | PRD-SOURCE-003 | MVP | V2-2 | US-046 | SCR-27 | discovery | employer_source, employer | - | WF-DISCOVERY | AT-10, TC-SRC-04 |
@@ -95,12 +97,13 @@
 | PRD-MATCH-003 | MVP | V2-3 | US-062 | SCR-13 | matching | job_match, scoring_config | API-MATCH-01 | WF-MATCH | TC-MATCH-03, TC-MATCH-04 |
 | PRD-MATCH-004 | MVP | V2-3 | US-062 | SCR-13 | matching | job_match | API-MATCH-01 | WF-MATCH | TC-MATCH-05 |
 | PRD-MATCH-005 | MVP | V2-3 | US-062 | - | matching | job_match, job_match_score | API-MATCH-01, API-MATCH-02 | WF-MATCH | TC-MATCH-06 |
-| PRD-MATCH-006 | MVP | V2-3 | US-063 | SCR-13 | matching.explain | job_match_score | API-MATCH-01 | - | TC-MATCH-07 |
+| PRD-MATCH-006 | MVP | V2-3 | US-063 | SCR-13 | matching.explain | job_match_score | API-MATCH-01 | - | TC-MATCH-07, TC-MATCH-16 |
 | PRD-MATCH-007 | MVP | V2-3 | US-063 | SCR-13 | matching.explain | - | API-MATCH-01 | - | TC-MATCH-11 |
 | PRD-MATCH-008 | MVP | V2-3 | US-063 | SCR-10, SCR-13 | matching, frontend, telegram | - | API-MATCH-01 | - | AT-35, TC-MATCH-12 |
 | PRD-MATCH-009 | Later | V2-4 | US-064 | SCR-13 | matching | job_match_score | API-MATCH-02 | - | TC-MATCH-13 |
 | PRD-MATCH-010 | MVP | V2-3 | US-065 | - | matching | scoring_config | - | WF-MATCH | TC-MATCH-14 |
 | PRD-MATCH-011 | MVP | V2-3 | US-060 | SCR-10 | matching, feed, notifications | job_match | API-JOB-02 | WF-MATCH, WF-NOTIFY | AT-18, TC-MATCH-15 |
+| PRD-MATCH-012 | MVP | V2-4 | US-063 | SCR-10, SCR-13 | matching.explain, frontend | job_match_score | API-MATCH-01 | - | TC-MATCH-16, AT-35 |
 | PRD-SALARY-001 | MVP | V2-2 | US-070 | SCR-13 | salary | job_compensation | API-JOB-05 | WF-PROCESS | AT-15, TC-SAL-01 |
 | PRD-SALARY-002 | MVP | V2-2 | US-070 | SCR-13 | salary | job_compensation, fx_rate | API-JOB-05 | WF-PROCESS, WF-FX | AT-15, TC-SAL-02, TC-SAL-03 |
 | PRD-SALARY-003 | MVP | V2-2 | US-070 | SCR-13 | salary | job_compensation | API-JOB-05 | - | TC-SAL-04 |
@@ -123,7 +126,7 @@
 | PRD-SCHED-001 | MVP | V2-5 | US-090 | - | tasks, worker | task | - | all | AT-29, AT-30, TC-WRK-01, TC-WRK-02 |
 | PRD-SCHED-002 | MVP | V2-5 | US-090 | - | tasks, scheduler | source_run, task, notification | - | WF-COLLECT, WF-DIGEST | AT-30, TC-WRK-03, TC-WRK-04 |
 | PRD-SCHED-003 | MVP | V2-5 | US-090 | - | tasks, worker | task | - | all | AT-29, TC-WRK-05 |
-| PRD-SCHED-004 | MVP | V2-4 | US-091 | SCR-09, SCR-17 | search | task | API-SRCH-06, API-AUTH-24 | WF-MATCH | AT-33, TC-SCH-02 |
+| PRD-SCHED-004 | MVP | V2-4 | US-091 | SCR-09, SCR-10 | search | task | API-SRCH-06, API-AUTH-24 | WF-MATCH | AT-33, TC-SCH-02 |
 | PRD-SCHED-005 | MVP | V2-5 | US-092 | SCR-18 | schedules | search_schedule | API-SRCH-07, API-SRCH-08, API-SRCH-09, API-SRCH-10, API-SRCH-11, API-SRCH-12 | WF-DIGEST | TC-SCH-03, TC-SCH-04 |
 | PRD-SCHED-006 | MVP | V2-4 | US-093 | SCR-17 | search | saved_search | API-SRCH-01, API-SRCH-02, API-SRCH-03, API-SRCH-04, API-SRCH-05 | - | TC-SCH-05 |
 | PRD-SCHED-007 | MVP | V2-5 | US-090 | - | sources, entitlements | usage_counter | - | WF-COLLECT | TC-WRK-06, TC-BILL-02 |
@@ -190,7 +193,7 @@
 | PRD-OPS-006 | MVP | V2-4 | US-153 | SCR-25 | observability, entitlements | cost_entry, usage_record | API-OPS-06 | - | TC-OPS-06, TC-OPS-07 |
 | PRD-UX-001 | Beta | V2-6 | US-160 | SCR-01 | frontend.landing | - | API-AUTH-23 | - | TC-UX-01 |
 | PRD-UX-002 | MVP | V2-4 | US-161 | SCR-03..SCR-08 | frontend.onboarding | app_user | API-AUTH-11 | - | AT-01, TC-UX-02 |
-| PRD-UX-003 | MVP | V2-4 | US-162 | all | frontend.shell | - | - | - | TC-UX-03 |
+| PRD-UX-003 | MVP | V2-4 | US-162 | all | frontend.shell | - | - | - | TC-UX-03, TC-UX-11 |
 | PRD-UX-004 | MVP | V2-4 | US-162 | all | frontend | - | - | - | TC-UX-04 |
 | PRD-UX-005 | MVP | V2-4 | US-163 | all | frontend | - | - | - | TC-UX-05 |
 | PRD-UX-006 | MVP | V2-4 | US-163 | all | frontend | - | - | - | TC-UX-06 |
@@ -200,6 +203,8 @@
 | PRD-UX-010 | MVP | V2-4 | US-162 | all | frontend | - | - | - | TC-UX-09 |
 | PRD-UX-011 | MVP | V2-4 | US-162 | all | frontend | - | - | - | TC-UX-10 |
 | PRD-UX-012 | MVP | V2-4 | US-162 | all | frontend.shell | - | - | - | TC-UX-11 |
+| PRD-UX-013 | MVP | V2-4 | US-165 | SCR-09 | frontend | - | API-JOB-01, API-JOB-10, API-NOTIF-01 | - | TC-UX-12 |
+| PRD-UX-014 | MVP | V2-4 | US-166 | SCR-30 | frontend | - | API-NOTIF-01 | - | TC-UX-13 |
 | PRD-NFR-001 | Beta | V2-6 | US-150 | - | ops | - | API-OPS-02 | - | TC-OPS-03 |
 | PRD-NFR-002 | Beta | V2-6 | US-150 | - | api | - | API-JOB-02, API-JOB-04, API-JOB-05 | - | TC-PERF-01 |
 | PRD-NFR-003 | MVP | V2-5 | US-094 | - | matching, notifications | job_match, notification | - | WF-MATCH, WF-NOTIFY | TC-PERF-03 |

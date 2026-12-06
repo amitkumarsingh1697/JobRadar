@@ -54,7 +54,7 @@ Connection budget: PgBouncer-style pooling (managed provider's pooler or SQLAlch
 | Poison payload | Quarantine raw payload, run incomplete (no closures), alert | TC-ING-* |
 | LLM unavailable | Resume extraction falls back to deterministic parser; status `extracted` with lower confidence; retry later for AI assist | TC-RES-* |
 
-Graceful degradation order (what we sacrifice first under load): instant alerts are deferred into digests → feed facet counts are approximated → "Search now" is queued with an ETA → collection cadence is stretched for low-priority sources. User data writes and auth are never degraded.
+Graceful degradation order (what we sacrifice first under load): instant alerts are deferred into digests → feed facet counts are approximated → "Run discovery" is queued with an ETA and its priority refreshes are dropped → collection cadence is stretched for low-priority sources. User data writes and auth are never degraded.
 
 ## 5. Revisit triggers (when to add infrastructure)
 

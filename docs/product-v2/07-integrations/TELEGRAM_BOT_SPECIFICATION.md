@@ -67,7 +67,7 @@ Self-hosted linking keeps ADR-008 (web confirmation with check phrase), because 
 - Verification: request must carry header `X-Telegram-Bot-Api-Secret-Token` equal to the configured `secret_token` (constant-time compare) **and** the path secret must match; otherwise `401` with no body. Optional defence: accept only Telegram's published source IP ranges at the edge.
 - Body: Telegram `Update` JSON (≤ 1 MiB; larger → 413).
 - Idempotency: `INSERT INTO telegram_update(update_id) ON CONFLICT DO NOTHING`; if it already exists, return `200 {}` without processing (Telegram redelivers on non-2xx/timeouts).
-- Processing: handlers that respond within 2 s answer inline; anything slower (search now, digests) enqueues a task and replies "Working on it…", then edits the message with the result (existing progress-message pattern).
+- Processing: handlers that respond within 2 s answer inline; anything slower (run discovery, digests) enqueues a task and replies "Working on it…", then edits the message with the result (existing progress-message pattern).
 - Response: always `200 {}` for authenticated, well-formed updates, including those that fail business validation (the user gets an error message in chat).
 - Rate limits: platform-wide send limiter (≈ 25 messages/s to stay under Telegram's ~30/s broadcast guidance), per-chat ≥ 1 s between messages (existing `SEND_GAP_S=1.05`), 429 `retry_after` honoured.
 
@@ -99,7 +99,8 @@ Command names: short, lowercase, Telegram-valid (`[a-z0-9_]{1,32}`). `BotCommand
 | `/role <name>` | Jobs in one role section | Filter, page | Discover section | both |
 | `/filter` | Interactive filters: country, remote, salary band, min match band | Toggle buttons, Apply | Filter bar | both |
 | `/search <text>` | Full-text search with my match overlay (alias: `/jobs`) | Page | Search | both |
-| `/searchnow` | Re-match against current jobs (quota) | — | Search now | both |
+| `/discovery` | Run discovery: fetch new jobs (self-hosted: collect configured sources now; SaaS: re-match and coalesced refresh of followed employers' sources; quota) | — | Jobs → Run discovery | both |
+| `/refresh` | Re-check configured sources for updates to known jobs | — | Jobs → Refresh | both |
 | `/job <ref>` | One job card | Save / Applied / Why / Open link | Job detail | both |
 | `/why <ref>` | Match explanation | — | Match tab | both |
 | `/saved` | Saved jobs | Unsave / Applied | Saved jobs | both |
@@ -108,16 +109,26 @@ Command names: short, lowercase, Telegram-valid (`[a-z0-9_]{1,32}`). `BotCommand
 | `/apps [stage]` | Application tracker (alias `/applications`) | Change stage | Applications | both |
 | `/stage <ref> <stage|outcome>` | Change stage/outcome | — | Stage menu | both |
 | `/profile` | Profile summary: headline, top skills, roles, countries, salary floor | Open web to edit | Profile | both |
-| `/resume` | Resume status (primary resume, extraction state, last updated) | — | Resumes | both |
+| `/resume` | Resume status; send a file to upload a new resume | — | Resumes | both |
+| `/changes` | Suggested profile changes from the latest resume, one at a time | Accept / Reject | Profile → review changes | both |
+| `/skill add|remove <name>`, `/floor <amount> <currency>`, `/country add|remove <code>` | Quick profile edits | — | Profile editor | both |
+| `/review [category]` | Review queue: needs my decision, needs verification, system issue, awaiting response | Open / Done | Home → Review queue | both |
+| `/companies [following|blocked|discovered]` | Companies with hiring locations and open roles | Follow / Block / Openings | Companies | both |
+| `/company <name>` | One company: careers page, locations, roles, open jobs | Follow / Block | Company page | both |
+| `/follow <name>` / `/block <name>` | Follow or block a company | — | Companies | both |
+| `/addcompany <name> <careers URL>` | Add a company (self-hosted: validated and added; SaaS: suggestion) | — | Companies → Add | both |
+| `/findcompanies` | Find relevant companies from hiring activity (alias `/discover` in self-hosted, its v1 name) | — | Companies → Find companies | both |
 | `/alerts` | Notification settings: instant/daily/weekly, min band, quiet hours, per-day cap | Toggles | Notification settings | both |
 | `/digest daily|weekly|off [HH:MM]` | Digest schedule | — | Schedules | both |
 | `/quiet HH:MM-HH:MM` | Quiet hours | — | Notification settings | both |
 | `/pause [1d|1w|off]` / `/unpause` | Pause / resume all alerts | — | Pause alerts | both |
 | `/settings` | Account settings summary + link to web for sensitive changes | — | Account | both |
 | `/disconnect` | Unlink this Telegram account (alias `/unlink`) | Confirm | Settings → Telegram | both |
-| `/run`, `/runs`, `/materials`, `/docs`, `/reviewed`, `/assist`, `/companies`, `/company`, `/addcompany`, `/discover`, `/prefs`, `/sheet`, `/emails`, `/email`, `/gmail` | v1 commands, unchanged | as v1 | as v1 | self |
+| `/run`, `/runs`, `/schedules`, `/materials`, `/docs`, `/reviewed`, `/assist`, `/prefs`, `/sheet`, `/emails`, `/email`, `/gmail` | v1 commands, unchanged; Operations-layer commands (`/runs`, `/schedules`, `/gmail`) stay available to the owner (ADR-V2-023) | as v1 | as v1 | self |
 
-**Web-only by design (documented exceptions, ADR-V2-020):** resume upload and profile correction (file + long form; the bot links to the web page), password/email changes, account export and deletion (re-authentication), admin console.
+`/companies`, `/company` and `/addcompany` keep their v1 names and gain the v2 behaviour above; `/discover` remains a self-hosted alias of `/findcompanies`.
+
+**Web-only by design (documented exceptions, ADR-V2-020):** long-form profile editing such as rewriting experience entries (the bot handles resume upload, suggested-change review and quick edits, and links to the web page for the rest), password/email changes, account export and deletion (re-authentication), admin console.
 
 Natural-language input (ADR-031) remains a later enhancement: plain text that is not a command is treated as `/search <text>` and the bot says so.
 

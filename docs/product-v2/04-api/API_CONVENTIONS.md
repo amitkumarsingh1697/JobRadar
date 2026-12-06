@@ -51,7 +51,7 @@ Session lifetime: idle 7 days, absolute 30 days, rotation on login, privilege ch
 | RL-READ | 120 requests / min per user | user |
 | RL-WRITE | 60 requests / min per user | user |
 | RL-UPLOAD | 10 resume uploads / day per user | user |
-| RL-HEAVY | "Search now": by plan (Free 3/day, Pro 20/day, Premium 50/day, self-hosted unlimited) | user + day |
+| RL-HEAVY | "Run discovery": by plan (Free 3/day, Pro 20/day, Premium 50/day, self-hosted unlimited) | user + day |
 | RL-EXPORT | 1 / 24 h | user |
 | RL-ADMIN | 300 / min per admin | user |
 | RL-WEBHOOK | No user limit; requests without the secret header are rejected before parsing | — |

@@ -91,7 +91,7 @@ Indexes used: `candidate_role(role_family_id) WHERE state='approved'`, `job_role
 | Profile confirmed / skills changed / role approved | `match.user_rescore`: re-evaluate all open jobs selected for the user | Debounce 60 s per user (idempotency key `rescore:{user}:{profile_version}:{prefs_revision}`) |
 | Location/salary/arrangement preference change | `match.user_reeligibility`: recompute eligibility + preference fit + rank only (relevance unchanged) | Debounce 30 s |
 | Scoring config version change | `match.rescore_all`: users in pages of 200, low priority | Rolling, rate-limited |
-| Search now (API-SRCH-06) | `match.search_now`: same as user_rescore but only jobs first seen since the user's last evaluation + changed jobs | Quota per plan |
+| Run discovery (API-SRCH-06) | `match.search_now`: same as user_rescore but only jobs first seen since the user's last evaluation + changed jobs; in SaaS also enqueues coalesced priority collection for followed employers' sources not checked within their minimum interval | Quota per plan; per-source rate limits |
 
 Upsert rule: `INSERT … ON CONFLICT (user_id, job_id) DO UPDATE` only when any score input version changed or values changed; unchanged rows are skipped so `first_matched_at` and `user_state` are preserved. A history row is appended to `job_match_score` only when the score changes by ≥ 1 point or a version changes.
 

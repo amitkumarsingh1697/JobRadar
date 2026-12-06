@@ -7,7 +7,7 @@
 | Owner | Amit (product owner) |
 | Scope | Evolve the self-hosted, single-user JobRadar into a multi-user SaaS **while keeping self-hosted mode working unchanged** |
 | Companion | [TDD](../02-architecture/TDD.md) (how), [CANONICAL_DEFINITIONS](../CANONICAL_DEFINITIONS.md) (vocabularies), [TRACEABILITY_MATRIX](../09-quality/TRACEABILITY_MATRIX.md) |
-| Requirement count | 200 numbered requirements (§9), each mapped to tests |
+| Requirement count | 205 numbered requirements (§9), each mapped to tests |
 
 Conventions: **MVP** = required for private beta; **Beta** = required for public beta (Gate 6); **Later** = after public beta. Phases `V2-0`…`V2-6` are defined in [IMPLEMENTATION_ROADMAP](../11-execution/IMPLEMENTATION_ROADMAP.md). Values marked *(hypothesis)* are starting points to validate with data, not promises.
 
@@ -154,6 +154,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-PROFILE-004 | Confirming a profile increments its version and triggers rescoring of the user's matches within 10 minutes (p95). | MVP | V2-3 | TC-PRO-05, TC-MATCH-08 |
 | PRD-PROFILE-005 | Profile edits use optimistic concurrency; a stale edit is rejected with 409 and the current version. | MVP | V2-3 | TC-PRO-06 |
 | PRD-PROFILE-006 | Work authorization and sponsorship needs are optional, per country, default unknown, and used only for eligibility. | MVP | V2-3 | TC-GEO-06, TC-PRIV-03 |
+| PRD-PROFILE-007 | The career profile is created and maintained entirely in the app (web and core actions in Telegram): profile versions are kept with history, the original resume is preserved, suggested changes from a new resume can be accepted or rejected one by one with a clear diff, and YAML or JSON import/export is optional, never a prerequisite. | MVP | V2-3 | AT-06, TC-PRO-07 |
 
 ### 9.6 Role families and search strategy (`PRD-ROLE-*`)
 
@@ -199,6 +200,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-EMP-004 | Users can browse and search employers and see each employer's open job count, countries and data freshness. | MVP | V2-4 | TC-EMP-04 |
 | PRD-EMP-005 | Verified users can suggest an employer or careers URL (max 10 per day) and see the suggestion's status. | MVP | V2-4 | TC-EMP-05 |
 | PRD-EMP-006 | Employers whose jobs cannot be collected through a permitted mechanism are labelled 'manual only' on their page. | MVP | V2-4 | TC-EMP-06 |
+| PRD-EMP-007 | Companies is an everyday workspace: users follow and block companies, explore each company's careers page, hiring locations, roles and open jobs, add a company by name and careers URL (self-hosted: added after validation; SaaS: a suggestion per PRD-EMP-005), and see relevant companies discovered automatically from hiring activity. | MVP | V2-4 | TC-EMP-07 |
 
 ### 9.10 Career portals and source management (`PRD-SOURCE-*`)
 
@@ -241,12 +243,13 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-MATCH-003 | Relevance (0–100) is a coverage-aware weighted score over known components (core skills, role alignment, seniority/experience, technical depth, domain, leadership, education) using a versioned scoring configuration. | MVP | V2-3 | TC-MATCH-03, TC-MATCH-04 |
 | PRD-MATCH-004 | Missing data never causes ineligibility or a zero component; unknown components are excluded and reported as coverage; coverage below 60 % is flagged low evidence. | MVP | V2-3 | TC-MATCH-05 |
 | PRD-MATCH-005 | Each match stores relevance, coverage, preference fit, rank score, band, confidence, role families, salary status and the versions (scoring, profile, preferences) used. | MVP | V2-3 | TC-MATCH-06 |
-| PRD-MATCH-006 | Every match explanation lists matched skills, missing required items, uncertain items, location eligibility verdict and salary availability. | MVP | V2-3 | TC-MATCH-07 |
+| PRD-MATCH-006 | Every match explanation lists matched skills, relevant experience, missing required items, uncertain items, location eligibility verdict and salary availability, and distinguishes requirements genuinely missing from the profile from those not yet verified in it. | MVP | V2-3 | TC-MATCH-07, TC-MATCH-16 |
 | PRD-MATCH-007 | Explanations are generated only from stored profile and job facts via templates; no free-form AI text is shown as an explanation. | MVP | V2-3 | TC-MATCH-11 |
 | PRD-MATCH-008 | No screen, message or API field presents relevance as a probability of being hired, interviewed or selected. | MVP | V2-3 | AT-35, TC-MATCH-12 |
 | PRD-MATCH-009 | Users can see score history for a job across profile, preference and scoring versions. | Later | V2-4 | TC-MATCH-13 |
 | PRD-MATCH-010 | Scoring weights and thresholds are versioned; a new version is shipped only with a golden-set evaluation report meeting JOB_MATCHING_ENGINE §9 targets. | MVP | V2-3 | TC-MATCH-14 |
 | PRD-MATCH-011 | A user receives in feeds, digests and alerts only jobs that are not ineligible under their approved preferences, unless they explicitly include ineligible jobs in a filter. | MVP | V2-3 | AT-18, TC-MATCH-15 |
+| PRD-MATCH-012 | Match quality is communicated first as a band (Strong, Good, Partial) with the factors that produced it (skills, experience, eligibility, preferences); the numeric score is secondary information; default weights need no user tuning, and manual weights live in Advanced. | MVP | V2-4 | TC-MATCH-16, AT-35 |
 
 ### 9.13 Salary intelligence (`PRD-SALARY-*`)
 
@@ -284,7 +287,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-SCHED-001 | Global source collection, job processing, matching and notification delivery are independent workflows on a durable task queue with retries, backoff, dead letters, leases and idempotency keys. | MVP | V2-5 | AT-29, AT-30, TC-WRK-01, TC-WRK-02 |
 | PRD-SCHED-002 | Overlapping runs are prevented: at most one active collection per source, one search-now per user, one digest per user/channel/period. | MVP | V2-5 | AT-30, TC-WRK-03, TC-WRK-04 |
 | PRD-SCHED-003 | Workers recover after interruption: expired leases are reclaimed, tasks are retried, no task is lost and none is executed twice with side effects. | MVP | V2-5 | AT-29, TC-WRK-05 |
-| PRD-SCHED-004 | Users can run 'Search now', which re-matches them against the current index, shows progress and respects plan quotas. | MVP | V2-4 | AT-33, TC-SCH-02 |
+| PRD-SCHED-004 | Users can Run discovery: self-hosted collects from configured sources now; SaaS re-matches the user against the current index and asks for a priority refresh of the sources of employers they follow, within source rate limits; progress is shown and plan quotas apply. | MVP | V2-4 | AT-33, TC-SCH-02 |
 | PRD-SCHED-005 | Users can create, edit, pause, resume and delete daily and weekly digest schedules per channel in their own timezone (DST-safe). | MVP | V2-5 | TC-SCH-03, TC-SCH-04 |
 | PRD-SCHED-006 | Users can create, edit and delete saved searches (filters + grouping + alert mode + channels). | MVP | V2-4 | TC-SCH-05 |
 | PRD-SCHED-007 | Per-source rate limits and per-user quotas are enforced across all worker processes. | MVP | V2-5 | TC-WRK-06, TC-BILL-02 |
@@ -309,7 +312,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-TELEGRAM-002 | Linking uses a one-time token (128-bit, 10-minute expiry, hash stored) delivered by deep link and confirmed in the bot; expired, reused or unknown tokens are rejected with a generic message. | MVP | V2-5 | AT-22, AT-23, TC-TG-02, TC-TG-03 |
 | PRD-TELEGRAM-003 | A Telegram user can be linked to only one JobRadar account at a time and vice versa; relinking replaces the old link and informs the old chat. | MVP | V2-5 | TC-TG-04 |
 | PRD-TELEGRAM-004 | The webhook verifies Telegram's secret header and path secret, processes each update_id at most once, and always acknowledges authenticated updates. | MVP | V2-5 | TC-TG-05, TC-SEC-13 |
-| PRD-TELEGRAM-005 | Bot commands cover start/link, help, status, today, top, roles, role sections, filters (country, salary, remote, band), search, search now, job, why, saved, save/unsave, applied, applications and stage changes, profile summary, resume status, alerts settings, digest schedule, quiet hours, pause/unpause, settings and disconnect. | MVP | V2-5 | TC-TG-06, TC-TG-07 |
+| PRD-TELEGRAM-005 | Bot commands cover start/link, help, status, today, top, roles, role sections, filters (country, salary, remote, band), browse and search, run discovery, refresh, job, why, saved, save/unsave, applied, applications and stage changes, profile summary and edits, resume status, companies (follow, block, add with careers URL, list openings), review queue, alerts settings, digest schedule, quiet hours, pause/unpause, settings and disconnect. | MVP | V2-5 | TC-TG-06, TC-TG-07 |
 | PRD-TELEGRAM-006 | Every user capability is available in Telegram or listed as a documented web-only exception; a CI test enforces the parity registry. | MVP | V2-5 | AT-32, TC-TG-12 |
 | PRD-TELEGRAM-007 | Job messages show title, employer, location, remote status and scope, salary with currency and USD equivalent, match band and score, top reasons, important gaps, posted/first-seen/verified dates and the official application link. | MVP | V2-5 | TC-TG-08 |
 | PRD-TELEGRAM-008 | Messages stay under Telegram's size limit; digests are paginated; sending respects global and per-chat rate limits and Telegram retry_after. | MVP | V2-5 | TC-TG-09 |
@@ -401,7 +404,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 |---|---|---|---|---|
 | PRD-UX-001 | A public landing page explains the product, privacy stance and plans, with sign-up and sign-in entry points. | Beta | V2-6 | TC-UX-01 |
 | PRD-UX-002 | New users complete onboarding in at most 7 steps (resume, profile review, roles, locations, salary, Telegram optional, done) with progress saved between sessions; median completion under 10 minutes in usability tests. | MVP | V2-4 | AT-01, TC-UX-02 |
-| PRD-UX-003 | Primary navigation has at most 6 items (proposed: Home, Jobs, Applications, Profile, Alerts, Settings; final set confirmed from user journeys and the DEC-10 walkthrough); admin is separate; no existing capability is removed only to reduce the count. | MVP | V2-4 | TC-UX-03 |
+| PRD-UX-003 | Navigation follows the three functional layers (ADR-V2-023): the everyday primary navigation is Home, Jobs, Applications, Companies and Profile, with Settings (account, alerts and notifications, appearance, connections) in the account menu; Operations and Advanced are separate areas; no capability is removed to simplify navigation. | MVP | V2-4 | TC-UX-03, TC-UX-11 |
 | PRD-UX-004 | Every screen defines loading, empty, error and partial-data states; no blank screens and no fake data. | MVP | V2-4 | TC-UX-04 |
 | PRD-UX-005 | The web app meets WCAG 2.2 AA (automated axe: 0 violations; keyboard-only flows for onboarding, feed, job detail and tracker). | MVP | V2-4 | TC-UX-05 |
 | PRD-UX-006 | Layouts work at 360, 768, 1024 and 1440 px widths with no horizontal scroll and touch targets ≥ 44 px on mobile. | MVP | V2-4 | TC-UX-06 |
@@ -409,8 +412,10 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-UX-008 | Help and support: in-app help pages, a contact form, and a 'report a problem' action that includes the request id. | Beta | V2-6 | TC-UX-08 |
 | PRD-UX-009 | Subscription and usage screen shows plan, limits and current usage. | Beta | V2-6 | TC-BILL-02 |
 | PRD-UX-010 | The visual design is premium and dark-first: dark is the default theme (light remains available), with one design system across screens, strong typography and hierarchy, subtle depth, and motion only where it aids feedback. | MVP | V2-4 | TC-UX-09 |
-| PRD-UX-011 | User-facing wording uses plain, distinct terms: searching jobs already in JobRadar, checking for new jobs now, and scheduled alerts never share a label; internal terms (pipeline, run origin, kept/rejected counts) and fixed country names do not appear as product concepts. | MVP | V2-4 | TC-UX-10 |
-| PRD-UX-012 | Advanced configuration (scoring weights, sources, schedules of system tasks) and operational functions (background runs, source health, backups) are separated from everyday job-seeker screens: admin area in SaaS, an Advanced/System area in self-hosted, where every existing capability stays reachable. | MVP | V2-4 | TC-UX-11 |
+| PRD-UX-011 | User-facing wording uses plain, distinct terms: Browse jobs (explore jobs already in JobRadar with search and filters), Run discovery (fetch new jobs from configured sources now), Refresh (re-check configured sources for updates) and Alerts (scheduled deliveries) are separate labelled actions; finding new employers is labelled Find companies; internal terms (pipeline, run origin, kept/rejected counts) and fixed country names do not appear as product concepts. | MVP | V2-4 | TC-UX-10 |
+| PRD-UX-012 | Operations (integrations and their sync controls, Gmail sync, backups, system schedules, run history, sources, system health) and Advanced configuration (match weights, scoring rules, discovery controls, advanced preferences) are kept out of everyday screens: in SaaS, platform operations are admin-only and users see only their own connections; in self-hosted they are Settings → Operations and Settings → Advanced, where every existing capability stays reachable. | MVP | V2-4 | TC-UX-11 |
+| PRD-UX-013 | Home is an action page, not an analytics dashboard: it shows new jobs since the last visit, strong and good matches, applications needing attention with their status, review-queue items, failed integrations or source-sync problems relevant to the user, and upcoming scheduled activities; every item links straight to its screen or action. | MVP | V2-4 | TC-UX-12 |
+| PRD-UX-014 | A review queue holds only items that need a human: Needs my decision, Needs verification, System issue and Awaiting external response are separate categories; routine notifications never appear in it. | MVP | V2-4 | TC-UX-13 |
 
 ### 9.26 Non-functional requirements (`PRD-NFR-*`)
 
@@ -444,7 +449,7 @@ The screen catalogue (`SCR-01`…`SCR-28`), navigation model, states and design 
 
 | Screen | Must show | Must allow |
 |---|---|---|
-| SCR-09 Home (dashboard) | New matches per role section, applications needing action, alert status, data freshness | Jump to section, Search now, resume onboarding |
+| SCR-09 Home (action page) | New jobs, strong and good matches, applications needing attention, review queue, sync problems, upcoming scheduled activities | Jump to section, Run discovery, open review queue, resume onboarding |
 | SCR-10/11/12 Jobs (role sections + grouping) | Section tabs, filter bar, grouping control, job cards with band, salary status, remote scope, verified time | Filter, group (2 levels), reverse view, save, dismiss, open detail, save search |
 | SCR-13 Job detail | All canonical fields, compensation with conversion details, lifecycle/freshness, sources, eligibility checks, relevance components, gaps, official apply link | Save, mark applied, report issue, why-this-job |
 | SCR-05 Profile review | Extracted values with provenance, confidence, evidence | Confirm, edit, reject, add |
@@ -478,7 +483,7 @@ Eligibility, relevance (coverage-aware), preference fit, rank, confidence and te
 
 ## 20. Scheduling
 
-Four independent workflows (global collection, processing, personalized matching, notifications) on a PostgreSQL-backed durable queue; per-source refresh intervals; per-user digests in local time; Search now re-matches without fetching. Details: [BACKGROUND_WORKFLOWS](../02-architecture/BACKGROUND_WORKFLOWS.md); requirements PRD-SCHED-*.
+Four independent workflows (global collection, processing, personalized matching, notifications) on a PostgreSQL-backed durable queue; per-source refresh intervals; per-user digests in local time; Run discovery re-matches and, in SaaS, requests a coalesced priority refresh of followed employers' sources within rate limits (self-hosted collects now). Details: [BACKGROUND_WORKFLOWS](../02-architecture/BACKGROUND_WORKFLOWS.md); requirements PRD-SCHED-*.
 
 ## 21. Telegram
 
@@ -500,7 +505,7 @@ Source approval policy (robots.txt is not permission), limited republication wit
 
 **Alpha and beta are free (DEC-07, Confirmed).** Every SaaS user is on a single `beta` plan with the same fair-use limits, which exist only to protect against abuse and to keep within the cost ceiling (DEC-06): no payment gateway, no subscriptions and no paid-plan restrictions (PRD-BILL-006). The entitlement and metering framework is built so that plans can be introduced later without a rewrite, but it must not delay the core product. Introducing payments or paid restrictions is **Approval Required**.
 
-**Beta fair-use limits** *(hypothesis; tuned to the budget)*: 1 resume (+2 history), 5 approved role families, 10 countries, 5 saved searches, "search now" 10/day, instant alerts 20/day, digests daily + weekly, job history 1 year, AI resume extractions 3/month (only once a paid provider is approved; deterministic extraction is unlimited), unlimited application tracking. Security, privacy, export and deletion are never limited.
+**Beta fair-use limits** *(hypothesis; tuned to the budget)*: 1 resume (+2 history), 5 approved role families, 10 countries, 5 saved searches, "Run discovery" 10/day, instant alerts 20/day, digests daily + weekly, job history 1 year, AI resume extractions 3/month (only once a paid provider is approved; deterministic extraction is unlimited), unlimited application tracking. Security, privacy, export and deletion are never limited.
 
 **Possible later plans** *(Deferred, hypotheses only; prices not set)*:
 
@@ -510,7 +515,7 @@ Source approval policy (robots.txt is not permission), limited republication wit
 | Approved role families | 2 | 5 | 8 | unlimited |
 | Countries enabled | 5 | 15 | unlimited | unlimited |
 | Saved searches | 2 | 10 | 30 | unlimited |
-| Search now per day | 3 | 20 | 50 | unlimited |
+| Run discovery per day | 3 | 20 | 50 | unlimited |
 | Instant alerts per day | 5 | 30 | 60 | unlimited |
 | Digests | weekly + daily | daily + weekly | daily + weekly + custom times | all |
 | Job history (closed jobs visible) | 30 days | 1 year | 2 years | unlimited |

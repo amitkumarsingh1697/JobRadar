@@ -127,7 +127,7 @@
 | API-SRCH-03 | GET | /saved-searches/{id} | Detail | usr | — | READ | | both | 404 |
 | API-SRCH-04 | PATCH | /saved-searches/{id} | Update | usr | nat | WRITE | A | both | 404, 422 |
 | API-SRCH-05 | DELETE | /saved-searches/{id} | Delete | usr | nat | WRITE | A | both | 404 |
-| API-SRCH-06 | POST | /searches/run | "Search now": re-match the user against the current index; returns task | usr | req | HEAVY | | both | 409 task_already_active, 429 quota_exceeded |
+| API-SRCH-06 | POST | /searches/run | "Run discovery": re-match the user against the current index and request a coalesced priority refresh of followed employers' sources (SaaS) or collect configured sources now (self-hosted); returns task | usr | req | HEAVY | | both | 409 task_already_active, 429 quota_exceeded |
 | API-SRCH-07 | GET | /schedules | Digest schedules (daily/weekly per channel) | usr | — | READ | | both | |
 | API-SRCH-08 | POST | /schedules | Create digest schedule | usr | opt | WRITE | A | both | 409, 422 |
 | API-SRCH-09 | PATCH | /schedules/{schedule_id} | Change time/weekday/timezone/channel | usr | nat | WRITE | A | both | 404, 422 |
@@ -423,7 +423,7 @@ Request: `{ "saved_search_id": null, "filters": { "section": "all" } }`. `202`:
 
 ```json
 { "task": { "id": "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b", "status": "queued", "kind": "match.search_now" },
-  "note": "Search now re-checks all current jobs against your profile. Employer sites are checked on their own schedule; the oldest check is 6 hours ago." }
+  "note": "Discovery is running: 3 companies you follow are being checked now and all current jobs are re-checked against your profile. Other employer sites are checked on their own schedule; the oldest check is 6 hours ago." }
 ```
 
 Task result: `{ "new_matches": 12, "updated_matches": 40, "duration_ms": 2300, "feed_url": "/feed?first_seen_after=2027-02-05T10:00:00Z" }`. Quota counted only on success.

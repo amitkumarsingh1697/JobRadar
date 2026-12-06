@@ -168,12 +168,12 @@
 - **Severity:** S1 · **Automation:** Auto-CI (E2E in self-hosted mode)
 
 ### AT-32 Web and Telegram capability parity
-- **Expected:** Parity registry test passes; for the top 15 journeys (save, apply, stage change, filters, digest settings, pause, disconnect, search now) the state after a Telegram action equals the state after the web action.
+- **Expected:** Parity registry test passes; for the top 15 journeys (save, apply, stage change, filters, digest settings, pause, disconnect, run discovery) the state after a Telegram action equals the state after the web action.
 - **Severity:** S2 · **Automation:** Auto-CI
 
-### AT-33 Search now re-matches without fetching sources
-- **Steps:** Call search now; observe outbound requests; exceed plan quota.
-- **Expected:** No adapter fetches occur (SafeFetcher spy); new matches appear; response states source freshness; quota exceeded → 429 with reset time; second concurrent call → 409.
+### AT-33 Run discovery fetches safely and re-matches
+- **Steps:** In SaaS, two users who follow the same employer call Run discovery at once; observe outbound requests; repeat within the source's minimum interval; exceed plan quota. In self-hosted, call Run discovery.
+- **Expected:** SaaS: at most one priority collection per followed source (coalesced across users, per-source rate limit respected), none if the source was checked within its minimum interval; new matches appear; response states source freshness; quota exceeded → 429 with reset time; second concurrent call by the same user → 409. Self-hosted: configured sources are collected now, as today.
 - **Severity:** S2 · **Automation:** Auto-CI
 
 ### AT-34 Data export complete and scoped
