@@ -18,15 +18,15 @@ The script exits non-zero on any error, so it can run in CI (TC-REL-04, Gate 6 c
 
 | Check | Scope | Result |
 |---|---|---|
-| Relative links resolve | 290 links in 57 files | All resolve |
+| Relative links resolve | 292 links in 57 files | All resolve |
 | Anchors exist (GitHub slug rules) | Every `#anchor` link | All exist |
 | JSON examples parse | 16 `json` blocks (API specification, error catalogue, Telegram spec) | All valid |
 | Mermaid syntax | 31 diagrams (flowchart, sequence, ER, state, journey, gantt) | All parse with Mermaid 11 in headless Chromium |
-| Identifier definitions unique | PRD 198, US 102, AT 36, TC 236, API 135, SCR 28, WF 10, ADR-V2 22 | No duplicates |
-| Identifier references defined | ≈ 2,940 references (ranges such as `TC-ISO-01..05` expanded) | All defined |
-| Section references (`DOC §n`) | 207 references to numbered headings in v2 documents | All resolve |
-| Every requirement has tests | 198 / 198 requirements | All have ≥ 1 `AT-*`/`TC-*` that exists |
-| Every requirement in the traceability matrix | 198 / 198 | Complete, no extra rows |
+| Identifier definitions unique | PRD 200, US 102, AT 36, TC 238, API 135, SCR 28, WF 10, ADR-V2 22 | No duplicates |
+| Identifier references defined | ≈ 3,030 references (ranges such as `TC-ISO-01..05` expanded) | All defined |
+| Section references (`DOC §n`) | 210 references to numbered headings in v2 documents | All resolve |
+| Every requirement has tests | 200 / 200 requirements | All have ≥ 1 `AT-*`/`TC-*` that exists |
+| Every requirement in the traceability matrix | 200 / 200 | Complete, no extra rows |
 | Matrix modules exist in MODULE_DESIGN | All module names | All defined |
 | Matrix entities exist in DATA_MODEL | All table names and `candidate_*`-style groups | All defined |
 
@@ -68,3 +68,4 @@ Checked by reading, not by script:
 ## 6. Change log
 
 - 6 Dec 2026: Amit's 12 decisions applied ([OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md)). Added OWNER_DECISIONS, EDITIONS, UI_REVIEW_PREP and ENGINEERING_BACKLOG; 7 requirements, 8 test cases, 3 stories and ADR-V2-021/022; updated PRD, TDD, ADRs, roadmap, risks, release gates (G1-7, G1-8, G6-12), deployment (Stage A/B, India vs EU), observability (cost tracking), personas and design system (dark-first). Validator re-run: PASS, 0 errors, 0 warnings, 31/31 Mermaid diagrams parsed.
+- 6 Dec 2026 (later): Amit's review of UI_REVIEW_PREP applied (DEC-10.3, DEC-10.4): walkthrough focus, SaaS lens, endorsed directions, answer sheet and findings register with traceability; PRD-UX-003 reworded, PRD-UX-011/012 and TC-UX-10/11 added; IA §2.1 principles and capability placement; backlog EB-038, EB-065..068. Validator: PASS.

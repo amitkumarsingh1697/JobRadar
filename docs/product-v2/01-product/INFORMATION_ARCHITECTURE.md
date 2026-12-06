@@ -10,9 +10,9 @@ Status: **Draft for owner review.** Requirements PRD-UX-001…009. This document
 4. **Setup once, daily use anywhere.** Onboarding on the web; daily review on web or Telegram with the same actions.
 5. **Honest states.** Loading, empty, error and partial data are designed for every screen (PRD-UX-004); no fake data.
 
-## 2. What is confusing today (heuristic review, to confirm with Amit)
+## 2. What is confusing today (expert review, to validate with Amit)
 
-Amit said the UI is "really bad" and some things are confusing, and asked to discuss it after all phases. The redesign merged on 2 Dec 2026 (PR #23) improved the look, so this review focuses on **structure and wording**. It is a heuristic review of the current SPA (`frontend/src/components/shell/nav.ts`, `features/*`), not user research; each point is a hypothesis to check with him. Per DEC-10 these, plus screen-by-screen findings, are prepared for a 15-minute walkthrough in [UI_REVIEW_PREP.md](UI_REVIEW_PREP.md); the walkthrough does not block other work.
+Amit said the UI is "really bad" and some things are confusing, and asked to discuss it after all phases. The redesign merged on 2 Dec 2026 (PR #23) improved the look, so this review focuses on **structure and wording**. It is a heuristic review of the current SPA (`frontend/src/components/shell/nav.ts`, `features/*`), not user research; each point is a hypothesis to check with him. Per DEC-10 these, plus screen-by-screen findings, are prepared for a 15-minute walkthrough in [UI_REVIEW_PREP.md](UI_REVIEW_PREP.md); the walkthrough does not block other work. On 6 Dec 2026 Amit endorsed rows 1, 3, 6 and 9 (and the related findings N1–N3, D1, D2, D4, S1, R1) as **preliminary directions**; they become final only after the walkthrough classifies them (UI_REVIEW_PREP §7).
 
 | # | Observation in the current UI | Why it may confuse | v2 proposal |
 |---|---|---|---|
@@ -25,6 +25,20 @@ Amit said the UI is "really bad" and some things are confusing, and asked to dis
 | 7 | Job detail tabs "Analysis / Description / Application & resume" | "Analysis" is vague | Single scroll: summary → why it matches → details → apply/track; description collapsible |
 | 8 | Status badges like "Last search partly failed" in the shell | Alarming without context or action | Shell shows freshness ("Updated 2 h ago · 2 sources delayed"); failures with a next step appear only where relevant |
 | 9 | Priority/eligibility terms (e.g., India eligibility, location tiers) shown as labels | Personal rules from code appear as product concepts | Replaced by per-user eligibility with explanation (CANONICAL_DEFINITIONS) |
+
+### 2.1 Principles for the SaaS structure (Amit, 6 Dec 2026)
+
+The goal is an intuitive structure that scales to many users in many countries, not only a better-looking version of today's screens.
+
+1. **Journeys drive the structure.** Navigation must support the whole journey: onboarding, career profile, job discovery, saved jobs, applications, alerts and preferences, account. The section count follows from that; six is the current proposal (PRD-UX-003).
+2. **Nothing is hidden to make the menu smaller.** Every current capability has a place (§4 capability placement); a capability is removed only if the walkthrough classes it as unnecessary.
+3. **Job seeking and operations are separate.** Background runs, system tasks, source health, backups and the employer registry live in admin (SaaS) or Settings → Advanced/System (self-hosted), never in everyday screens (PRD-UX-012).
+4. **Three distinct ideas, three distinct names.** *Search* looks through jobs already in JobRadar; *Check for new jobs* asks JobRadar to collect now; *Alerts* are scheduled deliveries. Proposed labels, to confirm in the walkthrough (Q3) (PRD-UX-011).
+5. **Explanations without the algorithm.** Bands and plain reasons come first; how much evidence was available is stated; unknowns read "Not enough information", never 0 (PRD-MATCH-004, PRD-MATCH-006).
+6. **Everyday choices separate from advanced tuning.** Preferences are set in plain terms; numeric weights live in Advanced.
+7. **Per-user geography.** Eligibility labels use the user's own countries and work authorization ("Remote — open to your country"), never a fixed country (PRD-GEO-004).
+8. **Profile in the app.** The career profile is created and edited on the web (PRD-PROFILE-003); Telegram offers the same core actions (PRD-TELEGRAM-006).
+9. **Visual direction** is fixed by DEC-08 (§6).
 
 ## 3. Screen catalogue
 
@@ -67,7 +81,7 @@ Navigation key: **N** = primary nav item, **O** = onboarding, **P** = public, **
 
 ```mermaid
 flowchart TB
-    subgraph Primary["Primary navigation (≤ 6, PRD-UX-003)"]
+    subgraph Primary["Primary navigation (proposed, ≤ 6, PRD-UX-003)"]
         H[Home<br/>SCR-09]
         J[Jobs<br/>SCR-10..13, 15, 17]
         A[Applications<br/>SCR-16]
@@ -94,12 +108,26 @@ Current → v2 mapping:
 | Companies | Employer pages + Profile → Employers; registry → admin |
 | Settings (7 sections) | Settings: Account & privacy, Plan, Appearance, Integrations (self-hosted: Telegram bot token, Gmail, apply assist), Advanced (self-hosted: scoring weights, runs) |
 
+Capability placement for operations (nothing is dropped; PRD-UX-012, TC-UX-11):
+
+| Capability today | Self-hosted (personal edition) | SaaS |
+|---|---|---|
+| Run history and run details | Settings → Advanced → Runs | Admin → Operations (SCR-28) |
+| System schedules (backup, Gmail sync, company discovery) | Settings → Advanced → System tasks | Admin → Operations (no Gmail) |
+| Source health and permissions | Settings → Advanced → Sources | Admin → Sources (SCR-27) |
+| Backups and restore | Settings → Advanced → Backups (plus CLI) | Platform operations, not in the app |
+| Employer registry and discovery review | Settings → Advanced → Employers | Admin → Employers (SCR-26) |
+| Scoring weights | Settings → Advanced → Matching | Not user-editable; versioned by the platform (PRD-MATCH-010) |
+| "Check for new jobs" | Jobs toolbar and Home | Jobs toolbar and Home, within plan quota (PRD-SCHED-004) |
+
+The six-section structure is a proposal; the walkthrough (UI_REVIEW_PREP Q1, Q5, Q7) confirms it against what Amit actually uses.
+
 ## 5. Key screen behaviours
 
 ### SCR-10 Jobs
 - Top: section tabs = approved role families in priority order + "All"; each shows new/strong counts.
 - Toolbar: search box (typo-tolerant), filter button (facets per PRD-DISC-005), group-by selector (one or two dimensions), sort (rank, newest, salary), view toggle (list/compact).
-- Card: title, employer, location(s) + remote scope chip ("Remote — India OK", "Remote — US only", "Remote — scope unknown"), salary (original + USD), band chip (strong/good/partial), freshness ("verified 3 h ago"), actions (save, dismiss, applied).
+- Card: title, employer, location(s) + remote scope chip worded for the user's own countries ("Remote — open to your country", "Remote — US only", "Remote — scope not stated"), salary (original + USD), band chip (strong/good/partial), freshness ("verified 3 h ago"), actions (save, dismiss, applied).
 - Grouped view: collapsible groups with counts, e.g. "Netherlands (14) → €90–110k (5), Not disclosed (6)".
 - States: loading skeleton; empty with reasons (no approved roles / filters too narrow / no coverage yet in selected countries); partial ("2 sources delayed; results may be incomplete").
 
