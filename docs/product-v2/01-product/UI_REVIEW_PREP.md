@@ -244,3 +244,18 @@ Still pending: **10.4** (generated-document filters), neither approved nor disca
 Original plan for this section:
 
 When Amit approves (in full or with changes), the PRD, INFORMATION_ARCHITECTURE, SALARY_INTELLIGENCE, DEDUPLICATION, the Telegram spec and ENGINEERING_BACKLOG (EB-073..076) are updated in one change, and §7 moves D5, D6, D7 and R2 to Confirmed.
+
+### 10.6 Clarifications after approval (Amit, 6 Dec 2026, DEC-10.9)
+
+Recorded as an addition; the review evidence above is unchanged.
+
+| Topic | Decision | Requirement | Acceptance / test |
+|---|---|---|---|
+| Currency from location | Treat as unknown. Use explicit source codes or symbols unambiguous in context; otherwise "Currency not disclosed". Location is never the sole basis | PRD-SALARY-010 | AT-15, TC-SAL-12 |
+| Conversions | Allowed with safeguards: original first; conversion separate, labelled approximate, rate and time kept; one logic for bands, filters, web and Telegram; unknown currency never converted; source vs calculated salary distinguishable in filters | PRD-SALARY-006, PRD-SALARY-009 | AT-38, TC-SAL-13 |
+| Old duplicate grouping | Retire. Until V2-4: known limitation documented; different locations stay identifiable; v1 groups are not confirmed duplicates; migration is a V2-4 acceptance test | PRD-JOB-012, DEDUPLICATION §6 | AT-37, TC-DEDUP-08 |
+| Eligibility in header | Keep, as a separate indicator from Match; never one combined score or status | PRD-UX-016, PRD-MATCH-012 | TC-MATCH-17, TC-UX-15 |
+| Unknown pay period | Visible, "Pay period unknown", excluded from band comparisons and salary-floor checks; "not comparable" distinct from "below your salary expectation"; unknown never fails eligibility | PRD-SALARY-008 | AT-38, TC-SAL-14 |
+
+Backlog: EB-073, EB-074 and EB-075 updated. EB-076 (generated-document filters) remains pending.
+

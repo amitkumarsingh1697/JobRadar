@@ -144,8 +144,9 @@ Job card (HTML parse mode, escaped):
 ```text
 <b>Senior Backend Engineer (Java)</b> — Example Payments GmbH
 📍 Berlin, Germany · Hybrid
-💶 €85k–105k / year base · ≈ $92k–114k / year (converted) · employer disclosed
-🎯 Strong match 84 · high confidence
+💶 €85k–105k / year base (source) · ≈ $92k–114k / year (approx. conversion) · employer disclosed
+🎯 Match: Strong (84) · high confidence
+🛂 Eligibility: issue — requires 10+ years (you have 8)
 ✅ Java, Spring Boot, Kafka, PostgreSQL
 ⚠️ Missing: Go (required) · Sponsorship not mentioned
 🗓 Posted 3 Feb · First seen 3 Feb · Verified 5 Feb

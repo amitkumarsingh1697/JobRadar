@@ -71,7 +71,7 @@ Rules for every phase:
 | DB | 0019 search (incl. `saved_search`) |
 | API | API-JOB-*, API-SRCH-01..06, API-APP-*, API-PREF-06..08 |
 | Frontend | SCR-09..SCR-17, SCR-21; accessibility and responsive checks |
-| Tests | AT-19, AT-20, AT-34 (export of new entities), TC-FEED-*, TC-UX-*, TC-APP-*, TC-PERF-01 (staging dataset) |
+| Tests | AT-19, AT-20, AT-34 (export of new entities), AT-37 (duplicate-logic migration), AT-38 (salary display and comparisons), TC-FEED-*, TC-UX-*, TC-APP-*, TC-PERF-01 (staging dataset) |
 | Risks | Feed latency with grouping (mitigate: per-user facet query, measured early) |
 | Exit criteria | Gate 4 partial (G4-1..G4-6, G4-8) and Gate 2 still green; ≤ 10 invited alpha users active; Amit confirms the new navigation is clearer |
 

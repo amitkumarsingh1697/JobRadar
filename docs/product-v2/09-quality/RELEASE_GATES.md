@@ -88,7 +88,7 @@ Status: **Proposed**. A gate passes only when **every** criterion below is met a
 | G6-8 | Accessibility (PRD-UX-005, PRD-UX-010): dark theme is the default; axe reports 0 violations on all SCR screens in dark and light themes; keyboard-only paths for onboarding, feed, job detail and tracker | TC-UX-* |
 | G6-9 | Monthly cost by category tracked for 4 weeks and within ₹5,000/month, or a higher amount Amit approved in writing (DEC-06); cost per weekly active user reported | TC-OPS-06, TC-OPS-07, cost report |
 | G6-12 | Every Approval Required item this release depends on (OWNER_DECISIONS §2: hosting, domain and bot username, AI provider if used, repository visibility, counsel, pen test spend) is recorded as approved by Amit | [OWNER_DECISIONS](../11-execution/OWNER_DECISIONS.md) change log |
-| G6-10 | All S1 scenarios AT-01..AT-36 pass; traceability check passes (every MVP and Beta requirement has passing tests) | CI + `tools/validate_docs.py` |
+| G6-10 | All S1 scenarios AT-01..AT-38 pass; traceability check passes (every MVP and Beta requirement has passing tests) | CI + `tools/validate_docs.py` |
 | G6-11 | Self-hosted mode: AT-31 passes on the release candidate | CI + owner check |
 
 ## Gate record template
