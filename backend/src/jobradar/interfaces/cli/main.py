@@ -23,6 +23,7 @@ from jobradar.application.errors import AppError
 from jobradar.application.exports import ExportFilters
 from jobradar.application.probe import write_report
 from jobradar.bootstrap import Services, services
+from jobradar.config.brand import brand_from
 from jobradar.config.settings import get_settings
 from jobradar.config.validation import ConfigIssue, check_settings, errors
 from jobradar.infrastructure.sources.fixtures import load_fixture_payloads
@@ -1123,7 +1124,7 @@ def api(
 
         bot = TelegramBotRunner(svc)
         bot.start()
-    typer.echo(f"JobRadar is running at http://{host}:{settings.api_port}")
+    typer.echo(f"{brand_from(settings).name} is running at http://{host}:{settings.api_port}")
     try:
         uvicorn.run(
             create_app(svc),
@@ -1371,7 +1372,9 @@ def telegram_pair(
             if typer.confirm("Is this you? Link it", default=False):
                 link = svc.telegram.confirm(ACTOR, c.id)
                 svc.notifications.text(
-                    f"linked:{c.id}", "✅ Linked to JobRadar. Send /help to see what I can do."
+                    f"linked:{c.id}",
+                    f"✅ Linked to {brand_from(svc.settings).name}. "
+                    "Send /help to see what I can do.",
                 )
                 typer.echo(f"Linked {link.name} (id {link.user_id}).")
             else:
@@ -1392,7 +1395,9 @@ def telegram_test() -> None:
         raise typer.Exit(code=1)
     import secrets as _secrets  # noqa: PLC0415
 
-    svc.notifications.text(f"test:{_secrets.token_hex(4)}", "🔔 Test message from JobRadar.")
+    svc.notifications.text(
+        f"test:{_secrets.token_hex(4)}", f"🔔 Test message from {brand_from(svc.settings).name}."
+    )
     typer.echo("Test message queued; it arrives within a few seconds if the server is running.")
 
 

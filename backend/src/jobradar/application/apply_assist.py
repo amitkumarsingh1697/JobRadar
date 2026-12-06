@@ -351,7 +351,7 @@ class ApplyAssistService:
                 .values(
                     status=AssistStatus.CLOSED.value,
                     finished_at=now(),
-                    note="Closed because JobRadar restarted.",
+                    note="Closed because the app restarted.",
                 )
             )
             return int(getattr(result, "rowcount", 0) or 0)
@@ -440,7 +440,7 @@ class ApplyAssistService:
                 f"📝 Application form ready on your Mac: {head}.\n"
                 f"Filled: {', '.join(view.filled) or 'nothing'}.\n"
                 + (f"Left for you: {', '.join(view.left_for_you)}.\n" if view.left_for_you else "")
-                + "JobRadar did not submit anything. Check the form and submit it yourself."
+                + "Nothing was submitted. Check the form and submit it yourself."
             )
         elif view.status == AssistStatus.NEEDS_YOU.value:
             text = f"✋ Apply assist needs you: {head}. {view.note or ''}".strip()

@@ -1,6 +1,6 @@
 import { CheckCircle2, Download, FileText, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, Navigate } from "react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { coverage, JobMaterials } from "@/features/jobs/Materials";
 import { downloadUrl } from "@/lib/api";
 import { pct, relativeTime, shortDate } from "@/lib/format";
-import { useApplications, useJob, useMaterials, useProfile } from "@/lib/queries";
+import { useApplications, useCapabilities, useJob, useMaterials, useProfile } from "@/lib/queries";
 import type { MaterialKind } from "@/lib/types";
 import { KIND_LABEL } from "@/lib/vocab";
 import { CommandLine } from "@/components/ui/command-line";
@@ -105,6 +105,12 @@ function TailorPanel() {
 type KindFilter = "all" | MaterialKind;
 
 export function ResumeStudioPage() {
+  const caps = useCapabilities();
+  if (caps.ready && !caps.has("materials")) return <Navigate to="/" replace />;
+  return <ResumeStudio />;
+}
+
+function ResumeStudio() {
   const materials = useMaterials();
   const [kind, setKind] = useState<KindFilter>("all");
   const rows = useMemo(() => (materials.data ?? []).filter((m) => kind === "all" || m.kind === kind), [materials.data, kind]);

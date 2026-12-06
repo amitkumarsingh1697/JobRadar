@@ -20,7 +20,7 @@ export interface DiscoverState {
 export const QUICK_VIEWS: { value: QuickView; label: string; hint: string }[] = [
   { value: "top", label: "Top matches", hint: "Eligible jobs you haven't acted on, best first" },
   { value: "new", label: "New", hint: "First seen since your last visit" },
-  { value: "review", label: "Needs review", hint: "JobRadar couldn't confirm you can work there from India" },
+  { value: "review", label: "Needs review", hint: "Couldn't confirm you can work there from India" },
   { value: "saved", label: "Saved", hint: "Jobs you saved" },
   { value: "all", label: "All", hint: "Every eligible or uncertain job, including dismissed" },
 ];

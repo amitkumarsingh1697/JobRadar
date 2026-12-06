@@ -95,7 +95,7 @@ export function Inbox() {
           </Button>
         }
       >
-        Connect Gmail (read-only) and JobRadar will suggest updates when employers reply.
+        Connect Gmail (read-only) to get suggested updates when employers reply.
       </EmptyState>
     );
   if ((emails.data ?? []).length === 0)

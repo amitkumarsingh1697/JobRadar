@@ -34,6 +34,8 @@
 | API-AUTH-22 | GET | /me/usage | Usage counters and limits for the period | usr | — | READ | | both | |
 | API-AUTH-23 | GET | /plans | Public plan list with limits | pub | — | READ | | saas | |
 | API-AUTH-24 | GET | /tasks/{task_id} | Status of an async task owned by the user | usr | — | READ | | both | 404 |
+| API-AUTH-25 | GET | /brand | Product brand from `JR_BRAND_*` (name, URL, support address, bot username, whether a logo exists); PRD-MODE-006 | pub | — | READ | | both | |
+| API-AUTH-26 | GET | /brand/logo | Custom logo (PNG, JPEG or WebP) | pub | — | READ | | both | 404 |
 
 ### 1.2 Resume and candidate intelligence
 

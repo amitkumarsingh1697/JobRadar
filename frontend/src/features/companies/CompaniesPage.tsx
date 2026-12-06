@@ -108,7 +108,7 @@ export function CompaniesPage() {
             <h1 className="text-xl font-semibold">Company intelligence</h1>
             <p className="mt-0.5 text-sm text-muted">
               {tab === "suggestions"
-                ? "Companies JobRadar found that hire for your profile. Nothing is searched until you approve it."
+                ? "Companies found that hire for your profile. Nothing is searched until you approve it."
                 : tab === "watchlist"
                   ? "Companies whose job boards every search checks."
                   : "Companies you turned down. They aren't suggested again for 6 months."}

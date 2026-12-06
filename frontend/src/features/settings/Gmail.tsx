@@ -51,7 +51,7 @@ function FiltersForm({ gmail }: { gmail: GmailStatus }) {
   return (
     <form className="space-y-3 border-t border-border p-4" onSubmit={(e) => (e.preventDefault(), !daysBad && !tooMany && save.mutate())}>
       <div>
-        <Label htmlFor="gm-senders" hint="One address or domain per line, added to JobRadar's built-in list of job sites and ATS senders.">
+        <Label htmlFor="gm-senders" hint="One address or domain per line, added to the built-in list of job sites and ATS senders.">
           Extra senders to read
         </Label>
         <Textarea id="gm-senders" rows={3} value={senders} maxLength={6000} onChange={(e) => setSenders(e.target.value)} placeholder={"careers@acme.com\ngreenhouse.io"} />
@@ -97,7 +97,7 @@ export function GmailPanel() {
     onSuccess: (r) => {
       qc.setQueryData(keys.gmail, r.gmail);
       setConfirm(false);
-      toast.success("Gmail disconnected", { description: "JobRadar no longer reads your mail. Past suggestions stay." });
+      toast.success("Gmail disconnected", { description: "Your mail is no longer read. Past suggestions stay." });
     },
     onError: (e) => toast.error("Could not disconnect", { description: errorMessage(e) }),
   });
@@ -134,7 +134,7 @@ export function GmailPanel() {
     >
       <div className="space-y-4 p-4 text-sm">
         <p className="text-muted">
-          Read-only. JobRadar reads replies from employers and job sites and suggests status updates in Applications. It never sends, deletes or labels
+          Read-only. Replies from employers and job sites are read to suggest status updates in Applications. It never sends, deletes or labels
           mail.
         </p>
         {g.fingerprint && (
@@ -154,7 +154,7 @@ export function GmailPanel() {
           <div>
             <p className="text-fg">{g.fingerprint ? "Sign in to Google again from the Mac's terminal:" : "Connect from the Mac's terminal. It opens Google's sign-in page:"}</p>
             <CommandLine cmd="uv run jobradar gmail connect" />
-            <p className="mt-1.5 text-xs text-faint">Google sign-in has to happen on the computer running JobRadar, so it isn't available from this page.</p>
+            <p className="mt-1.5 text-xs text-faint">Google sign-in has to happen on the computer running the server, so it isn't available from this page.</p>
           </div>
         )}
         {connected && (
@@ -172,7 +172,7 @@ export function GmailPanel() {
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent
           title="Disconnect Gmail?"
-          description="JobRadar deletes its stored Google sign-in and stops reading mail. To connect again you'll need to run the connect command on the Mac."
+          description="The stored Google sign-in is deleted and mail is no longer read. To connect again you'll need to run the connect command on the Mac."
           footer={
             <>
               <Button variant="ghost" onClick={() => setConfirm(false)}>

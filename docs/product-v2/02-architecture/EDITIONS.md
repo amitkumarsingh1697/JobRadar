@@ -32,7 +32,7 @@ Status: **Confirmed** (DEC-12, DEC-05, 6 Dec 2026). One codebase, two editions, 
 | Settings source | `backend/.env` and `data/` on the owner's Mac | Environment variables from the platform; no `.env` files in images |
 | Secrets | `data/secrets/` (data key, Gmail client JSON, bot token encrypted in DB) | Secret manager; separate secrets per environment (dev, staging, production) |
 | Profile data | `data/profile/*.yaml` (never committed) | Database only, per user |
-| Brand | Defaults (JobRadar) | `JR_BRAND_NAME`, `JR_BRAND_URL`, `JR_BRAND_SUPPORT_EMAIL`, `JR_BRAND_BOT_USERNAME`, logo path (PRD-MODE-006) |
+| Brand | Defaults (JobRadar) | `JR_BRAND_NAME`, `JR_BRAND_URL`, `JR_BRAND_SUPPORT_EMAIL`, `JR_BRAND_BOT_USERNAME`, `JR_BRAND_LOGO_PATH` (PRD-MODE-006; public `GET /api/v1/brand`) |
 | Database | Local PostgreSQL in Docker | Managed PostgreSQL |
 
 A personal configuration value is never read in SaaS mode and vice versa; `bootstrap.py` validates at start-up that no personal-only setting (for example a Gmail client file path) is present when `JR_MODE=saas`.

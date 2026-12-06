@@ -38,6 +38,8 @@ from jobradar.application.refs import short
 from jobradar.application.schedules import PRESETS
 from jobradar.application.worker import TaskView
 from jobradar.bootstrap import Services
+from jobradar.config.brand import DEFAULT_NAME as DEFAULT_BRAND
+from jobradar.config.brand import brand_from
 from jobradar.config.settings import Mode
 from jobradar.domain.postings import places_summary, posting_place
 from jobradar.domain.tracker import AppStatus
@@ -96,10 +98,10 @@ def commands_for(mode: Mode) -> list[tuple[str, str]]:
     ]
 
 
-def help_text(mode: Mode) -> str:
+def help_text(mode: Mode, brand: str = DEFAULT_BRAND) -> str:
     return "\n".join(
         [
-            "JobRadar commands:",
+            f"{brand} commands:",
             *[f"/{c} - {d}" for c, d in commands_for(mode)],
             "",
             "Status: /shortlisted, /applied, /interview, /offer, /rejected, /skipped, /withdrawn"
@@ -141,6 +143,7 @@ class Dispatcher:
     def __init__(self, services: Services, clock: Callable[[], float] = time.monotonic) -> None:
         self.s = services
         self.mode = services.settings.mode
+        self.brand = brand_from(services.settings).name
         self._clock = clock
         self._stranger_seen: dict[int, float] = {}
         self._pending_urls: dict[str, str] = {}
@@ -199,13 +202,15 @@ class Dispatcher:
             return []
         if phrase is None:
             return [
-                Action("send", chat_id, "This code is not valid. Create a new one in JobRadar.")
+                Action(
+                    "send", chat_id, f"This code is not valid. Create a new one in {self.brand}."
+                )
             ]
         return [
             Action(
                 "send",
                 chat_id,
-                "Pairing request received. Confirm it in JobRadar (web page or "
+                f"Pairing request received. Confirm it in {self.brand} (web page or "
                 f"`jobradar telegram pair`).\nCheck phrase: {phrase}",
             )
         ]
@@ -245,8 +250,10 @@ class Dispatcher:
 
     def _handlers(self) -> dict[str, Callable[[_Ctx, str], None]]:
         return {
-            "start": lambda c, a: c.say("Linked to JobRadar. " + help_text(self.mode)),
-            "help": lambda c, a: c.say(help_text(self.mode)),
+            "start": lambda c, a: c.say(
+                f"Linked to {self.brand}. " + help_text(self.mode, self.brand)
+            ),
+            "help": lambda c, a: c.say(help_text(self.mode, self.brand)),
             "status": self._status,
             "dashboard": self._status,
             "run": self._run,
@@ -284,7 +291,7 @@ class Dispatcher:
                 self._pending_urls.clear()
             self._pending_urls[key] = text
             ctx.say(
-                "Add this job to JobRadar?",
+                f"Add this job to {self.brand}?",
                 [[{"text": "Add job", "callback_data": f"in:{key}"},
                   {"text": "Watch as company", "callback_data": f"ic:{key}"}]],
             )  # fmt: skip
@@ -307,7 +314,7 @@ class Dispatcher:
         for a in apps:
             counts[a.status] = counts.get(a.status, 0) + 1
         companies = self.s.discovery.counts_by_status()
-        lines = ["JobRadar"]
+        lines = [self.brand]
         if runs:
             r = runs[0]
             lines.append(f"Last run: {r.status}, {_when(r.finished_at or r.created_at)}")
@@ -581,7 +588,7 @@ class Dispatcher:
         ctx.say(
             f"Opening the {view.ats.title()} application form for {view.job_title} at "
             f"{view.company} in a browser window on your Mac. I'll message you when it's "
-            "filled. JobRadar never submits: you check the form and press Submit yourself."
+            f"filled. {self.brand} never submits: you check the form and press Submit yourself."
         )
 
     # ---------------------------------------------------------------- tracker
@@ -818,7 +825,9 @@ class Dispatcher:
 
     def _unlink(self, ctx: _Ctx, args: str) -> None:
         self.s.telegram.unlink(ctx.actor)
-        ctx.say("Unlinked. This chat no longer has access. Pair again from JobRadar to relink.")
+        ctx.say(
+            f"Unlinked. This chat no longer has access. Pair again from {self.brand} to relink."
+        )
 
     # -------------------------------------------------------------- callbacks
 

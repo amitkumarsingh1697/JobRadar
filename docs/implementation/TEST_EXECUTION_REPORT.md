@@ -80,3 +80,26 @@ The persist and verify stages handle jobs one at a time, which is why this is sl
 | Failure | Root cause | Fix |
 |---|---|---|
 | SaaS leg: 36 tests failed after the boundary landed | Gmail, apply-assist, materials and own-bot tests ran in SaaS mode, where those features are now correctly absent | These suites are the personal edition's (EDITIONS §2.4, TC-MODE-04): marked `personal`, which pins `JR_MODE=self_hosted` for them in every leg. The boundary itself is tested separately in SaaS mode |
+
+## M1.2 — 6 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,222 passed**, 0 failed (after the fixes below) | 250 s |
+| pytest, `JR_MODE=saas` | **1,222 passed**, 0 failed (after the fixes below) | 249 s |
+| New: `unit/test_brand.py` | 21 passed | Defaults, every value from settings and from `JR_BRAND_*` variables, 11 invalid values fall back and are reported, warning vs error by mode, logo type/size/content checks |
+| New: `integration/test_brand.py` | 7 passed | Public `/brand` before sign-in, page title on `/` and SPA routes, `/auth/me` brand, logo served with its type and `nosniff`, markup in the name never reaches the page, bot `/help`, `/status` and link prompt use the brand, defaults unchanged |
+| Frontend: tsc, eslint, vitest, build | Pass; **19 tests** (+5 `capabilities.test.ts`) | Committed build regenerated |
+| Browser check (Playwright, Chromium) | Pass | Self-hosted and a SaaS-configured test server side by side: titles, sign-in brand, nav items, settings sections, redirects of personal-only pages; the only API error was the expected 401 from `/auth/me` before sign-in |
+
+### Failures and fixes during M1.2
+
+| Failure | Root cause | Fix |
+|---|---|---|
+| `test_fills_waits_for_the_owner_and_records_everything` (both legs) | The test looked for the old wording "did not submit" | Test updated to the new wording "Nothing was submitted"; behaviour unchanged |
+| `test_bad_brand_is_a_warning_when_self_hosted_and_an_error_in_saas` (SaaS leg) | The self-hosted half read the ambient `JR_MODE=saas` | The test pins `Mode.SELF_HOSTED` |
+| `test_create_is_encrypted_private_and_verifiable` (self-hosted leg, once) | Both legs ran at the same time on one PostgreSQL server; the other leg's backup check briefly had its own `jobradar_verify_*` database | Not a code fault: rerun alone, passed. CI runs each leg on its own server |
+
+All three were rerun in both modes: 43 passed each.
+

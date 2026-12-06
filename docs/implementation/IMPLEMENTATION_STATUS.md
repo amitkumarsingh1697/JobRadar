@@ -9,7 +9,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | Milestone | Phase | Objective | Status |
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
-| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1 complete (§4); M1.2–M1.5 planned (§5) |
+| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1 and M1.2 complete (§4, §5); M1.3–M1.5 planned (§6) |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | Not started |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
@@ -78,7 +78,7 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | API changes | `/auth/me` gains `mode` and `capabilities` (additive). New error code use: `404 not_available_in_mode` (already in API_ERROR_CATALOG). Sign-out now also sets a fresh `jr_csrf` cookie |
 | Tests | 1,194 passed in each mode (+46 since M0); domain + application coverage 95 % |
 | Security | No open critical/high. F-4..F-7 apply to SaaS sign-in only and block it until fixed (M1.5) |
-| Remaining | Brand settings and SPA navigation from capabilities (M1.2) |
+| Remaining | Brand settings and SPA navigation from capabilities (done in M1.2, §5) |
 
 ### Gate status
 
@@ -90,11 +90,34 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | D Documentation | Pass | Review document, SECURITY_ARCHITECTURE update, traceability, status, test report, changelog |
 | E Operational | Pass | No migration; Mac deploy is pull and restart; the owner signs in once to upgrade the hash (DEPLOYMENT_RUNBOOK) |
 
-## 5. Plan for the rest of M1 (V2-1)
+## 5. M1.2 — Brand settings and navigation from capabilities
+
+| | |
+|---|---|
+| Objective | Make the brand configuration, not code (DEC-05.1, PRD-MODE-006), and build the web app's navigation from what the edition offers (PRD-MODE-005) |
+| Backlog items | EB-014 (Tests Passing); EB-013 (Tests Passing for the API, bot and web app; the Playwright `personal` extra waits for the SaaS image in M4) |
+| Implemented | `config/brand.py`: `JR_BRAND_NAME`, `_URL`, `_SUPPORT_EMAIL`, `_BOT_USERNAME`, `_LOGO_PATH`, each checked (name without markup, https URL, email, Telegram bot username, PNG/JPEG/WebP logo up to 256 KB checked by content, no SVG). A bad value falls back to the default; `config check` reports it (warning self-hosted, error SaaS). The brand reaches the tab title (escaped, server-side), sign-in page, sidebar, bot replies and `/help`, Telegram link/test messages, run reports and the OpenAPI title. Public `GET /brand` and `GET /brand/logo`; `/auth/me` returns `brand`. The SPA reads capabilities from `/auth/me`: sidebar, mobile bar, command palette, shortcuts, settings sections, Email updates tab, Resume Studio, tailored documents and apply assist appear only when offered; their queries are not even sent otherwise. Messages that needlessly named the product were reworded neutrally |
+| Files changed | Backend: `config/brand.py` (new), `config/settings.py`, `config/validation.py`, `application/capabilities.py` (core routes), `application/exports.py`, wording in `apply_assist.py`, `discovery.py`, `intake.py`, `runs.py`; `bootstrap.py`, `interfaces/api/app.py`, `interfaces/telegram/handlers.py`, `interfaces/cli/main.py`. Frontend: `lib/capabilities.ts` (new), `lib/queries.ts`, `lib/types.ts`, `components/shell/*`, pages that hold personal-only parts; committed build. Tests: `unit/test_brand.py`, `integration/test_brand.py`, `src/lib/capabilities.test.ts` (new) |
+| Database changes | None |
+| API changes | Additive: `GET /api/v1/brand`, `GET /api/v1/brand/logo` (public, no personal data), `brand` in `/auth/me` |
+| Tests | 1,222 passed in each mode (+28); frontend 19 tests (+5); browser check of both editions (below) |
+| Security | Brand values are validated and escaped; logo limited to raster types checked by magic bytes and served with `nosniff` and the strict CSP; the public endpoint exposes only brand fields |
+| Remaining | Mode-specific copy in Settings → Account (Mac terminal commands) is reworked with SaaS accounts in M1.5 |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | TC-MODE-07: brand in API, page title, bot, alerts, reports (`test_brand.py`). Browser check: self-hosted shows all 7 nav items, 7 settings sections, Email updates; SaaS (served with a test build, still refused by `config check`) shows 6 nav items without Resume Studio, 5 settings sections, and redirects `/resumes`, `/settings/apply`, `/applications/inbox`, with no request to a personal-only endpoint |
+| B Quality | Pass | Full suite in both modes, ruff, format, mypy strict, import contracts, tsc, eslint, vitest, build |
+| C Security | Pass | Input validation and fallback for every brand value; no new private data exposed; boundary still enforced server-side |
+| D Documentation | Pass | README and `.env.example` brand rows, status, traceability, test report, changelog, runbook |
+| E Operational | Pass | No migration, no required setting; defaults identical to today; Mac deploy is pull and restart |
+
+## 6. Plan for the rest of M1 (V2-1)
 
 | Step | Scope | Database |
 |---|---|---|
-| M1.2 | Brand configuration `JR_BRAND_*` in web, bot and messages (EB-014); SPA navigation built from `/auth/me` capabilities (EB-013 remainder) | None |
 | M1.3 | Identity foundation: `app_user`, identities, sessions moved to users, consents, audit extension; the owner becomes user 1 (EB-015) | 0011, 0012 (expand) |
 | M1.4 | `UserScope` repositories, RLS and DB roles, ADR-V2-019 renames, `db verify-v2`; rehearsal on the synthetic 20k database; Mac upgrade with a verified backup and 48 h observation (EB-015, EB-016, EB-018) | 0013, 0014 |
 | M1.5 | SaaS registration, verification, reset and sessions behind `JR_MODE=saas`, after closing review findings F-4..F-7 (EB-017) | Within 0011 tables |

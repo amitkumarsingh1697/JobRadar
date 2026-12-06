@@ -8,10 +8,12 @@ the CLI and (later) Telegram behave the same.
 
 from __future__ import annotations
 
+import re
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from html import escape
 from pathlib import Path as FsPath
 from typing import Annotated, Any
 
@@ -19,7 +21,7 @@ import structlog
 from fastapi import Depends, FastAPI, Path, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -36,6 +38,7 @@ from jobradar.application.identity import IdentityProvider
 from jobradar.application.runs import JobFilters
 from jobradar.application.schedules import PRESETS
 from jobradar.bootstrap import Services
+from jobradar.config.brand import brand_from
 
 API = "/api/v1"
 SESSION_COOKIE = "jr_session"
@@ -199,8 +202,9 @@ def create_app(services: Services) -> FastAPI:
         else settings.api_host not in ("127.0.0.1", "localhost", "::1")
     )
 
+    brand = brand_from(settings)
     app = FastAPI(
-        title="JobRadar",
+        title=brand.name,
         version="0.4.0",
         docs_url=None,  # Swagger UI needs a CDN script, which the CSP forbids
         redoc_url=None,
@@ -366,11 +370,29 @@ def create_app(services: Services) -> FastAPI:
         )
         return response
 
+    # ----------------------------------------------------------------- brand
+
+    @app.get(f"{API}/brand")
+    def brand_info() -> dict[str, Any]:
+        """Public: the sign-in page shows the product name before anyone signs in."""
+        return {"brand": brand.public()}
+
+    @app.get(f"{API}/brand/logo")
+    def brand_logo() -> Response:
+        if brand.logo_path is None or brand.logo_type is None:
+            raise ApiError(404, "not_found", "No custom logo is configured.")
+        try:
+            data = brand.logo_path.read_bytes()
+        except OSError as exc:
+            raise ApiError(404, "not_found", "The logo file cannot be read.") from exc
+        return Response(data, media_type=brand.logo_type)
+
     @app.get(f"{API}/auth/me")
     def me(session: Owner) -> dict[str, Any]:
         return {
             "session": jsonable_encoder(session),
             "mode": mode.value,
+            "brand": brand.public(),
             "capabilities": [
                 {"key": c.key, "layer": c.layer.value} for c in capabilities.offered(mode)
             ],
@@ -726,7 +748,7 @@ def create_app(services: Services) -> FastAPI:
     def telegram_confirm(pairing_id: uuid.UUID, session: Owner) -> dict[str, Any]:
         link = services.telegram.confirm(actor(session), str(pairing_id))
         services.notifications.text(
-            f"linked:{pairing_id}", "✅ Linked to JobRadar. Send /help to see what I can do."
+            f"linked:{pairing_id}", f"✅ Linked to {brand.name}. Send /help to see what I can do."
         )
         return {"linked": jsonable_encoder(link)}
 
@@ -744,7 +766,7 @@ def create_app(services: Services) -> FastAPI:
         if services.telegram.linked() is None:
             raise ApiError(409, "conflict", "No Telegram account is linked yet.")
         services.notifications.text(
-            f"test:{uuid.uuid4().hex[:8]}", "🔔 Test message from JobRadar."
+            f"test:{uuid.uuid4().hex[:8]}", f"🔔 Test message from {brand.name}."
         )
         return {"queued": True}
 
@@ -834,18 +856,24 @@ def create_app(services: Services) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+    def page() -> HTMLResponse:
+        # The one server-side substitution: the tab title carries the brand (escaped).
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        title = f"<title>{escape(brand.name)}</title>"
+        return HTMLResponse(re.sub(r"<title>[^<]*</title>", lambda _: title, html, count=1))
+
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
-    def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+    def index() -> HTMLResponse:
+        return page()
 
     # The web app routes in the browser (/jobs/<id>, /applications, ...): any other
     # page path gets the same page. API and static paths keep their own 404s.
-    @app.api_route("/{page:path}", methods=["GET", "HEAD"], include_in_schema=False)
-    def spa(page: str) -> FileResponse:
-        first = page.split("/", 1)[0]
-        if first in ("api", "static") or "." in page.rsplit("/", 1)[-1]:
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def spa(path: str) -> HTMLResponse:
+        first = path.split("/", 1)[0]
+        if first in ("api", "static") or "." in path.rsplit("/", 1)[-1]:
             raise ApiError(404, "not_found", "Not found.")
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+        return page()
 
     return app
 

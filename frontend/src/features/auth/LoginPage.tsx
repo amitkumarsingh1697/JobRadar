@@ -1,14 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
-import { RadarMark } from "@/components/shell/Sidebar";
+import { BrandMark } from "@/components/shell/Sidebar";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
-import { keys, useSession } from "@/lib/queries";
+import { keys, useBrand, useSession } from "@/lib/queries";
 
 export function LoginPage() {
   const session = useSession();
+  const brand = useBrand();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -51,8 +52,8 @@ export function LoginPage() {
     <div className="grid min-h-full place-items-center px-4 py-12">
       <div className="w-full max-w-[360px]">
         <div className="mb-8 flex items-center gap-2.5">
-          <RadarMark className="size-7" />
-          <span className="text-lg font-semibold tracking-tight">JobRadar</span>
+          <BrandMark className="size-7" />
+          <span className="text-lg font-semibold tracking-tight">{brand.name}</span>
         </div>
         <h1 className="text-xl font-semibold">Sign in</h1>
         <p className="mt-1 text-sm text-muted">Private to the owner of this machine.</p>
@@ -82,7 +83,7 @@ export function LoginPage() {
             Sign in
           </Button>
         </form>
-        <p className="mt-8 text-xs text-faint">JobRadar never applies for you. Every status change is yours.</p>
+        <p className="mt-8 text-xs text-faint">{brand.name} never applies for you. Every status change is yours.</p>
       </div>
     </div>
   );

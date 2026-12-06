@@ -351,6 +351,7 @@ Settings come from environment variables with the `JR_` prefix, or from `backend
 |---|---|---|
 | `JR_MODE` | `self_hosted` | Edition. `saas` is refused until the multi-user work lands |
 | `JR_ENV` | `production` | `development`, `test`, `staging` or `production` (labels logs; SaaS checks are stricter outside development) |
+| `JR_BRAND_NAME`, `JR_BRAND_URL`, `JR_BRAND_SUPPORT_EMAIL`, `JR_BRAND_BOT_USERNAME`, `JR_BRAND_LOGO_PATH` | `JobRadar`, empty | Product name, links and logo shown in the web app, bot replies, alerts and reports. A value that fails its check falls back to the default and `jobradar config check` names it |
 | `JR_DATABASE_URL` | — | PostgreSQL connection URL (required) |
 | `JR_DATA_DIR` | `data` | Exports, materials, backups and secrets |
 | `JR_API_HOST` / `JR_API_PORT` | `127.0.0.1` / `8765` | Where the web server listens |

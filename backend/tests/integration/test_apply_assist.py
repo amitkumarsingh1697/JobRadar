@@ -162,7 +162,7 @@ def test_fills_waits_for_the_owner_and_records_everything(setup: Setup) -> None:
     resume_field = next(f for f in plan.fields if f.key == "resume")
     assert Path(resume_field.value).name == "Asha-Example-Resume.docx"
     assert Path(resume_field.value).is_file()
-    assert any("did not submit" in text for _, text in setup.sent)
+    assert any("Nothing was submitted" in text for _, text in setup.sent)
     assert setup.files == [f"apply-assist/{view.id}.png"]
     assert svc.screenshot_path(view.id).read_bytes().startswith(b"\x89PNG")
     with setup.sessions() as s:

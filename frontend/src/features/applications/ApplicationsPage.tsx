@@ -1,6 +1,6 @@
 import { AlertCircle, KanbanSquare, Rows3, Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { readLocal, writeLocal } from "@/lib/local";
-import { useApplications, usePendingEmails } from "@/lib/queries";
+import { useApplications, useCapabilities, usePendingEmails } from "@/lib/queries";
 import type { AppStatus } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
 import { ACTIVE_STATUSES, STATUS_LABEL, stageOf } from "@/lib/vocab";
@@ -40,6 +40,7 @@ export function ApplicationsPage() {
   const [params, setParams] = useSearchParams();
   const apps = useApplications();
   const emails = usePendingEmails();
+  const caps = useCapabilities();
   const now = useNow();
   const [view, setViewState] = useState<View>(() => (params.get("view") as View) || (readLocal("apps.view") as View) || "board");
   const [q, setQ] = useState("");
@@ -68,6 +69,8 @@ export function ApplicationsPage() {
     return true;
   });
   const dueCount = tracked.filter(isDue).length;
+
+  if (inbox && caps.ready && !caps.has("gmail_sync")) return <Navigate to="/applications" replace />;
 
   let body: React.ReactNode;
   if (inbox) body = <Inbox />;
@@ -109,10 +112,12 @@ export function ApplicationsPage() {
           <TabLink to="/applications" active={!inbox}>
             Pipeline <span className="tabular text-xs text-faint">{tracked.length}</span>
           </TabLink>
-          <TabLink to="/applications/inbox" active={inbox}>
-            Email updates
-            {(emails.data?.length ?? 0) > 0 && <span className="tabular rounded-full bg-warning/15 px-1.5 text-xs font-semibold text-warning">{emails.data?.length}</span>}
-          </TabLink>
+          {caps.has("gmail_sync") && (
+            <TabLink to="/applications/inbox" active={inbox}>
+              Email updates
+              {(emails.data?.length ?? 0) > 0 && <span className="tabular rounded-full bg-warning/15 px-1.5 text-xs font-semibold text-warning">{emails.data?.length}</span>}
+            </TabLink>
+          )}
         </div>
       </div>
       {!inbox && tracked.length > 0 && (

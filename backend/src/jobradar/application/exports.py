@@ -112,9 +112,12 @@ def safe_cell(value: Any) -> Any:
 
 
 class ExportService:
-    def __init__(self, sessions: sessionmaker[Session], data_dir: Path) -> None:
+    def __init__(
+        self, sessions: sessionmaker[Session], data_dir: Path, brand_name: str = "JobRadar"
+    ) -> None:
         self._sessions = sessions
         self._dir = data_dir
+        self._brand = brand_name
 
     def rows(self, filters: ExportFilters) -> list[dict[str, Any]]:
         filters.validate()
@@ -247,7 +250,7 @@ class ExportService:
                     key = r.split(" (")[0]
                     reject_reasons[key] = reject_reasons.get(key, 0) + 1
             lines = [
-                f"# JobRadar run report — {run.created_at:%Y-%m-%d %H:%M} UTC",
+                f"# {self._brand} run report — {run.created_at:%Y-%m-%d %H:%M} UTC",
                 "",
                 f"- Run: `{run.id}`",
                 f"- Status: **{run.status}**"

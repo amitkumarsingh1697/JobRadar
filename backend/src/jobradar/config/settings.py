@@ -115,6 +115,21 @@ class Settings(BaseSettings):
     )
     log_level: str = "INFO"
     log_json: bool = False
+    # Brand (PRD-MODE-006, DEC-05.1): names and addresses shown to people, never code.
+    brand_name: str = Field(
+        default="JobRadar",
+        description="Product name in the web app, bot replies, alerts and reports.",
+    )
+    brand_url: str = Field(default="", description="Public https URL of the product, if any.")
+    brand_support_email: str = Field(default="", description="Support address shown to users.")
+    brand_bot_username: str = Field(
+        default="",
+        description="Official Telegram bot username (SaaS). Self-hosted uses the owner's bot.",
+    )
+    brand_logo_path: Path | None = Field(
+        default=None,
+        description="PNG, JPEG or WebP logo (max 256 KB). Default: the built-in mark.",
+    )
 
 
 @lru_cache(maxsize=1)

@@ -1394,7 +1394,7 @@ class DiscoveryService:
             raise ValidationFailedError(f"URL not allowed: {exc}") from exc
         if domain := restricted_domain(url):
             raise ValidationFailedError(
-                f"{domain} does not allow automated access, so JobRadar will not use it"
+                f"{domain} does not allow automated access, so it will not be used"
             )
         board = detect_ats(url)
         domain = registrable_domain(url)

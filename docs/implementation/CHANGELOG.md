@@ -2,6 +2,20 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M1.2 — Brand settings and capability-based navigation (6 Dec 2026)
+
+### Added
+- `JR_BRAND_NAME`, `JR_BRAND_URL`, `JR_BRAND_SUPPORT_EMAIL`, `JR_BRAND_BOT_USERNAME`, `JR_BRAND_LOGO_PATH`: the product name and logo in the web app (sign-in page, sidebar, tab title), bot replies, Telegram alerts and run reports come from configuration.
+- Public `GET /api/v1/brand` and `GET /api/v1/brand/logo`; `/auth/me` also returns `brand`.
+- `jobradar config check` checks brand values (warning when self-hosted, error in SaaS); a bad value falls back to the default, never reaching a page.
+- The web app's navigation, settings sections, Email updates tab, Resume Studio, tailored documents and apply assist are shown only when `/auth/me` offers their capability.
+
+### Changed
+- A few messages no longer name the product where it added nothing (for example "it will not be used" instead of "JobRadar will not use it"). Meaning unchanged.
+
+### Unchanged
+- No migration. With no `JR_BRAND_*` set, everything reads "JobRadar" exactly as before, and the personal edition shows every page it showed before.
+
 ## M1.1 — Auth review and edition boundary (6 Dec 2026)
 
 ### Security

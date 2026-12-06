@@ -31,6 +31,7 @@ curl -s http://127.0.0.1:8765/readyz  # {"status":"ready",...}
 |---|---|
 | M0 | Pull and restart only (no migration, no new setting needed; defaults keep `JR_MODE=self_hosted`). `jobradar doctor` gains a "Config" line, and `/readyz` now also checks the schema |
 | M1.1 | Pull and restart only. The next web sign-in rewrites the stored password hash with the stronger parameters (same password). Existing sessions stay valid |
+| M1.2 | Pull and restart only. No new setting is needed: without `JR_BRAND_*` the app is still "JobRadar". The web build is committed, so no `npm` step on the Mac |
 
 ## 2. SaaS — not deployable yet
 

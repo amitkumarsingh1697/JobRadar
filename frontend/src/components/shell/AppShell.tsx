@@ -7,8 +7,8 @@ import { useProfile, useSession } from "@/lib/queries";
 import { CommandPalette } from "./CommandPalette";
 import { Header } from "./Header";
 import { MobileNav } from "./MobileNav";
-import { PRIMARY_NAV, SETTINGS_NAV } from "./nav";
-import { RadarMark, Sidebar } from "./Sidebar";
+import { useNav } from "./nav";
+import { BrandMark, Sidebar } from "./Sidebar";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 
 function isTyping(target: EventTarget | null): boolean {
@@ -20,7 +20,7 @@ function isTyping(target: EventTarget | null): boolean {
 function SplashScreen() {
   return (
     <div className="grid h-full place-items-center" aria-busy>
-      <RadarMark className="size-8 animate-pulse" />
+      <BrandMark className="size-8 animate-pulse" />
     </div>
   );
 }
@@ -35,6 +35,7 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const pendingG = useRef<number | null>(null);
+  const nav = useNav().all;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -52,7 +53,7 @@ export function AppShell() {
       if (pendingG.current !== null) {
         window.clearTimeout(pendingG.current);
         pendingG.current = null;
-        const dest = [...PRIMARY_NAV, SETTINGS_NAV].find((n) => n.key === e.key.toLowerCase());
+        const dest = nav.find((n) => n.key === e.key.toLowerCase());
         if (dest) {
           e.preventDefault();
           navigate(dest.to);
@@ -63,13 +64,13 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate]);
+  }, [navigate, nav]);
 
   if (session.isPending) return <SplashScreen />;
   if (session.isError) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
 
   const approved = profile.data?.find((p) => p.status === "approved") ?? profile.data?.[0];
-  const ownerName = approved?.name?.trim() || "Owner";
+  const ownerName = approved?.name?.trim() || session.data?.username || "Owner";
 
   const signOut = async () => {
     await api.del("/auth/session").catch(() => undefined);
@@ -89,7 +90,7 @@ export function AppShell() {
       </a>
       <Sidebar collapsed={collapsed} onToggle={toggle} ownerName={ownerName} onSignOut={signOut} onShortcuts={() => setHelpOpen(true)} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header onSearch={() => setPaletteOpen(true)} mobileBrand={<RadarMark />} />
+        <Header onSearch={() => setPaletteOpen(true)} mobileBrand={<BrandMark />} />
         <main id="main" className="min-h-0 flex-1 overflow-y-auto pb-16 md:pb-0">
           <Outlet />
         </main>
