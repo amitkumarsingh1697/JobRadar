@@ -259,3 +259,15 @@ Recorded as an addition; the review evidence above is unchanged.
 
 Backlog: EB-073, EB-074 and EB-075 updated. EB-076 (generated-document filters) remains pending.
 
+### 10.7 Interim visibility fix for "+N similar" (Amit, 6 Dec 2026, DEC-10.10)
+
+This is recorded as an addition. The review evidence above, including finding D6, is unchanged.
+
+- **Approved:** the Mac app replaces the bare "+N similar" count with "Also listed in …". Every other posting with the same company and title is listed with its own id, place, source, links, eligibility and tracker status, on the web and in Telegram (`/others`).
+- **Conditions:**
+  - each posting keeps its own identity and is never redirected;
+  - several postings in one city, remote and unknown locations are handled explicitly;
+  - web and Telegram show the same postings, and Telegram output is paged;
+  - `similar_ids` is kept;
+  - tests cover each case.
+- **Scope:** the approval covers implementation, not deployment. This is temporary; EB-074 in V2-4 is the final implementation of D6.

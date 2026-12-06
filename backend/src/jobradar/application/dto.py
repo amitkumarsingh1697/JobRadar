@@ -75,6 +75,27 @@ class RunView:
 
 
 @dataclass(frozen=True, slots=True)
+class OtherPostingView:
+    """Another stored posting with the same company and title as a listed job.
+
+    Interim (DEC-10.10): the list groups by company + title only, so these may be
+    separate openings. They are never treated as duplicates; each keeps its own
+    id, links, eligibility and tracker status. EB-074 (V2-4) replaces this.
+    """
+
+    id: str
+    place: str
+    locations: list[str]
+    remote_type: str
+    sources: list[str]
+    url: str
+    apply_url: str | None
+    eligibility: str
+    application_status: str | None
+    priority: float | None
+
+
+@dataclass(frozen=True, slots=True)
 class JobView:
     id: str
     title: str
@@ -94,7 +115,8 @@ class JobView:
     india_eligibility: str = "unknown"
     location_tier: int | None = None
     verification_state: str = "unverified"
-    # Other open postings with the same company and title (grouped listings only).
+    # Other postings with the same company and title folded under this entry (grouped
+    # listings only). Kept for older consumers; other_postings carries the details.
     similar_ids: list[str] = field(default_factory=list)
     # The owner's tracker status for this job, if any (None = not tracked).
     application_status: str | None = None
@@ -102,6 +124,10 @@ class JobView:
     experience_max: float | None = None
     seniority: str = "unknown"
     employment_type: str | None = None
+    # Interim (DEC-10.10): every other stored posting with the same company and title,
+    # best first, capped at OTHER_POSTINGS_CAP; other_postings_total is the full count.
+    other_postings: list[OtherPostingView] = field(default_factory=list)
+    other_postings_total: int = 0
 
 
 @dataclass(frozen=True, slots=True)

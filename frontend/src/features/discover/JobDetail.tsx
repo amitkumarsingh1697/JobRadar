@@ -20,6 +20,7 @@ import { locationFit, matchBand, sourceLabel } from "@/lib/vocab";
 import { AnalysisTab } from "./AnalysisTab";
 import { DescriptionTab } from "./DescriptionTab";
 import { JobActions } from "./JobActions";
+import { OtherPostings } from "./OtherPostings";
 
 type Tab = "analysis" | "description" | "application";
 
@@ -109,6 +110,7 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
         <div className="mt-4">
           <JobActions job={job} onGenerate={() => setTab("application")} />
         </div>
+        <OtherPostings job={job} />
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex min-h-0 flex-1 flex-col">
