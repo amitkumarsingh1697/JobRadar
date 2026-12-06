@@ -1,6 +1,6 @@
 # Critical Acceptance Scenarios
 
-> AT-01…AT-30 are the brief's required scenarios; AT-31…AT-36 add scenarios this design depends on (self-hosted continuity, interface parity, search-now semantics, export, probabilistic wording, rate limits). Severity if failed: **S1** blocks release, **S2** blocks the gate unless waived by the product owner in writing, **S3** fix in next release. Automation: **Auto-CI** (every PR), **Auto-nightly**, **Manual** (documented script + evidence). Test data is synthetic; fixtures never contain real personal data.
+> AT-01…AT-30 are the brief's required scenarios; AT-31…AT-38 add scenarios this design depends on (self-hosted continuity, interface parity, run-discovery semantics, export, probabilistic wording, rate limits, duplicate-logic migration, salary display consistency). Severity if failed: **S1** blocks release, **S2** blocks the gate unless waived by the product owner in writing, **S3** fix in next release. Automation: **Auto-CI** (every PR), **Auto-nightly**, **Manual** (documented script + evidence). Test data is synthetic; fixtures never contain real personal data.
 > Each scenario maps to requirements in the [TRACEABILITY_MATRIX](TRACEABILITY_MATRIX.md) and to detailed cases in the [TEST_PLAN](TEST_PLAN.md).
 
 ### AT-01 New user registers and completes onboarding
@@ -83,8 +83,8 @@
 - **Severity:** S1 · **Automation:** Auto-CI
 
 ### AT-15 Salary keeps original currency and converts to USD correctly
-- **Test data:** "€85,000–€105,000 per year base" first seen 2027-02-03; fixture FX 1 USD = 0.9239 EUR dated 2027-02-02; "₹45–60 LPA"; "$70/hour contract"; "AED 30,000 per month".
-- **Expected:** EUR row: original kept, USD 92,001.30–113,648.66 (rounded to cents, half-even), rate/date/source stored; INR annual 4.5M–6.0M INR converted with that day's INR rate; hourly annualized 145,600 labelled contract; AED via peg 3.6725 → USD 98,025.87 annual (360,000 / 3.6725).
+- **Test data:** "€85,000–€105,000 per year base" first seen 2027-02-03; fixture FX 1 USD = 0.9239 EUR dated 2027-02-02; "₹45–60 LPA"; "US$70/hour contract"; "AED 30,000 per month"; "$150k–190k" on a job located in the US with no currency code.
+- **Expected:** EUR row: original kept, USD 92,001.30–113,648.66 (rounded to cents, half-even), rate/date/source stored; INR annual 4.5M–6.0M INR converted with that day's INR rate; hourly annualized 145,600 labelled contract; AED via peg 3.6725 → USD 98,025.87 annual (360,000 / 3.6725). The bare-"$" posting gets `currency=NULL`, "Currency not disclosed", no conversion and `not_comparable` (location is not used, PRD-SALARY-010).
 - **Severity:** S1 · **Automation:** Auto-CI
 
 ### AT-16 Undisclosed salary remains unknown
@@ -186,4 +186,14 @@
 
 ### AT-36 Abuse limits enforced
 - **Expected:** Login, registration, upload, search-now, export and webhook limits per API_CONVENTIONS §7 return 429 with headers; limits hold across 2 API instances (shared counter).
+- **Severity:** S1 · **Automation:** Auto-CI
+
+### AT-37 Duplicate logic migration keeps separate openings separate
+- **Steps:** Upgrade a v1 fixture containing jobs grouped by the v1 company-and-title rule (same title in Pune and Berlin; two true duplicates on Greenhouse and the careers page with the same requisition id); open Jobs on the web and `/top` in Telegram.
+- **Expected:** No v1 group becomes a merge; Pune and Berlin are two jobs with their own locations and no duplicate label; the true duplicates show as one job "Also posted 1 more time" with both postings and links; no "+N similar" label remains on web or bot (PRD-JOB-012).
+- **Severity:** S1 · **Automation:** Auto-CI
+
+### AT-38 Salary shown the same way on web and Telegram, with safe comparisons
+- **Test data:** Jobs with: ₹20–25 LPA; €85k–105k per year; €85k–105k with no period; "$150k" with no currency code; no salary; "negotiable". User floor $100k / year.
+- **Expected:** Web card, job detail, digest and Telegram card show identical salary strings from the shared formatter: source amount first, conversion separate and labelled approximate with rate date; "Pay period unknown" and "Currency not disclosed" shown and never converted; those jobs are "Not comparable" (not "Below your salary expectation"), stay visible, are excluded from bands and floor checks, and are never ineligible because of salary; band filter results state whether each job matched on source or converted salary (PRD-SALARY-006, -008, -009, -010).
 - **Severity:** S1 · **Automation:** Auto-CI

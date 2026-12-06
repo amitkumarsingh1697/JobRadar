@@ -199,6 +199,7 @@
 | TC-DEDUP-05 | Integration | positive | Merge moves user saves/applications; split restores | PRD-JOB-007 |
 | TC-DEDUP-06 | E2E | positive | Merged job shows 'Also posted 2 more times'; expanding lists each posting with source, link, location, first seen and last verified; each link opens | PRD-JOB-012 |
 | TC-DEDUP-07 | Integration | negative | Same title in a different city is never labelled a duplicate; an unconfirmed fuzzy match is labelled 'Possible duplicate' with its reason and appears under Needs verification | PRD-JOB-012 |
+| TC-DEDUP-08 | Integration | positive | v1 → v2 upgrade on a fixture with v1 title groups: no group becomes a merge; jobs in different cities stay separate jobs with their own locations | PRD-JOB-012 |
 
 #### LIFE
 
@@ -230,6 +231,7 @@
 | TC-MATCH-08 | Integration | positive | Profile confirm → matches rescored within SLO in test harness | PRD-PROFILE-004 |
 | TC-MATCH-09 | Integration | positive | Preference change recomputes eligibility/fit without relevance recompute | PRD-PREF-006 |
 | TC-MATCH-16 | Unit | positive | Explanation separates missing requirements from unverified ones; band is the primary label and the number is rendered as secondary text | PRD-MATCH-006, PRD-MATCH-012 |
+| TC-MATCH-17 | E2E | positive | A Strong match with an experience-requirement eligibility issue shows Match: Strong and Eligibility: issue with reason as two indicators on card, detail header and Telegram card | PRD-MATCH-012, PRD-UX-016 |
 | TC-MATCH-10 | API contract | boundary | Weight override outside ±50 % → 422 | PRD-PREF-007 |
 | TC-MATCH-11 | Unit | negative | Every explanation string resolves from template placeholders (no free text) | PRD-MATCH-007 |
 | TC-MATCH-12 | Static | negative | Copy scan of UI strings, bot templates and API docs for probability wording | PRD-MATCH-008 |
@@ -250,8 +252,11 @@
 | TC-SAL-07 | API contract | positive | Salary band filter + group + sort | PRD-SALARY-006 |
 | TC-SAL-08 | Integration | failure | FX fetch failure keeps last rates and raises stale-FX health event after 5 working days | PRD-SALARY-007 |
 | TC-SAL-09 | Unit | positive | salary_status per floor currency/component | PRD-SALARY-008 |
-| TC-SAL-10 | Unit | positive | Formatter table: range, fixed, min-only, max-only, each period, unknown period, not disclosed, negotiable, commission-based; output identical for web and Telegram renderers | PRD-SALARY-009 |
+| TC-SAL-10 | Unit | positive | Formatter table: range, fixed, min-only, max-only, each period, pay period unknown, currency not disclosed, not disclosed, negotiable, commission-based; source shown first, conversion labelled approximate; output identical for web and Telegram renderers | PRD-SALARY-009 |
 | TC-SAL-11 | Unit | negative | Unknown period is never annualized for display; a converted value never appears without its conversion label; the original currency is always present | PRD-SALARY-009 |
+| TC-SAL-12 | Unit | negative | '$150k' on a US-located job with no currency code → currency unknown, 'Currency not disclosed', no conversion; 'US$150k' and structured currency USD → USD; €, £, ₹ mapped | PRD-SALARY-010 |
+| TC-SAL-13 | API contract | positive | Band, filter, sort and Telegram card use the same conversion (rate and date-time returned); each result carries basis=source\|converted; unknown currency never converted | PRD-SALARY-006 |
+| TC-SAL-14 | Unit | negative | Unknown pay period or currency → not_comparable, labelled distinctly from below expectation; never fails eligibility; excluded from band comparisons and floor checks; still visible | PRD-SALARY-008 |
 
 #### FEED
 

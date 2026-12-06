@@ -117,7 +117,7 @@
 
 | ID | Story | Phase | Requirements |
 |---|---|---|---|
-| US-070 | As a job seeker, I want salaries normalized to annual USD with the original kept, so that I can compare across countries. | V2-2 | PRD-SALARY-001, PRD-SALARY-002, PRD-SALARY-003, PRD-SALARY-007 |
+| US-070 | As a job seeker, I want salaries normalized to annual USD with the original kept, so that I can compare across countries. | V2-2 | PRD-SALARY-001, PRD-SALARY-002, PRD-SALARY-003, PRD-SALARY-007, PRD-SALARY-010 |
 | US-071 | As a job seeker, I want undisclosed salaries labelled, not hidden or invented, so that I see every option honestly. | V2-2 | PRD-SALARY-004, PRD-SALARY-005 |
 | US-072 | As a job seeker, I want to filter, group and sort by salary, so that I find well-paid roles fast. | V2-4 | PRD-SALARY-006, PRD-SALARY-008, PRD-SALARY-009 |
 

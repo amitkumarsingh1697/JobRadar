@@ -25,7 +25,7 @@ Field-specific facts verified for each adapter in its fixture tests before relyi
 
 ## 3. Parsing rules
 
-- Currency: symbol + context (`$` with US/CA/AU/SG location → USD/CAD/AUD/SGD, stored with `currency_basis='location'` and displayed with that note, e.g. "$150k–190k / year (USD, from the US location)"; ambiguous `$` with no location → `currency=NULL`, `salary_status=not_comparable`), ISO codes, words ("lakh", "LPA" → INR; "k" → ×1,000; "L"/"lakh" → ×100,000; "Cr" → ×10,000,000).
+- Currency (PRD-SALARY-010, DEC-10.9): only an explicit code from the source (structured field, or text such as "USD", "EUR", "INR") or a symbol whose meaning is unambiguous in the source context (€, £, ₹, "US$", "CA$", "A$", "S$"). A bare `$`, `¥`, `kr` or similar without such context → `currency=NULL`, displayed "Currency not disclosed", `salary_status=not_comparable`, never converted. **The job's location is never used to assign a currency** (remote roles, international employers and cross-border pay make it unreliable). Words: ("lakh", "LPA" → INR; "k" → ×1,000; "L"/"lakh" → ×100,000; "Cr" → ×10,000,000).
 - Period: explicit ("per year/annum/yr", "/hour", "monthly", "per day"); `LPA` → year; numbers < 1,000 with "hour" context → hour; else `period=unknown` → never guessed, never annualized, shown as "pay period not stated" (PRD-SALARY-009).
 - Amount kind: "X – Y", "X to Y" → `range`; one amount → `fixed`; "from X" → `min_only`; "up to Y" → `max_only` (min null); "negotiable", "DOE" → `negotiable`; "commission", "OTE with commission" → component `commission`; pay mentioned without an amount → `unspecified`.
 - Component: words "base", "OTE" (→ total_cash), "total compensation/TC" (→ total_comp), "equity/RSU/options" (→ equity, amount or text only), "day rate"/"hourly rate" for contracts.
@@ -46,7 +46,7 @@ usd    = annual / rate(quote=currency, as_of ≤ job.first_seen_at date, latest)
 
 - Daily `maintenance.fx_fetch` task after the ECB publishes reference rates (working days). ECB rates are EUR-based; USD-base rates are derived as `rate(quote per USD) = rate(quote per EUR) / rate(USD per EUR)`.
 - Legally pegged currencies (e.g. AED 3.6725 per USD, SAR 3.75 per USD) use `source='peg'` rows maintained in a reviewed seed file.
-- Missing currency → no USD value, `salary_status='not_comparable'`, original shown.
+- Missing or unknown currency → never converted, no USD value, `salary_status='not_comparable'`, original amount shown with "Currency not disclosed".
 - Stale FX (> 5 working days old) → health event; conversions still use the latest rate and display its date.
 - Self-hosted: the owner's FX table (`preferences.compensation.fx`) remains as an override with `source='owner'`, so today's numbers do not change on upgrade unless the owner switches to automatic rates.
 
@@ -63,19 +63,33 @@ User sets a floor: amount, currency, period, component (default base). Compariso
 
 Below-floor jobs are not hidden by default; they rank lower (preference fit) and can be filtered out. Undisclosed jobs are included unless `include_undisclosed_salary=false`.
 
+Labels and rules (PRD-SALARY-008, DEC-10.9):
+
+| Status | Label shown | Effect |
+|---|---|---|
+| `meets_floor` | "Meets your salary expectation" | — |
+| `below_floor` | "Below your salary expectation" | Ranks lower; can be filtered out |
+| `not_comparable` | "Not comparable" plus the reason: "Pay period unknown", "Currency not disclosed" or "Different pay component" | Stays visible; excluded from salary-band comparisons and salary-floor checks; **never** treated as below expectation or as a failed eligibility condition; a "hide below expectation" filter keeps these jobs |
+| `not_disclosed` | "Salary not disclosed" | Same as not comparable; own group |
+
+Salary is a preference, not a hard eligibility rule: unknown information never makes a job ineligible (PRD-MATCH-004).
+
 ## 7. Display
 
 - **One shared formatter** (`domain/salary_format.py`, PRD-SALARY-009) produces every salary string for the web app, digests, emails and the Telegram bot; renderers only add markup.
-- Order: original amount and currency → pay period → amount kind → component → labelled conversion. The conversion is never shown alone and never without the word "converted".
+- Order: original amount and currency (marked "source" when a conversion is also shown) → pay period → amount kind → component → conversion, marked "approx. conversion" with rate date. The conversion is never shown alone, never replaces the original, and is never computed for an unknown currency.
+- One conversion function serves salary bands, filters, sorting, web cards and the bot; the rate, its date and the conversion date-time are stored with the value. Filter and sort results carry `basis: source | converted` so the UI can say "matched on converted salary" (PRD-SALARY-006).
 - Forms:
 
 | Case | Display |
 |---|---|
-| Range, annual | "€85k–105k / year base · ≈ $92k–114k / year (converted, ECB 1 Feb 2027)" |
+| Range, annual, with conversion | "₹20–25 L / year (source) · ≈ $22,000–27,500 / year (approx. conversion, ECB 1 Feb 2027 06:00 UTC)" (figures illustrative) |
+| Range, annual, same currency as the user | "€85k–105k / year base" |
 | Fixed | "€90k / year base (fixed)" |
 | Minimum only / maximum only | "From €85k / year" · "Up to €105k / year" |
 | Monthly or hourly | "₹3.5 L / month" · "$70 / hour" (annualized values are used for filters only, labelled "annualized" where shown) |
-| Period not stated | "€85k–105k (pay period not stated)" — no annualizing, no conversion to a yearly band |
+| Pay period unknown | "€85k–105k · Pay period unknown" — no annualizing, excluded from bands and floor checks |
+| Currency not disclosed | "150k–190k / year · Currency not disclosed" — never converted |
 | Not disclosed | "Salary not disclosed" |
 | Negotiable | "Salary negotiable" |
 | Commission-based | "Commission-based" plus any stated base: "€40k / year base + commission" |

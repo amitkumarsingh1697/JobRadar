@@ -429,7 +429,8 @@ Index `(country_code, job_id)`, `(job_id)`.
 | disclosure_type | text | CANONICAL §6 |
 | amount_min / amount_max | numeric(14,2) | Original currency |
 | currency | char(3) | ISO 4217 |
-| currency_basis | text | `stated` (symbol or code is unambiguous) or `location` ("$" resolved from the job's country); shown in the display |
+| currency_basis | text | `code` (explicit ISO code or structured field), `symbol` (symbol unambiguous in the source context) or null with `currency` null (unknown; shown as "Currency not disclosed"). Location is never a basis (PRD-SALARY-010) |
+| fx_converted_at | timestamptz | Date-time the conversion was computed (with fx_as_of, the rate's own date) |
 | period | text | CANONICAL §6 (incl. `unknown`) |
 | amount_kind | text | CANONICAL §6: range, fixed, min_only, max_only, negotiable, unspecified |
 | annual_min / annual_max | numeric(14,2) | Original currency, annualized |
