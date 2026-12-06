@@ -7,7 +7,7 @@
 | Owner | Amit (product owner) |
 | Scope | Evolve the self-hosted, single-user JobRadar into a multi-user SaaS **while keeping self-hosted mode working unchanged** |
 | Companion | [TDD](../02-architecture/TDD.md) (how), [CANONICAL_DEFINITIONS](../CANONICAL_DEFINITIONS.md) (vocabularies), [TRACEABILITY_MATRIX](../09-quality/TRACEABILITY_MATRIX.md) |
-| Requirement count | 206 numbered requirements (§9), each mapped to tests |
+| Requirement count | 209 numbered requirements (§9), each mapped to tests |
 
 Conventions: **MVP** = required for private beta; **Beta** = required for public beta (Gate 6); **Later** = after public beta. Phases `V2-0`…`V2-6` are defined in [IMPLEMENTATION_ROADMAP](../11-execution/IMPLEMENTATION_ROADMAP.md). Values marked *(hypothesis)* are starting points to validate with data, not promises.
 
@@ -233,6 +233,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-JOB-009 | Users can report incorrect job information; reports go to an admin queue and confirmed fixes are applied to the canonical job. | MVP | V2-4 | TC-JOB-01 |
 | PRD-JOB-010 | Unchanged re-sightings update only seen/verified timestamps and do not trigger matching or notifications. | MVP | V2-2 | TC-ING-04 |
 | PRD-JOB-011 | Application links point to the employer's official application page when known; aggregator links are labelled. | MVP | V2-2 | TC-JOB-02 |
+| PRD-JOB-012 | Duplicate postings (the same job advertised more than once, possibly on different sources) are one canonical job labelled 'Also posted N more times'; users can inspect every posting with its source, link, location as posted, first seen and last verified. Unconfirmed fuzzy matches are labelled 'Possible duplicate' with the reason and go to the review queue under Needs verification. Jobs that differ in city, seniority or requisition are separate jobs and never shown as duplicates. Duplicate postings and similar jobs are different concepts (CANONICAL_DEFINITIONS §14). | MVP | V2-4 | TC-DEDUP-06, TC-DEDUP-07 |
 
 ### 9.12 Job matching (`PRD-MATCH-*`)
 
@@ -260,9 +261,10 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-SALARY-003 | Base, total cash, total compensation, equity, hourly and contract rates are never combined into one number without a displayed formula. | MVP | V2-2 | TC-SAL-04 |
 | PRD-SALARY-004 | Jobs without disclosed compensation are classified 'not disclosed', remain visible by default and appear in their own group. | MVP | V2-2 | AT-16, TC-SAL-05 |
 | PRD-SALARY-005 | The first public release displays only employer-disclosed compensation; estimated or inferred values are hidden behind a flag and always labelled with source and confidence. | MVP | V2-2 | TC-SAL-06 |
-| PRD-SALARY-006 | Users can filter, group and sort by USD-normalized salary bands and see original currency alongside. | MVP | V2-4 | AT-20, TC-SAL-07 |
+| PRD-SALARY-006 | Users can filter, group and sort by USD-normalized salary bands; the original amount, currency and pay period are always shown first and any converted value is visibly labelled as a conversion with its rate date. | MVP | V2-4 | AT-20, TC-SAL-07 |
 | PRD-SALARY-007 | Daily FX snapshots are fetched from ECB reference rates plus documented pegs; missing currencies show the original amount with 'no conversion available'. | MVP | V2-2 | TC-SAL-08 |
 | PRD-SALARY-008 | A salary status (meets floor, below floor, not disclosed, not comparable) is computed per user and shown on cards. | MVP | V2-3 | TC-SAL-09 |
+| PRD-SALARY-009 | One shared salary formatter produces every salary string in the web app, digests, emails and the Telegram bot. It always shows the pay period and never infers one (unknown period reads 'pay period not stated' and is never annualized for display); keeps the original amount and currency; distinguishes ranges, fixed amounts, minimum-only and maximum-only; labels undisclosed pay 'Salary not disclosed'; never converts currency without a visible conversion label; and shows negotiable, commission-based and unspecified compensation as such. | MVP | V2-4 | TC-SAL-10, TC-SAL-11 |
 
 ### 9.14 Role-based discovery experience (`PRD-DISC-*`)
 
@@ -275,7 +277,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-DISC-005 | Filters (country, city, arrangement, remote scope, eligibility, salary range/status, seniority, employment type, employer, industry, skills, band, relevance, posted date, first seen, last verified) combine with AND across facets and OR within a facet, and facet counts reflect the other active filters. | MVP | V2-4 | AT-20, TC-FEED-05 |
 | PRD-DISC-006 | Feed and search pages return the first page in under 800 ms p95 at the modelled load. | MVP | V2-4 | TC-PERF-01 |
 | PRD-DISC-007 | Users can save, unsave, dismiss (with optional reason) and undo dismiss from any job card, in web and Telegram. | MVP | V2-4 | TC-FEED-06 |
-| PRD-DISC-008 | Job detail shows canonical fields, all locations, remote scope, compensation with conversion details, lifecycle and freshness, sources, employer link, the match explanation and the official apply link. | MVP | V2-4 | TC-FEED-07 |
+| PRD-DISC-008 | Job detail (layout per PRD-UX-016) shows canonical fields, all locations, remote scope, compensation via the shared formatter with conversion details, lifecycle and freshness, every source posting, employer link, the match explanation and the official apply link. | MVP | V2-4 | TC-FEED-07 |
 | PRD-DISC-009 | Freshness is visible: each job shows last verified time; the feed shows how many sources are delayed; stale jobs carry a warning. | MVP | V2-4 | TC-FEED-08 |
 | PRD-DISC-010 | Full-text search over all open jobs supports typos in titles and employer names and shows the user's match overlay. | MVP | V2-4 | TC-FEED-09 |
 | PRD-DISC-011 | Users can mark jobs as seen in bulk; 'new' counts reflect unseen matches. | MVP | V2-4 | TC-FEED-10 |
@@ -314,7 +316,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-TELEGRAM-004 | The webhook verifies Telegram's secret header and path secret, processes each update_id at most once, and always acknowledges authenticated updates. | MVP | V2-5 | TC-TG-05, TC-SEC-13 |
 | PRD-TELEGRAM-005 | Bot commands cover start/link, help, status, today, top, roles, role sections, filters (country, salary, remote, band), browse and search, run discovery, refresh, job, why, saved, save/unsave, applied, applications and stage changes, profile summary and edits, resume status, companies (follow, block, add with careers URL, list openings), review queue, alerts settings, digest schedule, quiet hours, pause/unpause, settings and disconnect. | MVP | V2-5 | TC-TG-06, TC-TG-07 |
 | PRD-TELEGRAM-006 | Every user capability is available in Telegram or listed as a documented web-only exception; a CI test enforces the parity registry. | MVP | V2-5 | AT-32, TC-TG-12 |
-| PRD-TELEGRAM-007 | Job messages show title, employer, location, remote status and scope, salary with currency and USD equivalent, match band and score, top reasons, important gaps, posted/first-seen/verified dates and the official application link. | MVP | V2-5 | TC-TG-08 |
+| PRD-TELEGRAM-007 | Job messages show title, employer, location, remote status and scope, salary from the shared formatter (original amount, currency and pay period, plus a labelled conversion when available), match band and score, top reasons, important gaps, posted/first-seen/verified dates, 'Also posted N more times' when there are duplicate postings, and the official application link. | MVP | V2-5 | TC-TG-08 |
 | PRD-TELEGRAM-008 | Messages stay under Telegram's size limit; digests are paginated; sending respects global and per-chat rate limits and Telegram retry_after. | MVP | V2-5 | TC-TG-09 |
 | PRD-TELEGRAM-009 | Inline buttons (save, applied, why, not for me, paging, filters) are idempotent per callback id and answered within 10 seconds. | MVP | V2-5 | TC-TG-10 |
 | PRD-TELEGRAM-010 | The bot refuses group chats and never reveals another account's details. | MVP | V2-5 | TC-TG-11 |
@@ -417,6 +419,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-UX-013 | Home is an action page, not an analytics dashboard: it shows new alerts and important notifications, new jobs since the last visit, strong and good matches, applications needing attention with their status, review-queue items, failed integrations or source-sync problems relevant to the user, and upcoming scheduled activities; every item links straight to its screen or action. | MVP | V2-4 | TC-UX-12 |
 | PRD-UX-014 | A review queue holds only items that need a human: Needs my decision, Needs verification, System issue and Awaiting external response are separate categories; routine notifications never appear in it. | MVP | V2-4 | TC-UX-13 |
 | PRD-UX-015 | Personal notifications and system operations are separate features: alerts are consumed on Home and in Telegram and configured in Settings → Notifications (preferences, channels, frequency, delivery rules); discovery-run schedules and system jobs are configured in Operations → Schedules; they have separate screens, API resources, stored settings and bot commands, and changing one never changes the other. | MVP | V2-4 | TC-UX-14 |
+| PRD-UX-016 | Job detail has a fixed header that stays visible while navigating the page: title, company, location, salary, match classification (band and eligibility verdict), and Apply, Save and Track. Below it, three tabs: Job details (description, responsibilities, requirements and skills, each requirement shown with its match status, plus the match explanation), Company (company information and hiring context) and Application (resume and documents, application assistance where the edition offers it, application status and tracking). Requirements and match analysis are one view; the match explanation is never removed or hidden in a secondary place. | MVP | V2-4 | TC-UX-15 |
 
 ### 9.26 Non-functional requirements (`PRD-NFR-*`)
 

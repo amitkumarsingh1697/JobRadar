@@ -1,6 +1,6 @@
 # UI Review Preparation (for the 15-minute walkthrough)
 
-Status: **Walkthrough completed in writing, 6 Dec 2026** (DEC-10). Answers in §6, classification in §7, layer decision in §8. **Design review of the four outstanding findings: awaiting Amit's approval** (§10). Inputs: the current web app as captured in the README screenshots (`docs/screenshots/*.png`, taken 2 Dec 2026 after the redesign, with sample data) and the SPA source (`frontend/src`). This is an expert review, not user research. The walkthrough validates which observations genuinely affect Amit's experience and priorities; it does not turn every observation into a task, and it does not block other documentation, architecture or planning work.
+Status: **Walkthrough completed in writing, 6 Dec 2026** (DEC-10). Answers in §6, classification in §7, layer decision in §8. **Design review (§10): D5, D6 and D7 approved 6 Dec 2026; R2 (generated-document filters) still pending.** Inputs: the current web app as captured in the README screenshots (`docs/screenshots/*.png`, taken 2 Dec 2026 after the redesign, with sample data) and the SPA source (`frontend/src`). This is an expert review, not user research. The walkthrough validates which observations genuinely affect Amit's experience and priorities; it does not turn every observation into a task, and it does not block other documentation, architecture or planning work.
 
 ## 1. Agenda (15 minutes)
 
@@ -43,9 +43,9 @@ Severity: **H** blocks understanding of a core task, **M** slows it, **L** polis
 | D2 | In "Why it matches", parts that could not be judged show an empty bar and "–", which reads like a zero score | Discover job detail | H |
 | D3 | "Needs review" means "JobRadar couldn't confirm you can work there from India" (eligibility uncertain), but the tab label reads like a to-do list; the same label also marks invalid generated documents in Resume Studio | Discover tabs, Resume Studio | M |
 | D4 | "Location fit", "Can you work there from India?" and values like "India OK / India likely" bake one country into the UI; SaaS needs per-user country wording (DEC-04) | Discover filters and detail, Settings | M (H for SaaS) |
-| D5 | Pending design review | Direction decided 6 Dec (§10.1); requirement changes wait for approval | PRD-DISC-008 | (EB-073 proposed) | — |
-| D6 | Pending design review | Direction decided 6 Dec (§10.2) | PRD-DISC-002 | (EB-074 proposed) | — |
-| D7 | Pending design review | Direction decided 6 Dec (§10.3) | PRD-DISC-008 | (EB-075 proposed) | — |
+| D5 | Salary formats vary: "$150k–190k" on cards, "$90k - $120k" on another card, "Not published" in key facts, with no currency conversion shown | Discover | L |
+| D6 | "+1 similar" on a card is not explained (it groups near-duplicate listings) | Discover list | L |
+| D7 | The detail splits into "Analysis / Description / Application & resume" tabs; the apply and track actions are on a different tab from the decision information | Discover job detail | M |
 
 ### Settings and forms
 
@@ -60,7 +60,7 @@ Severity: **H** blocks understanding of a core task, **M** slows it, **L** polis
 | # | Finding | Where | Sev |
 |---|---|---|---|
 | R1 | The starting point (the claim profile) can only be created with a terminal command shown in the page | [resume-studio](../../screenshots/resume-studio.png) | H |
-| R2 | Pending design review | Direction decided 6 Dec (§10.4) | PRD-MODE-004 | (EB-076 proposed) | — |
+| R2 | "Generated documents" filters "India / US / Letters" mix region and document type | Resume Studio | L |
 | C1 | One state has three names: tab "Rejected", status "Blocked", description "Companies you turned down" | [companies](../../screenshots/companies.png) | M |
 | C2 | The page title "Company intelligence" and the column "India: India hiring unknown" describe system data, not what you can do here | Companies | M |
 | C3 | "Find companies" and "Add company" look like the same action; "Find" runs discovery, "Add" adds one by hand | Companies | L |
@@ -137,19 +137,19 @@ Classes: **Confirmed** (becomes a task), **Partially Confirmed** (task with the 
 | D2 | Confirmed, extended | Unknown parts never shown as 0; missing vs not yet verified kept apart | PRD-MATCH-004, PRD-MATCH-006 | EB-066 | TC-MATCH-05, TC-MATCH-07, TC-MATCH-16 |
 | D3 | Confirmed, revised | "Needs review" becomes a review queue with four categories; eligibility-unclear jobs sit under Needs verification | PRD-UX-014 | EB-070 | TC-UX-13 |
 | D4 | Confirmed | Eligibility wording from each user's countries and authorization | PRD-GEO-004, PRD-PROFILE-006, PRD-UX-011 | EB-043 | TC-UX-10, AT-17 |
-| D5 | Pending design review | Direction decided 6 Dec (§10.1); requirement changes wait for approval | PRD-DISC-008 | (EB-073 proposed) | — |
-| D6 | Pending design review | Direction decided 6 Dec (§10.2) | PRD-DISC-002 | (EB-074 proposed) | — |
-| D7 | Pending design review | Direction decided 6 Dec (§10.3) | PRD-DISC-008 | (EB-075 proposed) | — |
+| D5 | Confirmed (design review approved 6 Dec) | One shared salary formatter for web and bot; period always shown, never inferred; original kept; conversions labelled | PRD-SALARY-006, PRD-SALARY-009, PRD-TELEGRAM-007 | EB-073 | TC-SAL-10, TC-SAL-11 |
+| D6 | Confirmed (design review approved 6 Dec) | "Also posted N more times" for duplicate postings with every source and link; possible duplicates labelled; similar jobs are a separate concept | PRD-JOB-012 | EB-074 | TC-DEDUP-06, TC-DEDUP-07 |
+| D7 | Confirmed (design review approved 6 Dec) | Fixed header; tabs Job details (requirements merged with match analysis), Company, Application | PRD-UX-016, PRD-DISC-008 | EB-075 | TC-UX-15 |
 | S1 | Confirmed | Weights in Advanced; defaults need no tuning | PRD-UX-012, PRD-MATCH-012 | EB-067 | TC-UX-11, TC-MATCH-16 |
 | S2 | Confirmed | Settings split into everyday settings, Operations and Advanced | PRD-UX-012 | EB-068 | TC-UX-11 |
 | S3 | Partially Confirmed | Weights move to Advanced; a preview before re-scoring was not discussed (kept as optional) | PRD-MATCH-010 | EB-067 | — |
 | R1 | Confirmed, extended | Profile in the app with versions, preserved resume, per-change accept/reject; YAML optional | PRD-PROFILE-003, PRD-PROFILE-007, PRD-RESUME-009 | EB-038 | AT-06, TC-PRO-03, TC-PRO-07 |
-| R2 | Pending design review | Direction decided 6 Dec (§10.4) | PRD-MODE-004 | (EB-076 proposed) | — |
+| R2 | Pending design decision | Direction proposed in §10.4; not approved or discarded; to review with Amit | PRD-MODE-004 | EB-076 (pending) | — |
 | C1 | Confirmed | One name per state; "Blocked" (Amit's word) everywhere | PRD-EMP-007, PRD-UX-011 | EB-071 | TC-EMP-07 |
 | C2 | Confirmed, revised | Companies is an everyday hiring-activity workspace, not "company intelligence"; registry upkeep moves to Operations | PRD-EMP-007, PRD-UX-012 | EB-071, EB-068 | TC-EMP-07, TC-UX-11 |
 | C3 | Confirmed | Both kept with distinct labels: Add company (name + careers URL) and Find companies | PRD-EMP-007, PRD-UX-011 | EB-071 | TC-EMP-07 |
 
-No finding was rejected. D5, D6, D7 and R2 have a direction from Amit (6 Dec) and stay pending until the design review in §10 is approved; only then are the PRD, IA and backlog updated, together. One earlier proposal was overturned: INFORMATION_ARCHITECTURE had moved Companies out of the primary navigation; it stays as an everyday section.
+No finding was rejected. D5, D6 and D7 were approved in the design review (§10) and are now Confirmed. R2 remains pending until reviewed with Amit. One earlier proposal was overturned: INFORMATION_ARCHITECTURE had moved Companies out of the primary navigation; it stays as an everyday section.
 
 ## 8. Product decision: three functional layers (DEC-10.5)
 
@@ -174,7 +174,7 @@ Architecture: ADR-V2-023. Structure: [INFORMATION_ARCHITECTURE](INFORMATION_ARCH
 
 Findings are not implemented automatically. The visual direction is already decided (DEC-08: premium, dark-first, restrained motion, subtle depth, clear hierarchy, responsive, no heavy 3D).
 
-## 10. Design review: four outstanding findings (pending Amit's approval)
+## 10. Design review: four outstanding findings (D5–D7 approved; R2 pending)
 
 Amit decided the direction for each on 6 Dec 2026 (DEC-10.7) and asked for an evaluation against user journeys, terminology clarity, discoverability and consistency between the web app and the Telegram bot, not cosmetic fixes. Nothing below changes the PRD, IA or backlog until he approves it; the "Proposed changes" lines say what would change.
 
@@ -199,7 +199,7 @@ Amit decided the direction for each on 6 Dec 2026 (DEC-10.7) and asked for an ev
 |---|---|
 | Journey | A user scanning the list needs to know whether the extra item is *the same job posted again* or *a different job worth seeing*; these lead to different actions (ignore vs open) |
 | Terminology | Today the count comes from near-duplicate grouping (same employer, title ratio ≥ 95, same country; DEDUPLICATION §6), so it is another listing of the same role, not a different similar job. Calling it "similar job" would mislead. Recommendation: **"Also posted 1 more time"** (or "2 more listings") for near-duplicates, and reserve **"1 similar job"** for a later feature that suggests genuinely related roles. Both reveal the items and the reason |
-| Discoverability | Clicking expands the group inline and shows the reason in plain words: "Same company and title, different location: Pune" or "Same role posted on the careers page and on Greenhouse". Each listing keeps its own apply link |
+| Discoverability | Clicking expands the group inline and shows the reason in plain words: "Same role posted on the careers page and on Greenhouse". A same-title job in a different city is a separate job, not a duplicate (approved refinement below). Each listing keeps its own apply link |
 | Web and Telegram | The bot card adds "Also posted 1 more time · /listings <ref>"; `/listings` shows the same items and reasons |
 
 **Proposed changes.** PRD-DISC-002 gains the label and reason rule; DEDUPLICATION §6 the display text; Telegram spec `/listings`. Backlog EB-074. Test: grouped job shows count, reason and each apply link in web and bot.
@@ -231,6 +231,16 @@ Amit decided the direction for each on 6 Dec 2026 (DEC-10.7) and asked for an ev
 
 **Proposed changes.** IA SCR-21 gains a Documents view (self-hosted); PRD-MODE-004 note; Telegram spec `/docs` filters. Backlog EB-076. Test: filter by each field, search, download in web and bot.
 
-### 10.5 Approval
+### 10.5 Approval (Amit, 6 Dec 2026)
+
+Approved: 10.1, 10.2 and 10.3, with these refinements:
+
+- **10.2:** use "Also posted 1 more time". Duplicate postings (the same job advertised more than once, possibly on different sources) and similar jobs (different opportunities with comparable roles or skills) are separate concepts. Users can inspect every source and posting link of a duplicate.
+- **10.3:** fixed header with title, company, location, salary, match classification, Apply, Save and Track, visible while navigating; tabs **Job details** (description, responsibilities, requirements, skills and match explanation), **Company** and **Application**. Requirements and match analysis merge without losing match transparency.
+- **10.1:** one shared formatter for web and Telegram; always show the pay period; never infer it; keep original salary and currency; distinguish ranges from fixed pay; mark undisclosed pay; no silent currency conversion; handle negotiable, commission-based and unspecified pay.
+
+Still pending: **10.4** (generated-document filters), neither approved nor discarded.
+
+Original plan for this section:
 
 When Amit approves (in full or with changes), the PRD, INFORMATION_ARCHITECTURE, SALARY_INTELLIGENCE, DEDUPLICATION, the Telegram spec and ENGINEERING_BACKLOG (EB-073..076) are updated in one change, and §7 moves D5, D6, D7 and R2 to Confirmed.

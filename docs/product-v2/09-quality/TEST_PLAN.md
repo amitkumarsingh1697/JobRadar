@@ -197,6 +197,8 @@
 | TC-DEDUP-03 | Unit | negative | Same title, different cities/requisitions → distinct | PRD-JOB-006 |
 | TC-DEDUP-04 | Unit | negative | Seniority conflict or different employers → never candidate | PRD-JOB-006 |
 | TC-DEDUP-05 | Integration | positive | Merge moves user saves/applications; split restores | PRD-JOB-007 |
+| TC-DEDUP-06 | E2E | positive | Merged job shows 'Also posted 2 more times'; expanding lists each posting with source, link, location, first seen and last verified; each link opens | PRD-JOB-012 |
+| TC-DEDUP-07 | Integration | negative | Same title in a different city is never labelled a duplicate; an unconfirmed fuzzy match is labelled 'Possible duplicate' with its reason and appears under Needs verification | PRD-JOB-012 |
 
 #### LIFE
 
@@ -248,6 +250,8 @@
 | TC-SAL-07 | API contract | positive | Salary band filter + group + sort | PRD-SALARY-006 |
 | TC-SAL-08 | Integration | failure | FX fetch failure keeps last rates and raises stale-FX health event after 5 working days | PRD-SALARY-007 |
 | TC-SAL-09 | Unit | positive | salary_status per floor currency/component | PRD-SALARY-008 |
+| TC-SAL-10 | Unit | positive | Formatter table: range, fixed, min-only, max-only, each period, unknown period, not disclosed, negotiable, commission-based; output identical for web and Telegram renderers | PRD-SALARY-009 |
+| TC-SAL-11 | Unit | negative | Unknown period is never annualized for display; a converted value never appears without its conversion label; the original currency is always present | PRD-SALARY-009 |
 
 #### FEED
 
@@ -409,6 +413,7 @@
 | TC-UX-12 | E2E | positive | Home shows new jobs, strong/good matches, applications needing attention, review items, sync problems and upcoming schedules; each item navigates to its target; no analytics charts | PRD-UX-013 |
 | TC-UX-13 | E2E | positive | Review queue groups items into the four categories; a routine notification (digest sent) never appears in it | PRD-UX-014 |
 | TC-UX-14 | E2E | negative | Changing the digest time in Settings → Notifications leaves Operations → Schedules unchanged and vice versa; Home lists new alerts; no screen or bot command edits both | PRD-UX-015 |
+| TC-UX-15 | E2E | positive | Job detail header (title, company, location, salary, band and eligibility, Apply/Save/Track) stays visible while switching tabs and scrolling at 360 and 1440 px; Job details shows each requirement with its match status and the match explanation | PRD-UX-016 |
 
 #### PERF
 

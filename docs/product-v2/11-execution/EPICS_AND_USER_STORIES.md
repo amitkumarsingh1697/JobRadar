@@ -98,7 +98,7 @@
 |---|---|---|---|
 | US-050 | As the operator, I want one shared ingestion pipeline, so that cost scales with sources, not users. | V2-2 | PRD-JOB-001, PRD-JOB-002, PRD-JOB-003, PRD-JOB-010 |
 | US-051 | As a job seeker, I want accurate posted, first-seen and verified dates and lifecycle, so that I trust a job is still open. | V2-2 | PRD-JOB-004, PRD-JOB-008 |
-| US-052 | As a job seeker, I want duplicates merged but distinct jobs kept apart, so that the feed is clean and complete. | V2-2 | PRD-JOB-005, PRD-JOB-006, PRD-JOB-007 |
+| US-052 | As a job seeker, I want duplicates merged but distinct jobs kept apart, so that the feed is clean and complete. | V2-2 | PRD-JOB-005, PRD-JOB-006, PRD-JOB-007, PRD-JOB-012 |
 | US-053 | As a job seeker, I want to report wrong job information, so that it gets fixed. | V2-4 | PRD-JOB-009 |
 | US-054 | As a job seeker, I want the apply link to go to the employer's official page, so that I apply safely. | V2-2 | PRD-JOB-011 |
 
@@ -119,7 +119,7 @@
 |---|---|---|---|
 | US-070 | As a job seeker, I want salaries normalized to annual USD with the original kept, so that I can compare across countries. | V2-2 | PRD-SALARY-001, PRD-SALARY-002, PRD-SALARY-003, PRD-SALARY-007 |
 | US-071 | As a job seeker, I want undisclosed salaries labelled, not hidden or invented, so that I see every option honestly. | V2-2 | PRD-SALARY-004, PRD-SALARY-005 |
-| US-072 | As a job seeker, I want to filter, group and sort by salary, so that I find well-paid roles fast. | V2-4 | PRD-SALARY-006, PRD-SALARY-008 |
+| US-072 | As a job seeker, I want to filter, group and sort by salary, so that I find well-paid roles fast. | V2-4 | PRD-SALARY-006, PRD-SALARY-008, PRD-SALARY-009 |
 
 ### E12 Discovery UX
 
@@ -129,7 +129,7 @@
 | US-081 | As a job seeker, I want to group a section by country and then salary (or the reverse), so that I compare markets. | V2-4 | PRD-DISC-003, PRD-DISC-004 |
 | US-082 | As a job seeker, I want fast, combinable filters, so that I narrow results precisely. | V2-4 | PRD-DISC-005, PRD-DISC-006 |
 | US-083 | As a job seeker, I want to save, dismiss and mark jobs seen, so that my list stays manageable. | V2-4 | PRD-DISC-007, PRD-DISC-011 |
-| US-084 | As a job seeker, I want a complete job detail page, so that I can decide without opening five tabs. | V2-4 | PRD-DISC-008 |
+| US-084 | As a job seeker, I want a complete job detail page, so that I can decide without opening five tabs. | V2-4 | PRD-DISC-008, PRD-UX-016 |
 | US-085 | As a job seeker, I want to know when data is stale, so that I trust what I see. | V2-4 | PRD-DISC-009, PRD-OPS-004, PRD-NFR-004 |
 | US-086 | As a job seeker, I want to search all jobs by keyword, so that I can look beyond my sections. | V2-4 | PRD-DISC-010 |
 

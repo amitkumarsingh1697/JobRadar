@@ -429,7 +429,9 @@ Index `(country_code, job_id)`, `(job_id)`.
 | disclosure_type | text | CANONICAL §6 |
 | amount_min / amount_max | numeric(14,2) | Original currency |
 | currency | char(3) | ISO 4217 |
-| period | text | CANONICAL §6 |
+| currency_basis | text | `stated` (symbol or code is unambiguous) or `location` ("$" resolved from the job's country); shown in the display |
+| period | text | CANONICAL §6 (incl. `unknown`) |
+| amount_kind | text | CANONICAL §6: range, fixed, min_only, max_only, negotiable, unspecified |
 | annual_min / annual_max | numeric(14,2) | Original currency, annualized |
 | usd_annual_min / usd_annual_max | numeric(14,2) | null when no FX |
 | fx_quote / fx_rate / fx_as_of / fx_source | | Copy of the rate used |
