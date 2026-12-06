@@ -198,6 +198,8 @@
 | PRD-UX-008 | Beta | V2-6 | US-164 | SCR-24 | frontend, support | - | - | - | TC-UX-08 |
 | PRD-UX-009 | Beta | V2-6 | US-131 | SCR-23 | frontend | usage_counter | API-AUTH-22 | - | TC-BILL-02 |
 | PRD-UX-010 | MVP | V2-4 | US-162 | all | frontend | - | - | - | TC-UX-09 |
+| PRD-UX-011 | MVP | V2-4 | US-162 | all | frontend | - | - | - | TC-UX-10 |
+| PRD-UX-012 | MVP | V2-4 | US-162 | all | frontend.shell | - | - | - | TC-UX-11 |
 | PRD-NFR-001 | Beta | V2-6 | US-150 | - | ops | - | API-OPS-02 | - | TC-OPS-03 |
 | PRD-NFR-002 | Beta | V2-6 | US-150 | - | api | - | API-JOB-02, API-JOB-04, API-JOB-05 | - | TC-PERF-01 |
 | PRD-NFR-003 | MVP | V2-5 | US-094 | - | matching, notifications | job_match, notification | - | WF-MATCH, WF-NOTIFY | TC-PERF-03 |

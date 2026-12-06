@@ -401,6 +401,8 @@
 | TC-UX-07 | E2E | positive | prefers-reduced-motion disables transitions | PRD-UX-007 |
 | TC-UX-08 | E2E | positive | Help pages and report-a-problem include request id | PRD-UX-008 |
 | TC-UX-09 | E2E | positive | First visit renders the dark theme by default; light theme selectable; axe 0 violations in both | PRD-UX-010 |
+| TC-UX-10 | Unit | negative | Copy lint over UI strings and bot texts: no hard-coded country names in eligibility labels, no internal terms (pipeline, Terminal, kept), and the labels for search, check-for-new-jobs and alerts are distinct | PRD-UX-011 |
+| TC-UX-11 | E2E | positive | Capability placement check: every route and action of the current app maps to a primary section, Advanced/System (self-hosted) or admin (SaaS); job-seeker navigation shows no operational items | PRD-UX-012 |
 
 #### PERF
 

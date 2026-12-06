@@ -7,7 +7,7 @@
 | Owner | Amit (product owner) |
 | Scope | Evolve the self-hosted, single-user JobRadar into a multi-user SaaS **while keeping self-hosted mode working unchanged** |
 | Companion | [TDD](../02-architecture/TDD.md) (how), [CANONICAL_DEFINITIONS](../CANONICAL_DEFINITIONS.md) (vocabularies), [TRACEABILITY_MATRIX](../09-quality/TRACEABILITY_MATRIX.md) |
-| Requirement count | 198 numbered requirements (§9), each mapped to tests |
+| Requirement count | 200 numbered requirements (§9), each mapped to tests |
 
 Conventions: **MVP** = required for private beta; **Beta** = required for public beta (Gate 6); **Later** = after public beta. Phases `V2-0`…`V2-6` are defined in [IMPLEMENTATION_ROADMAP](../11-execution/IMPLEMENTATION_ROADMAP.md). Values marked *(hypothesis)* are starting points to validate with data, not promises.
 
@@ -401,7 +401,7 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 |---|---|---|---|---|
 | PRD-UX-001 | A public landing page explains the product, privacy stance and plans, with sign-up and sign-in entry points. | Beta | V2-6 | TC-UX-01 |
 | PRD-UX-002 | New users complete onboarding in at most 7 steps (resume, profile review, roles, locations, salary, Telegram optional, done) with progress saved between sessions; median completion under 10 minutes in usability tests. | MVP | V2-4 | AT-01, TC-UX-02 |
-| PRD-UX-003 | Primary navigation has at most 6 items: Home, Jobs, Applications, Profile, Alerts, Settings; admin is separate. | MVP | V2-4 | TC-UX-03 |
+| PRD-UX-003 | Primary navigation has at most 6 items (proposed: Home, Jobs, Applications, Profile, Alerts, Settings; final set confirmed from user journeys and the DEC-10 walkthrough); admin is separate; no existing capability is removed only to reduce the count. | MVP | V2-4 | TC-UX-03 |
 | PRD-UX-004 | Every screen defines loading, empty, error and partial-data states; no blank screens and no fake data. | MVP | V2-4 | TC-UX-04 |
 | PRD-UX-005 | The web app meets WCAG 2.2 AA (automated axe: 0 violations; keyboard-only flows for onboarding, feed, job detail and tracker). | MVP | V2-4 | TC-UX-05 |
 | PRD-UX-006 | Layouts work at 360, 768, 1024 and 1440 px widths with no horizontal scroll and touch targets ≥ 44 px on mobile. | MVP | V2-4 | TC-UX-06 |
@@ -409,6 +409,8 @@ Every requirement has a unique id, release class, phase and acceptance tests. Ma
 | PRD-UX-008 | Help and support: in-app help pages, a contact form, and a 'report a problem' action that includes the request id. | Beta | V2-6 | TC-UX-08 |
 | PRD-UX-009 | Subscription and usage screen shows plan, limits and current usage. | Beta | V2-6 | TC-BILL-02 |
 | PRD-UX-010 | The visual design is premium and dark-first: dark is the default theme (light remains available), with one design system across screens, strong typography and hierarchy, subtle depth, and motion only where it aids feedback. | MVP | V2-4 | TC-UX-09 |
+| PRD-UX-011 | User-facing wording uses plain, distinct terms: searching jobs already in JobRadar, checking for new jobs now, and scheduled alerts never share a label; internal terms (pipeline, run origin, kept/rejected counts) and fixed country names do not appear as product concepts. | MVP | V2-4 | TC-UX-10 |
+| PRD-UX-012 | Advanced configuration (scoring weights, sources, schedules of system tasks) and operational functions (background runs, source health, backups) are separated from everyday job-seeker screens: admin area in SaaS, an Advanced/System area in self-hosted, where every existing capability stays reachable. | MVP | V2-4 | TC-UX-11 |
 
 ### 9.26 Non-functional requirements (`PRD-NFR-*`)
 
