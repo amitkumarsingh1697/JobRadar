@@ -10,7 +10,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
-| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10) and M2.2a (§11) complete; plan §9 |
+| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11) and M2.2b (§12) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
@@ -296,7 +296,7 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 |---|---|---|
 | M2.1 | Done (§10): source governance, every current source flagged for SaaS legal review, personal edition unchanged (EB-020, EB-021) | 0015 (expand) |
 | M2.2a | Done (§11): `application` keyed per user, per-user idempotency keys (closes the KI-10 tracking collision) | 0016a (expand) |
-| M2.2b | Global `job` and per-user `job_match` split; `application` stage/outcome reshape; lifecycle state machine with invariants J-1/J-2 (EB-023) | 0016b |
+| M2.2b | Done (§12): job lifecycle with events and reopen counts, the J-1/J-2 state machine, and the per-user `job_match` (backfilled, dual-written). `application` stage/outcome and moving reads to `job_match` follow with the SPA and API v2 work (M4) | 0016b (expand) |
 | M2.3 | Durable PostgreSQL task queue, worker pool, lease reclaim and per-host spacing, replacing the in-process worker loop; `source_run` per employer source and `source_health_event` (EB-022, AT-29, AT-30) | 0015b (`task`, `host_rate`, `source_run`, `source_health_event`) |
 | M2.4 | Location, remote scope and compensation parsing with FX (EB-024) | 0017 |
 | M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
@@ -352,3 +352,28 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | Cross-tenant suite has no exceptions left; a shared job no longer reveals that someone else tracks it |
 | D Documentation | Pass | Status, traceability, test report, changelog, runbook, KNOWN_ISSUES |
 | E Operational | Pass | No API change; the Mac needs 0015 and 0016a, which wait for Amit's go |
+
+## 12. M2.2b — Job lifecycle and per-user matches (migration 0016b)
+
+| | |
+|---|---|
+| Objective | Give every job a global lifecycle (CANONICAL §3) with an event history, and start the per-user `job_match` that replaces the v1 evaluation columns on `job`, without changing what anyone sees |
+| Backlog items | EB-023 (In Progress: reads still come from the v1 columns) |
+| Implemented | Migration 0016b: `job.lifecycle_status`, `lifecycle_changed_at`, `closure_evidence`, `reopened_count`, index `(lifecycle_status, first_seen_at DESC)`; `job_event`; `job_match` (user-owned, RLS, indexes for the feed, new matches and job). Lifecycle is backfilled from v1 verification; the trigger `job_lifecycle_sync` keeps it in step when v1 code changes `verification_state` and counts reopenings, and `job_lifecycle_event` records `created`, `lifecycle_changed` and `reopened` events. A writer that sets `lifecycle_status` itself wins over the derivation. The owner's match for every job is backfilled (DATABASE_MIGRATIONS §5, with v1 `skipped` as `dismissed`), and the migration refuses to finish if any job lacks one. Evaluation dual-writes the scope's user's match and keeps that user's own state and first match time; the tracker mirrors `skipped` as dismissed. `domain/lifecycle.py`: the state machine, J-1 (only a successful complete fetch is absence evidence), J-2 (suspect empty) and the v1 mapping, which a test keeps equal to the trigger's. `domain/match.py`: CANONICAL §5/§7 vocabulary. `db verify-v2` gains the Job and match and Lifecycle checks |
+| Deviations | (1) `job_score` keeps its name and v1 shape; `job_match_score` comes with matching v2 (M3). (2) `salary_status` is nullable until salary parsing lands (M2.4). (3) Lifecycle is derived by a trigger until collection records fetch outcomes per source (`source_run`, M2.3), the same approach as 0015. (4) The J-2 rule treats a board that drops to zero as suspect only when it had at least 5 jobs, so a small board whose roles were all filled can still close jobs. (5) Application `stage`/`outcome` waits for the board UI that uses them (M4); the CANONICAL §9 mapping is kept for that migration. (6) Existing jobs get no back-dated events |
+| Files changed | `migrations/versions/20261208_0016b_job_match_lifecycle.py`, `domain/{lifecycle,match}.py` (new), `infrastructure/db/models.py`, `application/{evaluation,tracker,upgrade_checks}.py`; tests `unit/test_lifecycle.py` (56), `integration/test_job_match_lifecycle.py` (5), `test_migrations_v2.py` |
+| Database changes | 0016b (expand, reversible) |
+| API changes | None |
+| Tests | Self-hosted 1,410 passed; SaaS 1,409 passed, 1 skipped (after one test fix, below) |
+| Rehearsal | 20k synthetic instance: 0016a → 0016b in 3.6 s. 19,584 verified → open_verified, 205 → open_unverified, 816 closed unchanged; 20,605 owner matches (16 dismissed from skipped); no events back-dated; `verify-v2` Ownership, Sources, Applications, Job and match, and Lifecycle all pass; down and up; `alembic check` clean. The triggers add about 0.3 s to an update of all 20k jobs (1.0 s against 0.7 s) |
+| Remaining | Collection writes lifecycle through `domain/lifecycle.transition` with `source_run` outcomes (M2.3); `stale`, `removed_from_source` and `expired` start being used then. Reads move to `job_match` with API v2 (M4); 0022 drops the v1 columns |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | TC-LIFE-02/03 (unit), backfill mapping, trigger events and reopen count, dual-write per user, user state kept |
+| B Quality | Pass | ruff, mypy strict, import contracts, `alembic check`; both suites |
+| C Security | Pass | `job_match` is user-owned with RLS; dual-write uses the transaction's user only and writes nothing without one |
+| D Documentation | Pass | Status, traceability, test report, changelog, runbook, KNOWN_ISSUES |
+| E Operational | Pass | No visible change; the Mac upgrade 0014a → 0016b waits for Amit's go |

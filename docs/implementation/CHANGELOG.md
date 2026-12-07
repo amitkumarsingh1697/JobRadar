@@ -2,6 +2,15 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M2.2b — Job lifecycle and per-user matches (8 Dec 2026)
+
+### Database
+- Migration 0016b: each job has a lifecycle status (open, stale, restricted, closed…) with a history of changes and a count of reopenings, and each user has their own match record for a job. Existing jobs and the owner's evaluations are carried over. Reversible.
+
+### Added
+- The lifecycle rules (only a successful, complete fetch can close a job; a suspiciously empty fetch counts as failed) as a tested module, used by collection from M2.3.
+- `jobradar db verify-v2` checks matches and lifecycle.
+
 ## M2.2a — Applications per user (8 Dec 2026)
 
 ### Database

@@ -1,7 +1,7 @@
 """`jobradar db verify-v2`: checks that a database upgraded to the v2 schema lost nothing.
 
 Runs the data validation checklist of DATABASE_MIGRATIONS §6 for the revisions that
-exist so far (0011–0016a). Checks for later revisions report "not yet applicable" until
+exist so far (0011–0016b). Checks for later revisions report "not yet applicable" until
 their migrations land. Read-only: it never changes data.
 
 Row conservation compares today's counts with the manifest of the backup taken before
@@ -57,11 +57,9 @@ class UpgradeChecks:
                 self._sign_in(session),
                 self._sources(conn),
                 self._applications(conn),
+                self._matches(conn),
+                self._lifecycle(conn),
             ]
-        checks += [
-            UpgradeCheck("Job and match", NOT_YET, "arrives with migration 0016b"),
-            UpgradeCheck("Lifecycle", NOT_YET, "arrives with migration 0016b"),
-        ]
         return checks
 
     # ------------------------------------------------------------------ checks
@@ -131,6 +129,71 @@ class UpgradeChecks:
             )
         note = f"; {silent} without a history" if silent else ""
         return UpgradeCheck("Applications", PASS, f"{total} kept, one per user and job{note}")
+
+    def _has_lifecycle(self, conn: Connection) -> bool:
+        return (
+            conn.execute(
+                text(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_name = 'job' AND column_name = 'lifecycle_status'"
+                )
+            ).first()
+            is not None
+        )
+
+    def _matches(self, conn: Connection) -> UpgradeCheck:
+        """0016b: the owner has a match for every evaluated job (self-hosted), and every
+        match mirrors the job's v1 eligibility while v1 code writes both."""
+        if not self._has_lifecycle(conn):
+            return UpgradeCheck("Job and match", NOT_YET, "arrives with migration 0016b")
+        owner = conn.scalar(
+            text("SELECT id FROM app_user WHERE role = 'admin' ORDER BY created_at LIMIT 1")
+        )
+        missing = conn.scalar(
+            text(
+                "SELECT count(*) FROM job j WHERE j.eligibility <> 'unevaluated' AND NOT EXISTS "
+                "(SELECT 1 FROM job_match m WHERE m.job_id = j.id AND m.user_id = :owner)"
+            ),
+            {"owner": owner},
+        )
+        drifted = conn.scalar(
+            text(
+                "SELECT count(*) FROM job j JOIN job_match m ON m.job_id = j.id "
+                "AND m.user_id = :owner WHERE m.eligibility <> CASE j.eligibility "
+                "WHEN 'eligible' THEN 'eligible' WHEN 'rejected' THEN 'ineligible' "
+                "ELSE 'unknown' END"
+            ),
+            {"owner": owner},
+        )
+        if owner is None or missing or drifted:
+            return UpgradeCheck(
+                "Job and match",
+                FAIL,
+                f"{missing} jobs without the owner's match, {drifted} matches out of step",
+            )
+        jobs = conn.scalar(text("SELECT count(*) FROM job"))
+        return UpgradeCheck(
+            "Job and match", PASS, f"{jobs} jobs; every evaluated one has the owner's match"
+        )
+
+    def _lifecycle(self, conn: Connection) -> UpgradeCheck:
+        """0016b: every job has a lifecycle, and none closed that v1 did not close."""
+        if not self._has_lifecycle(conn):
+            return UpgradeCheck("Lifecycle", NOT_YET, "arrives with migration 0016b")
+        missing, wrongly_closed = conn.execute(
+            text(
+                "SELECT count(*) FILTER (WHERE lifecycle_status IS NULL), "
+                "count(*) FILTER (WHERE lifecycle_status = 'closed' "
+                "AND verification_state <> 'closed') FROM job"
+            )
+        ).one()
+        if missing or wrongly_closed:
+            return UpgradeCheck(
+                "Lifecycle",
+                FAIL,
+                f"{missing} jobs without a lifecycle, {wrongly_closed} closed but open in v1",
+            )
+        return UpgradeCheck("Lifecycle", PASS, "every job has a lifecycle; no job newly closed")
 
     def _schema(self, conn: Connection) -> UpgradeCheck:
         current = conn.scalar(text("SELECT version_num FROM alembic_version"))

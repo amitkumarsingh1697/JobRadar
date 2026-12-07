@@ -32,7 +32,7 @@ from jobradar.interfaces.cli import main as cli_main
 
 pytestmark = pytest.mark.integration
 CLI = Actor.cli()
-HEAD = "0016a"
+HEAD = "0016b"
 PASSWORD = "correct horse battery"
 USER_OWNED = (  # at head (0014 names)
     "preference_revision", "profile_revision", "claim", "material", "material_claim_ref",
@@ -333,7 +333,8 @@ def test_verify_v2_passes_after_the_upgrade_and_catches_lost_rows(
     assert before.name in results["Row conservation"].detail
     assert "owned by the owner" in results["Telegram"].detail
     assert results["Sign-in"].detail == "owner password hash identical"
-    assert results["Job and match"].result == "not yet applicable"
+    assert results["Job and match"].result == "pass"
+    assert results["Lifecycle"].result == "pass"
 
     with sessions.begin() as s:  # a lost row and a changed hash are caught
         s.execute(text("DELETE FROM schedule"))

@@ -233,3 +233,14 @@ All three were rerun in both modes: 43 passed each.
 | New: `integration/test_application_per_user.py` | 4 tests | Two users on one job through the services (owner connection, RLS inert): status, history, idempotency, job list and detail, exports; untracked user sees "new"; migration round trip with `verify-v2` Applications; downgrade refused for a shared job |
 | `integration/test_cross_tenant.py` | 3 passed | KI-10 test: same job and same idempotency key for two users over the API with RLS |
 | Rehearsal on the 20k synthetic instance | Pass | 0015 → 0016a in 1.1 s; 197 applications kept; down and up |
+
+## M2.2b — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,410 passed** | |
+| pytest, `JR_MODE=saas` | 1,408 passed, 1 skipped, **1 failed → fixed** | The new dual-write test let intake run unscoped with three users; SaaS then has no fallback user and (correctly) writes no match. The test now runs intake as the owner. That file: 5 passed in both modes |
+| New: `unit/test_lifecycle.py` | 56 tests | Transitions, refusals, J-1 for every non-successful outcome, J-2 thresholds, reopen, v1 mapping equal to the trigger's, bands, eligibility mapping |
+| New: `integration/test_job_match_lifecycle.py` | 5 tests | Lifecycle follows v1 verification with events and reopen count; unrelated updates record nothing; an explicit lifecycle wins; evaluation writes each user's own match; skip/unskip and re-evaluation keep user state; backfill mapping, `verify-v2` checks (pass, then drift caught), downgrade |
+| Rehearsal on the 20k synthetic instance | Pass | 0016a → 0016b in 3.6 s; all checks pass; down and up |
