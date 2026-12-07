@@ -126,6 +126,28 @@ PERMISSIONS = (
     "needs_legal_review",
     "prohibited",
 )
+BOARD_HEALTH_SQL = "('unknown','ok','degraded','failing','paused')"
+SOURCE_RUN_STATUSES = (
+    "queued",
+    "running",
+    "succeeded",
+    "partial",
+    "suspect_empty",
+    "failed",
+    "rate_limited",
+    "blocked",
+    "skipped",
+    "cancelled",
+)
+HEALTH_EVENT_KINDS = (
+    "failure",
+    "recovered",
+    "degraded",
+    "paused",
+    "schema_change_suspected",
+    "suspect_empty",
+    "permission_expiring",
+)
 SOURCE_STATUSES_SQL = "(" + ",".join(f"'{v}'" for v in SOURCE_STATUSES) + ")"
 PERMISSIONS_SQL = "(" + ",".join(f"'{v}'" for v in PERMISSIONS) + ")"
 
@@ -401,8 +423,19 @@ class CompanyBoard(Base):
     )
     refresh_minutes: Mapped[int] = mapped_column(Integer, default=360, server_default="360")
     next_due_at: Mapped[datetime | None] = _ts(nullable=True)
+    # Collection health (0016d), written by each collection of the board.
+    parser_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    last_attempt_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_success_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_complete_success_at: Mapped[datetime | None] = _ts(nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    health: Mapped[str] = mapped_column(Text, default="unknown", server_default="unknown")
+    last_good_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("source_run.id", ondelete="SET NULL", use_alter=True), nullable=True
+    )
     __table_args__ = (
         UniqueConstraint("ats", "board_token"),
+        CheckConstraint(f"health IN {BOARD_HEALTH_SQL}", name="health"),
         CheckConstraint(
             "verification_status IN ('unverified','verified','failed','unsupported')",
             name="verification_status",
@@ -1593,3 +1626,83 @@ class HostRate(Base):
     __tablename__ = "host_rate"
     host: Mapped[str] = mapped_column(String(255), primary_key=True)
     last_request_at: Mapped[datetime] = _ts()
+
+
+class SourceRun(Base):
+    """One collection of one employer source (DATA_MODEL `source_run`). Platform table."""
+
+    __tablename__ = "source_run"
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=_uuid,
+        server_default=text("gen_random_uuid()"),
+    )
+    employer_source_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("employer_source.id", ondelete="CASCADE")
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("run.id", ondelete="SET NULL"), nullable=True
+    )
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("task.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="queued", server_default="queued")
+    started_at: Mapped[datetime] = _ts(server_default=func.now())
+    finished_at: Mapped[datetime | None] = _ts(nullable=True)
+    pages_fetched: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    requests: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    fetched: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    valid: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    rejected: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    new_jobs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    updated_jobs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    unchanged_jobs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    absent_jobs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    previous_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    http_status_last: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    error_kind: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    adapter_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "status IN (" + ",".join(f"'{v}'" for v in SOURCE_RUN_STATUSES) + ")", name="status"
+        ),
+        Index(
+            "ux_source_run_active",
+            "employer_source_id",
+            unique=True,
+            postgresql_where=text("status IN ('queued','running')"),
+        ),
+        Index("ix_source_run_source_started", "employer_source_id", text("started_at DESC")),
+        Index("ix_source_run_run_id", "run_id"),
+    )
+
+
+class SourceHealthEvent(Base):
+    """Something an operator should know about a source (DATA_MODEL). Platform table."""
+
+    __tablename__ = "source_health_event"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=False), primary_key=True)
+    employer_source_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employer_source.id", ondelete="CASCADE"), nullable=True
+    )
+    provider_key: Mapped[str] = mapped_column(String(40))
+    at: Mapped[datetime] = _ts(server_default=func.now())
+    kind: Mapped[str] = mapped_column(String(30))
+    detail: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default=text("'{}'::jsonb"))
+    source_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("source_run.id", ondelete="SET NULL"), nullable=True
+    )
+    acknowledged_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True
+    )
+    acknowledged_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN (" + ",".join(f"'{v}'" for v in HEALTH_EVENT_KINDS) + ")", name="kind"
+        ),
+        Index("ix_source_health_event_at", text("at DESC")),
+        Index("ix_source_health_event_source_at", "employer_source_id", text("at DESC")),
+    )
