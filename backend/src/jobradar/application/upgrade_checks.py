@@ -59,6 +59,7 @@ class UpgradeChecks:
                 self._applications(conn),
                 self._matches(conn),
                 self._lifecycle(conn),
+                self._compensation(conn),
             ]
         return checks
 
@@ -194,6 +195,30 @@ class UpgradeChecks:
                 f"{missing} jobs without a lifecycle, {wrongly_closed} closed but open in v1",
             )
         return UpgradeCheck("Lifecycle", PASS, "every job has a lifecycle; no job newly closed")
+
+    def _compensation(self, conn: Connection) -> UpgradeCheck:
+        """0017a: every job's pay was read, and every disclosed v1 salary kept its amounts."""
+        has = conn.scalar(text("SELECT to_regclass('job_compensation') IS NOT NULL"))
+        if not has:
+            return UpgradeCheck("Compensation", NOT_YET, "arrives with migration 0017a")
+        unread, lost = conn.execute(
+            text(
+                "SELECT count(*) FILTER (WHERE NOT EXISTS "
+                "(SELECT 1 FROM job_compensation c WHERE c.job_id = j.id)), "
+                "count(*) FILTER (WHERE (coalesce((j.salary->>'min')::numeric, 0) > 0 "
+                "OR coalesce((j.salary->>'max')::numeric, 0) > 0) AND NOT EXISTS "
+                "(SELECT 1 FROM job_compensation c WHERE c.job_id = j.id "
+                "AND (c.amount_min IS NOT NULL OR c.amount_max IS NOT NULL))) FROM job j"
+            )
+        ).one()
+        if unread or lost:
+            return UpgradeCheck(
+                "Compensation",
+                FAIL,
+                f"{unread} jobs not read, {lost} with a salary but no amounts "
+                "(run `jobradar db upgrade` again to read them)",
+            )
+        return UpgradeCheck("Compensation", PASS, "every job read; every stated salary kept")
 
     def _schema(self, conn: Connection) -> UpgradeCheck:
         current = conn.scalar(text("SELECT version_num FROM alembic_version"))

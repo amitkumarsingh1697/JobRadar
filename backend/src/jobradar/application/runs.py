@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application import audit, refs
 from jobradar.application.actor import Actor
 from jobradar.application.company_registry import company_for
+from jobradar.application.compensation import write_compensation
 from jobradar.application.dto import (
     JobCounts,
     JobPostingView,
@@ -1462,6 +1463,9 @@ def _persist_job(
             .values(run_id=rid, job_id=job.id, is_new=res.is_new, changed=res.changed)
             .on_conflict_do_nothing()
         )
+    if res.changed:
+        session.flush()
+        write_compensation(session, job)
     res.job_id = job.id
     res.signal = _discovery_signal(session, rid, nj, job.id)
     return res
