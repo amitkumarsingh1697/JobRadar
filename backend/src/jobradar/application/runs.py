@@ -21,7 +21,17 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, CursorResult, delete, func, or_, select, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    CursorResult,
+    and_,
+    delete,
+    func,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -73,6 +83,7 @@ from jobradar.infrastructure.db.models import (
     SourceObservation,
     VerificationCheck,
 )
+from jobradar.infrastructure.db.scope import mine as owned_by_scope
 from jobradar.infrastructure.db.session import transaction
 from jobradar.infrastructure.net.safe_fetch import FetchError, HTTPStatusError, SafeFetcher
 from jobradar.infrastructure.sources.base import BoardRef, RawPayload, SourceAdapter, SourceKind
@@ -808,7 +819,7 @@ class RunService:
             query = (
                 select(Job, Company.name, Application.status)
                 .join(Company, Company.id == Job.company_id)
-                .outerjoin(Application, Application.job_id == Job.id)
+                .outerjoin(Application, _my_application(session))
                 .limit(min(limit * 4, 2000) if group else limit)
             )
             if sort == "priority":
@@ -861,7 +872,7 @@ class RunService:
                     Job.first_seen_at,
                     Application.status,
                 )
-                .outerjoin(Application, Application.job_id == Job.id)
+                .outerjoin(Application, _my_application(session))
                 .where(Job.is_fixture.is_(False), Job.eligibility.in_(["eligible", "uncertain"]))
                 .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
             ).all()
@@ -915,7 +926,7 @@ class RunService:
             row = session.execute(
                 select(Job, Company.name, Application.status)
                 .join(Company, Company.id == Job.company_id)
-                .outerjoin(Application, Application.job_id == Job.id)
+                .outerjoin(Application, _my_application(session))
                 .where(Job.id == key)
             ).first()
             if row is None:
@@ -947,7 +958,7 @@ def _other_postings(
         return {}
     query = (
         select(Job, Application.status)
-        .outerjoin(Application, Application.job_id == Job.id)
+        .outerjoin(Application, _my_application(session))
         .where(tuple_(Job.company_id, Job.normalized_title).in_(list(set(keys))))
         .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc(), Job.id)
     )
@@ -1316,3 +1327,8 @@ def _uuid(value: str) -> uuid.UUID:
         return uuid.UUID(value)
     except ValueError as exc:
         raise ValidationFailedError("invalid run id") from exc
+
+
+def _my_application(session: Session) -> ColumnElement[bool]:
+    """Join a job to the scope's user's application only (one per user and job, 0016a)."""
+    return and_(Application.job_id == Job.id, owned_by_scope(session, Application.user_id))

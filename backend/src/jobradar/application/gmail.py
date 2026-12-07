@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -55,7 +55,7 @@ from jobradar.infrastructure.db.models import (
     GmailAccount,
     Job,
 )
-from jobradar.infrastructure.db.scope import scoped_user_id
+from jobradar.infrastructure.db.scope import mine, scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 from jobradar.infrastructure.gmail.client import GmailError, MessageRef, RawMessage
 from jobradar.infrastructure.gmail.oauth import SCOPE, OAuthClient, OAuthError, Tokens
@@ -487,7 +487,11 @@ class GmailService:
                 suggested = label.suggested_status
                 review = "pending" if suggested else "none"
                 if review == "pending" and job_id is not None:
-                    app = session.get(Application, job_id)
+                    app = session.scalar(
+                        select(Application).where(
+                            Application.job_id == job_id, mine(session, Application.user_id)
+                        )
+                    )
                     if app is not None and app.status == suggested:
                         review = "none"  # the tracker already says this
                 inserted = session.execute(
@@ -737,7 +741,7 @@ def _match(
         return None, None, None
     rows = session.execute(
         select(Job.id, Job.title)
-        .join(Application, Application.job_id == Job.id)
+        .join(Application, and_(Application.job_id == Job.id, mine(session, Application.user_id)))
         .where(Job.company_id == company.id, Application.status.in_(_TRACKED))
     ).all()
     if len(rows) == 1:

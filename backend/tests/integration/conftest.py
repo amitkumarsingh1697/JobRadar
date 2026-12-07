@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -34,6 +34,21 @@ def _alembic() -> Config:
     return cfg
 
 
+def _truncate(conn: Connection) -> None:
+    tables = (
+        conn.execute(
+            text(
+                "SELECT tablename FROM pg_tables "
+                "WHERE schemaname='public' AND tablename <> 'alembic_version'"
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if tables:
+        conn.execute(text("TRUNCATE " + ", ".join(f'"{t}"' for t in tables) + " CASCADE"))
+
+
 @pytest.fixture(scope="session")
 def migrated() -> str:
     if not URL:
@@ -45,6 +60,8 @@ def migrated() -> str:
             returncode=2,
         )
     cfg = _alembic()
+    with get_engine(URL).begin() as conn:
+        _truncate(conn)  # a guarded downgrade (0016a) refuses data a previous run left
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     return URL
@@ -54,17 +71,7 @@ def migrated() -> str:
 def sessions(migrated: str) -> Iterator[sessionmaker[Session]]:
     engine = get_engine(migrated)
     with engine.begin() as conn:
-        tables = (
-            conn.execute(
-                text(
-                    "SELECT tablename FROM pg_tables "
-                    "WHERE schemaname='public' AND tablename <> 'alembic_version'"
-                )
-            )
-            .scalars()
-            .all()
-        )
-        conn.execute(text("TRUNCATE " + ", ".join(f'"{t}"' for t in tables) + " CASCADE"))
+        _truncate(conn)
         conn.execute(
             text(
                 "INSERT INTO employer (id, name, normalized_name, status) "

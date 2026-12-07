@@ -223,3 +223,13 @@ All three were rerun in both modes: 43 passed each.
 | New: `integration/test_source_governance.py` | 14 tests | Backfill with no invented permission, downgrade, trigger, `verify-v2` Sources, personal edition unchanged, SaaS blocked until both levels are permitted, prohibited stops both editions, review validation, new providers flagged once, fixture runs exempt |
 | Rehearsal on the 20k synthetic instance | Pass | 0014 → 0015 in 0.95 s; down and up |
 
+## M2.2a — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,349 passed** | No xfail left: the KI-10 test is a normal test now |
+| pytest, `JR_MODE=saas` | **1,348 passed**, 1 skipped | |
+| New: `integration/test_application_per_user.py` | 4 tests | Two users on one job through the services (owner connection, RLS inert): status, history, idempotency, job list and detail, exports; untracked user sees "new"; migration round trip with `verify-v2` Applications; downgrade refused for a shared job |
+| `integration/test_cross_tenant.py` | 3 passed | KI-10 test: same job and same idempotency key for two users over the API with RLS |
+| Rehearsal on the 20k synthetic instance | Pass | 0015 → 0016a in 1.1 s; 197 applications kept; down and up |

@@ -21,7 +21,7 @@ from typing import Any
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application import audit
@@ -36,6 +36,7 @@ from jobradar.infrastructure.db.models import (
     Run,
     RunJob,
 )
+from jobradar.infrastructure.db.scope import mine as owned_by_scope
 from jobradar.infrastructure.db.session import transaction
 
 FORMATS = ("xlsx", "csv")
@@ -126,7 +127,7 @@ class ExportService:
                 select(Job, Company.name, JobScore, Application.status)
                 .join(Company, Company.id == Job.company_id)
                 .outerjoin(JobScore, JobScore.id == Job.current_score_id)
-                .outerjoin(Application, Application.job_id == Job.id)
+                .outerjoin(Application, _my_application(session))
                 .where(Job.eligibility.in_(filters.eligibility))
                 .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
                 .limit(filters.limit)
@@ -375,3 +376,8 @@ def _uuid(value: str, what: str) -> uuid.UUID:
         return uuid.UUID(value)
     except ValueError as exc:
         raise ValidationFailedError(f"invalid {what} id") from exc
+
+
+def _my_application(session: Session) -> ColumnElement[bool]:
+    """Join a job to the scope's user's application only (one per user and job, 0016a)."""
+    return and_(Application.job_id == Job.id, owned_by_scope(session, Application.user_id))

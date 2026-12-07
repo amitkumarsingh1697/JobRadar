@@ -10,7 +10,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
-| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 complete (§10); plan §9 |
+| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10) and M2.2a (§11) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
@@ -295,7 +295,8 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 | Step | Scope | Database |
 |---|---|---|
 | M2.1 | Done (§10): source governance, every current source flagged for SaaS legal review, personal edition unchanged (EB-020, EB-021) | 0015 (expand) |
-| M2.2 | Global `job` and per-user `job_match` split, with `application` keyed per user (closes KI-10); lifecycle state machine with invariants J-1/J-2 (EB-023) | 0016 |
+| M2.2a | Done (§11): `application` keyed per user, per-user idempotency keys (closes the KI-10 tracking collision) | 0016a (expand) |
+| M2.2b | Global `job` and per-user `job_match` split; `application` stage/outcome reshape; lifecycle state machine with invariants J-1/J-2 (EB-023) | 0016b |
 | M2.3 | Durable PostgreSQL task queue, worker pool, lease reclaim and per-host spacing, replacing the in-process worker loop; `source_run` per employer source and `source_health_event` (EB-022, AT-29, AT-30) | 0015b (`task`, `host_rate`, `source_run`, `source_health_event`) |
 | M2.4 | Location, remote scope and compensation parsing with FX (EB-024) | 0017 |
 | M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
@@ -327,3 +328,27 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | D Documentation | Pass | Status, traceability, test report, changelog, runbook, KNOWN_ISSUES |
 | E Operational | Pass | Personal edition collects the same boards (test and rehearsal); the Mac needs migration 0015, which waits for Amit's go |
 
+## 11. M2.2a — Applications per user (migration 0016a)
+
+| | |
+|---|---|
+| Objective | Let two users track the same job, each with their own status, history and request keys (KI-10, Gate 1 exception G1-4) |
+| Backlog items | Part of EB-023 (job/match split); closes the G1-4 exception |
+| Implemented | Migration 0016a: `application.id` (uuid, backfilled) becomes the primary key, with unique `(user_id, job_id)` and an index on `job_id`; `application_event.idempotency_key` is unique per user. Every query on applications names the user (`scope.mine`): the tracker (set, get, list, history, idempotency), Gmail matching and suggestions, job lists, job detail, dashboard counts, other postings and exports. Row-level security already filtered a SaaS connection; the explicit predicate keeps the personal edition (connected as the tables' owner, RLS inert) correct as well. `db verify-v2` gains the Applications check. The test suite truncates before its start-of-session downgrade, since the 0016a downgrade refuses shared jobs |
+| Deviations | 0016 in the plan is split into 0016a (this, small and safe for the Mac) and 0016b (`job_match` split, stage/outcome, lifecycle), so the KI-10 fix does not wait for the larger reshape |
+| Files changed | `migrations/versions/20261208_0016a_application_per_user.py`, `infrastructure/db/{models,scope}.py`, `application/{tracker,gmail,runs,exports,upgrade_checks}.py`; tests `integration/test_application_per_user.py` (new), `test_cross_tenant.py`, `test_migrations_v2.py`, `conftest.py` |
+| Database changes | 0016a (expand, reversible; the downgrade refuses once two users track one job or share a key) |
+| API changes | None |
+| Tests | Self-hosted 1,349 passed (the KI-10 xfail now passes as a normal test); SaaS 1,348 passed, 1 skipped |
+| Rehearsal | 20k synthetic instance: 0015 → 0016a in 1.1 s; 197 applications kept, all with an id; down to 0015 and up again; `alembic check` clean |
+| Remaining | Other global uniques in KI-10 (`notification.dedupe_key`, `email_message.provider_id`, `material.cache_key`) are self-hosted-only features or the M5 outbox |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Two users track one job independently (service and API with RLS); untracked users see "new"; migration keeps every row |
+| B Quality | Pass | ruff, mypy strict, import contracts, `alembic check`; both suites |
+| C Security | Pass | Cross-tenant suite has no exceptions left; a shared job no longer reveals that someone else tracks it |
+| D Documentation | Pass | Status, traceability, test report, changelog, runbook, KNOWN_ISSUES |
+| E Operational | Pass | No API change; the Mac needs 0015 and 0016a, which wait for Amit's go |
