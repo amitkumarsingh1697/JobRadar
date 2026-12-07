@@ -13,14 +13,21 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application import audit
 from jobradar.application.actor import Actor
 from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.domain.tracker import AppStatus
-from jobradar.infrastructure.db.models import Application, ApplicationEvent, Company, Job
-from jobradar.infrastructure.db.scope import mine
+from jobradar.infrastructure.db.models import (
+    Application,
+    ApplicationEvent,
+    Company,
+    Job,
+    JobMatch,
+)
+from jobradar.infrastructure.db.scope import mine, scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 
 MAX_NOTE = 2000
@@ -108,6 +115,8 @@ class TrackerService:
                 app.applied_at = now
             if follow_up_at is not None:
                 app.follow_up_at = follow_up_at
+            if AppStatus.SKIPPED.value in (previous, new.value):
+                _mirror_skip(session, jid, skipped=new == AppStatus.SKIPPED, now=now)
             session.add(
                 ApplicationEvent(
                     job_id=jid,
@@ -153,6 +162,22 @@ class TrackerService:
             if status is not None:
                 q = q.where(Application.status == status)
             return [_view(session, jid) for jid in session.scalars(q)]
+
+
+def _mirror_skip(session: Session, jid: uuid.UUID, *, skipped: bool, now: datetime) -> None:
+    """Dual-write (0016b, CANONICAL §9): v1 ``skipped`` is ``job_match`` "dismissed"."""
+    uid = scoped_user_id(session)
+    if uid is None:
+        return
+    state = {
+        "user_state": "dismissed" if skipped else "seen",
+        "dismissed_at": now if skipped else None,
+    }
+    session.execute(
+        pg_insert(JobMatch)
+        .values(user_id=uid, job_id=jid, **state)
+        .on_conflict_do_update(index_elements=["user_id", "job_id"], set_=state)
+    )
 
 
 def _application(

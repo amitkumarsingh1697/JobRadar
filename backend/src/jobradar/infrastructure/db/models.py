@@ -17,6 +17,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Identity,
     Index,
@@ -42,6 +43,10 @@ NAMING = {
     "pk": "pk_%(table_name)s",
 }
 
+LIFECYCLE_SQL = (
+    "('discovered','open_unverified','open_verified','stale','restricted',"
+    "'removed_from_source','closed','expired','rejected_invalid')"
+)
 ACTIVE_RUN_STATES = "('queued','running','cancelling')"
 
 # Tables whose every row belongs to one user (DATA_MODEL §14), under their current names.
@@ -65,6 +70,7 @@ USER_OWNED: frozenset[str] = frozenset(
         "gmail_account",
         "email_message",
         "apply_assist_run",
+        "job_match",
     }
 )
 
@@ -604,10 +610,18 @@ class Job(Base):
     verification_checked_at: Mapped[datetime | None] = _ts(nullable=True)
     current_score_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     priority: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
+    # v2 0016b (CANONICAL §3): set by the job_lifecycle_sync trigger from
+    # verification_state until collection writes it itself (M2.3).
+    lifecycle_status: Mapped[str] = mapped_column(String(20), server_default=FetchedValue())
+    lifecycle_changed_at: Mapped[datetime] = _ts(server_default=FetchedValue())
+    closure_evidence: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
+    reopened_count: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     __table_args__ = (
         CheckConstraint(
             "remote_type IN ('onsite','hybrid','remote','unknown')", name="remote_type"
         ),
+        CheckConstraint(f"lifecycle_status IN {LIFECYCLE_SQL}", name="lifecycle_status"),
+        Index("ix_job_lifecycle_first_seen", "lifecycle_status", text("first_seen_at DESC")),
         CheckConstraint(
             "eligibility IN ('unevaluated','eligible','rejected','uncertain')", name="eligibility"
         ),
@@ -787,6 +801,87 @@ class JobScore(Base):
     gaps: Mapped[list[str]] = mapped_column(default=list)
     computed_at: Mapped[datetime] = _ts(server_default=func.now())
     __table_args__ = (UniqueConstraint("job_id", "prefs_revision", "scoring_version"),)
+
+
+class JobEvent(Base):
+    """A change in a job's life (DATA_MODEL §8). Global; written by triggers (0016b)."""
+
+    __tablename__ = "job_event"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=False), primary_key=True)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = _ts(server_default=func.now())
+    kind: Mapped[str] = mapped_column(String(30))
+    from_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    to_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    source_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    detail: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default=text("'{}'::jsonb"))
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('created','lifecycle_changed','reopened','content_changed','merged',"
+            "'split','apply_url_changed')",
+            name="kind",
+        ),
+        Index("ix_job_event_job_id_at", "job_id", "at"),
+    )
+
+
+class JobMatch(Base):
+    """One user's evaluation of one job (DATA_MODEL §9, CANONICAL §5; 0016b)."""
+
+    __tablename__ = "job_match"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    )
+    eligibility: Mapped[str] = mapped_column(String(20), server_default="unknown")
+    eligibility_reasons: Mapped[dict[str, Any]] = mapped_column(
+        default=dict, server_default=text("'{}'::jsonb")
+    )
+    geo_eligibility: Mapped[str] = mapped_column(String(20), server_default="unknown")
+    relevance: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
+    coverage: Mapped[Decimal] = mapped_column(Numeric(4, 3), server_default="0")
+    preference_fit: Mapped[Decimal] = mapped_column(Numeric(5, 1), server_default="0")
+    rank_score: Mapped[Decimal] = mapped_column(Numeric(5, 1), server_default="0")
+    band: Mapped[str] = mapped_column(String(10), server_default="weak")
+    confidence: Mapped[str] = mapped_column(String(10), server_default="low")
+    role_family_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), default=list, server_default=text("'{}'::uuid[]")
+    )
+    primary_role_family_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    salary_status: Mapped[str | None] = mapped_column(String(20), nullable=True)  # M2.4
+    scoring_version: Mapped[str] = mapped_column(String(20), server_default="none")
+    profile_version: Mapped[int] = mapped_column(Integer, server_default="0")
+    prefs_revision: Mapped[int] = mapped_column(Integer, server_default="0")
+    computed_at: Mapped[datetime] = _ts(server_default=func.now())
+    first_matched_at: Mapped[datetime] = _ts(server_default=func.now())
+    user_state: Mapped[str] = mapped_column(String(10), server_default="new")
+    seen_at: Mapped[datetime | None] = _ts(nullable=True)
+    dismissed_at: Mapped[datetime | None] = _ts(nullable=True)
+    notified_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "eligibility IN ('eligible','likely_eligible','unknown','ineligible')",
+            name="eligibility",
+        ),
+        CheckConstraint(
+            "geo_eligibility IN ('eligible','likely_eligible','unknown','ineligible')",
+            name="geo_eligibility",
+        ),
+        CheckConstraint("band IN ('strong','good','partial','weak')", name="band"),
+        CheckConstraint("confidence IN ('high','medium','low')", name="confidence"),
+        CheckConstraint("user_state IN ('new','seen','dismissed','saved')", name="user_state"),
+        CheckConstraint(
+            "salary_status IN ('meets_floor','below_floor','not_disclosed','not_comparable')",
+            name="salary_status",
+        ),
+        Index("ix_job_match_feed", "user_id", "eligibility", text("rank_score DESC")),
+        Index("ix_job_match_new", "user_id", text("first_matched_at DESC")),
+        Index("ix_job_match_job_id", "job_id"),
+    )
 
 
 class VerificationCheck(Base):

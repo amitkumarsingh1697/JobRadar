@@ -22,6 +22,7 @@ from jobradar.application import audit
 from jobradar.application.actor import Actor
 from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.application.preferences import PreferencesView, _current
+from jobradar.domain import match
 from jobradar.domain.eligibility import (
     JobFacts,
     experience_requirement,
@@ -39,7 +40,8 @@ from jobradar.domain.scoring import (
     normalize_pay,
     priority,
 )
-from jobradar.infrastructure.db.models import Company, Job, JobScore
+from jobradar.infrastructure.db.models import Company, Job, JobMatch, JobScore
+from jobradar.infrastructure.db.scope import scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 
 BATCH = 200
@@ -207,7 +209,56 @@ def evaluate(
     }
     job.priority = Decimal(str(pri.priority))
     job.current_score_id = score_id
+    _write_match(
+        session,
+        job,
+        relevance=None if fit.fitness is None else Decimal(str(fit.fitness)),
+        coverage=Decimal(str(fit.coverage)),
+        preference_fit=Decimal(str(pri.priority)),
+        confidence=conf_label,
+        prefs_revision=prefs.revision,
+        computed_at=now,
+    )
     return filt.eligibility.value
+
+
+def _write_match(
+    session: Session,
+    job: Job,
+    *,
+    relevance: Decimal | None,
+    coverage: Decimal,
+    preference_fit: Decimal,
+    confidence: str,
+    prefs_revision: int,
+    computed_at: datetime,
+) -> None:
+    """Dual-write (0016b): the scope's user's ``job_match`` mirrors the v1 job columns.
+
+    The user's own state (seen, dismissed, saved) and first match time are kept.
+    """
+    uid = scoped_user_id(session)
+    if uid is None:
+        return
+    values = {
+        "eligibility": match.eligibility(job.eligibility),
+        "eligibility_reasons": job.eligibility_reasons,
+        "geo_eligibility": match.geo_eligibility(job.india_eligibility),
+        "relevance": relevance,
+        "coverage": coverage,
+        "preference_fit": preference_fit,
+        "rank_score": job.priority if job.priority is not None else Decimal(0),
+        "band": match.band(relevance),
+        "confidence": confidence,
+        "scoring_version": SCORING_VERSION,
+        "prefs_revision": prefs_revision,
+        "computed_at": computed_at,
+    }
+    session.execute(
+        pg_insert(JobMatch)
+        .values(user_id=uid, job_id=job.id, first_matched_at=computed_at, **values)
+        .on_conflict_do_update(index_elements=["user_id", "job_id"], set_=values)
+    )
 
 
 def _dec(value: Any) -> Decimal | None:
