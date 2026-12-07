@@ -2,6 +2,17 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M2.2a — Applications per user (8 Dec 2026)
+
+### Database
+- Migration 0016a: each user has their own application for a job (new `id` key, unique per user and job), and request keys are unique per user. Every existing application and its history is kept. Reversible while no two users track the same job.
+
+### Fixed
+- KI-10: a second user tracking a job someone else tracks no longer fails, and no longer learns that someone else tracks it.
+
+### Changed
+- `jobradar db verify-v2` checks applications: every one has an owner and there is one per user and job.
+
 ## M2.1 — Source governance (8 Dec 2026)
 
 ### Database

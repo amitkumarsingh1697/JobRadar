@@ -33,7 +33,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from sqlalchemy import Connection, event, inspect
+from sqlalchemy import ColumnElement, Connection, event, false, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -125,6 +125,17 @@ def _on_begin(connection: Connection) -> None:
 def scoped_user_id(session: Session) -> uuid.UUID | None:
     """The user the session's current transaction runs as (None: no user)."""
     return session.connection().info.get("user_id")
+
+
+def mine(session: Session, user_column: Any) -> ColumnElement[bool]:
+    """``user_column`` names the scope's user; with no user, nothing matches.
+
+    Row-level security already filters a SaaS connection. Queries add this too where
+    the edition connects as the tables' owner (RLS inert) and where a join on a
+    per-user table must pick that user's row rather than any user's.
+    """
+    uid = scoped_user_id(session)
+    return user_column == uid if uid is not None else false()
 
 
 @event.listens_for(Session, "before_flush")

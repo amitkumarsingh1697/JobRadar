@@ -167,6 +167,8 @@ def upgrade() -> None:
 
 Effective permission = provider permission when the employer-level value is `unknown` **and** the deployment is `self_hosted` (personal use, same as today); in `saas` an employer-level review is required before collection (SOURCE_GOVERNANCE §3). This rule lives in code (`SourcePolicy.collectable()`), not in data, so no permission is fabricated in the database.
 
+> **As built (M2.2a):** 0016 is split. 0016a keys `application` per user (`id`, unique `(user_id, job_id)`) and makes `application_event.idempotency_key` unique per user; 0016b brings `job_match`, stage/outcome and lifecycle. See [IMPLEMENTATION_STATUS §11](../../implementation/IMPLEMENTATION_STATUS.md#11-m22a--applications-per-user-migration-0016a).
+
 ## 5. Example: 0016 job split backfill
 
 ```sql

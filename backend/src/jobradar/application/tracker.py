@@ -20,6 +20,7 @@ from jobradar.application.actor import Actor
 from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.domain.tracker import AppStatus
 from jobradar.infrastructure.db.models import Application, ApplicationEvent, Company, Job
+from jobradar.infrastructure.db.scope import mine
 from jobradar.infrastructure.db.session import transaction
 
 MAX_NOTE = 2000
@@ -87,10 +88,13 @@ class TrackerService:
             if job is None:
                 raise NotFoundError("job not found")
             if session.scalar(
-                select(ApplicationEvent.id).where(ApplicationEvent.idempotency_key == key)
+                select(ApplicationEvent.id).where(
+                    ApplicationEvent.idempotency_key == key,
+                    mine(session, ApplicationEvent.user_id),
+                )
             ):
                 return StatusChange(_view(session, jid), changed=False, duplicate_request=True)
-            app = session.get(Application, jid, with_for_update=True)
+            app = _application(session, jid, for_update=True)
             previous = app.status if app else None
             if app is not None and app.status == new.value and follow_up_at is None and not note:
                 return StatusChange(_view(session, jid), changed=False, duplicate_request=False)
@@ -142,12 +146,21 @@ class TrackerService:
         with self._sessions() as session:
             q = (
                 select(Application.job_id)
+                .where(mine(session, Application.user_id))
                 .order_by(Application.status_changed_at.desc())
                 .limit(limit)
             )
             if status is not None:
                 q = q.where(Application.status == status)
             return [_view(session, jid) for jid in session.scalars(q)]
+
+
+def _application(
+    session: Session, jid: uuid.UUID, *, for_update: bool = False
+) -> Application | None:
+    """The scope's user's application for ``jid`` (one per user and job, 0016a)."""
+    q = select(Application).where(Application.job_id == jid, mine(session, Application.user_id))
+    return session.scalar(q.with_for_update() if for_update else q)
 
 
 def _view(session: Session, jid: uuid.UUID) -> ApplicationView:
@@ -157,9 +170,11 @@ def _view(session: Session, jid: uuid.UUID) -> ApplicationView:
     if row is None:
         raise NotFoundError("job not found")
     job, company = row
-    app = session.get(Application, jid)
+    app = _application(session, jid)
     events = session.scalars(
-        select(ApplicationEvent).where(ApplicationEvent.job_id == jid).order_by(ApplicationEvent.at)
+        select(ApplicationEvent)
+        .where(ApplicationEvent.job_id == jid, mine(session, ApplicationEvent.user_id))
+        .order_by(ApplicationEvent.at)
     )
     history = [
         StatusEventView(e.at, e.from_status, e.to_status, e.actor_kind, e.note) for e in events

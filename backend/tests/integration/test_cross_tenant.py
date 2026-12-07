@@ -178,18 +178,23 @@ def test_the_probe_role_really_cannot_bypass_rls(tenant_svc: Services) -> None: 
     assert row == (PROBE, False, False)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="KI-10: application is keyed by job only until migration 0016 (M2) keys it per user",
-)
 def test_tracking_a_job_another_user_tracks(
     tenant_svc: Services,
     api_svc: Services,  # noqa: F811
-) -> None:
+) -> None:  # KI-10, closed by 0016a (M2.2a)
     job = _job(api_svc)
     asha, ravi = (_client(tenant_svc, e) for e in USERS)
     with asha, ravi:
-        asha.post(f"/api/v1/jobs/{job}/status", json={"status": "applied"}, headers=_h(asha))
-        r = ravi.post(f"/api/v1/jobs/{job}/status", json={"status": "rejected"}, headers=_h(ravi))
+        url = f"/api/v1/jobs/{job}/status?idempotency_key=same-key"
+        r = asha.post(url, json={"status": "applied"}, headers=_h(asha))
         assert r.status_code == 200, r.text
+        # The same job and the same idempotency key are another user's own business.
+        r = ravi.post(url, json={"status": "rejected"}, headers=_h(ravi))
+        assert r.status_code == 200, r.text
+        assert r.json()["changed"] is True
         assert asha.get("/api/v1/applications").json()["items"][0]["status"] == "applied"
+        mine = ravi.get("/api/v1/applications").json()["items"]
+        assert [a["status"] for a in mine] == ["rejected"]
+        assert [h["to_status"] for h in mine[0]["history"]] == ["rejected"]
+        assert ravi.get(f"/api/v1/jobs/{job}").json()["application"]["status"] == "rejected"
+        assert asha.get(f"/api/v1/jobs/{job}").json()["application"]["status"] == "applied"

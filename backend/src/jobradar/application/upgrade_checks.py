@@ -1,7 +1,7 @@
 """`jobradar db verify-v2`: checks that a database upgraded to the v2 schema lost nothing.
 
 Runs the data validation checklist of DATABASE_MIGRATIONS §6 for the revisions that
-exist so far (0011–0015). Checks for later revisions report "not yet applicable" until
+exist so far (0011–0016a). Checks for later revisions report "not yet applicable" until
 their migrations land. Read-only: it never changes data.
 
 Row conservation compares today's counts with the manifest of the backup taken before
@@ -56,11 +56,11 @@ class UpgradeChecks:
                 self._telegram(conn),
                 self._sign_in(session),
                 self._sources(conn),
+                self._applications(conn),
             ]
         checks += [
-            UpgradeCheck("Job and match", NOT_YET, "arrives with migration 0016"),
-            UpgradeCheck("Applications", NOT_YET, "arrives with migration 0016"),
-            UpgradeCheck("Lifecycle", NOT_YET, "arrives with migration 0016"),
+            UpgradeCheck("Job and match", NOT_YET, "arrives with migration 0016b"),
+            UpgradeCheck("Lifecycle", NOT_YET, "arrives with migration 0016b"),
         ]
         return checks
 
@@ -100,6 +100,37 @@ class UpgradeChecks:
         return UpgradeCheck(
             "Sources", PASS, f"every provider reviewed; {boards} collected boards unchanged"
         )
+
+    def _applications(self, conn: Connection) -> UpgradeCheck:
+        """0016a: applications are keyed per user; every one has an owner and history."""
+        has = conn.execute(
+            text(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_name = 'application' AND column_name = 'id'"
+            )
+        ).first()
+        if has is None:
+            return UpgradeCheck("Applications", NOT_YET, "arrives with migration 0016a")
+        total, unowned, doubled = conn.execute(
+            text(
+                "SELECT count(*), count(*) FILTER (WHERE user_id IS NULL), "
+                "count(*) - count(DISTINCT (user_id, job_id)) FROM application"
+            )
+        ).one()
+        silent = conn.scalar(
+            text(
+                "SELECT count(*) FROM application a WHERE NOT EXISTS (SELECT 1 FROM "
+                "application_event e WHERE e.job_id = a.job_id AND e.user_id = a.user_id)"
+            )
+        )
+        if unowned or doubled:
+            return UpgradeCheck(
+                "Applications",
+                FAIL,
+                f"{unowned} without an owner, {doubled} duplicated for one user and job",
+            )
+        note = f"; {silent} without a history" if silent else ""
+        return UpgradeCheck("Applications", PASS, f"{total} kept, one per user and job{note}")
 
     def _schema(self, conn: Connection) -> UpgradeCheck:
         current = conn.scalar(text("SELECT version_num FROM alembic_version"))

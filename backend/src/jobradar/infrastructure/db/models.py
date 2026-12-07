@@ -807,10 +807,15 @@ class VerificationCheck(Base):
 
 class Application(Base):
     __tablename__ = "application"
-    user_id: Mapped[uuid.UUID] = _owner()  # v2: 0012, enforced by 0013
-    job_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    # v2 0016a: one row per (user, job); the surrogate id is the key (KI-10)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=_uuid,
+        server_default=text("gen_random_uuid()"),
     )
+    user_id: Mapped[uuid.UUID] = _owner()  # v2: 0012, enforced by 0013
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
     status: Mapped[str] = mapped_column(String(20))
     status_changed_at: Mapped[datetime] = _ts(server_default=func.now())
     applied_at: Mapped[datetime | None] = _ts(nullable=True)
@@ -821,6 +826,8 @@ class Application(Base):
             "'skipped','withdrawn','closed','follow_up_due','no_response')",
             name="status",
         ),
+        UniqueConstraint("user_id", "job_id"),
+        Index("ix_application_job_id", "job_id"),
         Index("ix_application_status", "status"),
         Index("ix_application_follow_up_at", "follow_up_at"),
     )
@@ -836,9 +843,12 @@ class ApplicationEvent(Base):
     at: Mapped[datetime] = _ts(server_default=func.now())
     actor_kind: Mapped[str] = mapped_column(String(20))
     actor_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200))  # unique per user (0016a)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    __table_args__ = (Index("ix_application_event_job_at", "job_id", "at"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key"),
+        Index("ix_application_event_job_at", "job_id", "at"),
+    )
 
 
 class ExportRecord(Base):
