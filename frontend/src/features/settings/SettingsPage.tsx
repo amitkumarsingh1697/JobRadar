@@ -1,18 +1,14 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { LogOut, Monitor, Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, NavLink, useNavigate, useParams } from "react-router";
-import { Button } from "@/components/ui/button";
-import { CommandLine } from "@/components/ui/command-line";
+import { Link, Navigate, NavLink, useParams } from "react-router";
 import { Panel } from "@/components/ui/panel";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { dateTime, relativeTime } from "@/lib/format";
 import { applyTheme, themeChoice, writeLocal, type ThemeChoice } from "@/lib/local";
 import { visible } from "@/lib/capabilities";
-import { useCapabilities, useSession } from "@/lib/queries";
+import { useCapabilities } from "@/lib/queries";
+import { AccountSettings } from "./Account";
 import { GmailPanel } from "./Gmail";
 import { BoolPref, NumberPref, pick, usePrefs, type Prefs } from "./prefs";
 import { TelegramPanel } from "./Telegram";
@@ -231,44 +227,6 @@ function Appearance() {
   );
 }
 
-function Account({ revision, savedAt }: { revision: number | undefined; savedAt: string | null | undefined }) {
-  const session = useSession();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  const signOut = async () => {
-    await api.del("/auth/session").catch(() => undefined);
-    qc.clear();
-    navigate("/login", { replace: true });
-  };
-  return (
-    <div className="space-y-5">
-      <Panel title="Session" bodyClassName="space-y-3 p-4 text-sm">
-        <dl className="grid grid-cols-[140px_1fr] gap-y-1.5">
-          <dt className="text-faint">Signed in as</dt>
-          <dd className="text-fg">{session.data?.username ?? "owner"}</dd>
-          <dt className="text-faint">Session expires</dt>
-          <dd className="text-fg">{session.data?.expires_at ? dateTime(session.data.expires_at) : "—"}</dd>
-          <dt className="text-faint">Preferences</dt>
-          <dd className="text-fg">{revision ? `revision ${revision}, saved ${relativeTime(savedAt)}` : "—"}</dd>
-        </dl>
-        <Button icon={<LogOut />} onClick={() => void signOut()}>
-          Sign out
-        </Button>
-      </Panel>
-      <Panel title="From the Mac's terminal" bodyClassName="space-y-3 p-4 text-sm">
-        <div>
-          <p className="text-fg">Change the web password</p>
-          <CommandLine cmd="uv run jobradar auth set-password" />
-        </div>
-        <div>
-          <p className="text-fg">Sign out every browser</p>
-          <CommandLine cmd="uv run jobradar auth sign-out-all" />
-        </div>
-      </Panel>
-    </div>
-  );
-}
-
 export function SettingsPage() {
   const { section } = useParams();
   const prefs = usePrefs();
@@ -328,7 +286,7 @@ export function SettingsPage() {
         ) : current === "appearance" ? (
           <Appearance />
         ) : (
-          <Account revision={prefs.data?.revision} savedAt={prefs.data?.created_at} />
+          <AccountSettings revision={prefs.data?.revision} savedAt={prefs.data?.created_at} />
         )}
       </div>
     </div>

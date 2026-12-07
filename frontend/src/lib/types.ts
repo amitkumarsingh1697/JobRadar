@@ -268,6 +268,37 @@ export interface Brand {
 export type CapabilityLayer = "everyday" | "operations" | "advanced";
 
 /** GET /auth/me: the session plus what this edition offers (EDITIONS.md). */
+/** GET /auth/csrf: public, so pages before sign-in know the edition. */
+export interface PublicAuth {
+  csrf_token: string;
+  mode: "self_hosted" | "saas";
+  owner_configured?: boolean;
+  terms_version?: string;
+  privacy_version?: string;
+}
+
+/** GET /me: the signed-in user's own account. */
+export interface Account {
+  id: string;
+  email: string;
+  email_verified: boolean;
+  status: string;
+  display_name: string | null;
+  timezone: string;
+  country_code: string | null;
+  locale: string;
+  created_at: string;
+}
+
+export interface DeviceSession {
+  id: string;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  user_agent: string | null;
+  current: boolean;
+}
+
 export interface Me {
   session: Session;
   mode: "self_hosted" | "saas";

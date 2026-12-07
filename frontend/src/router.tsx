@@ -2,6 +2,9 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { AppShell } from "@/components/shell/AppShell";
 import type { RouteHandle } from "@/components/shell/Header";
 import { LoginPage } from "@/features/auth/LoginPage";
+import { ForgotPasswordPage, ResetPasswordPage } from "@/features/auth/PasswordPages";
+import { SignUpPage } from "@/features/auth/SignUpPage";
+import { VerifyEmailPage } from "@/features/auth/VerifyEmailPage";
 import { ApplicationsPage } from "@/features/applications/ApplicationsPage";
 import { DiscoverPage } from "@/features/discover/DiscoverPage";
 import { OverviewPage } from "@/features/overview/OverviewPage";
@@ -16,6 +19,10 @@ const handle = (crumbs: RouteHandle["crumbs"]): RouteHandle => ({ crumbs });
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
+  { path: "/signup", element: <SignUpPage /> },
+  { path: "/verify-email", element: <VerifyEmailPage /> },
+  { path: "/forgot-password", element: <ForgotPasswordPage /> },
+  { path: "/reset-password", element: <ResetPasswordPage /> },
   {
     element: <AppShell />,
     children: [

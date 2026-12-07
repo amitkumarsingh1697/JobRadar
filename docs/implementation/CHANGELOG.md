@@ -2,6 +2,15 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M1.5c — Sign-up and account screens (7 Dec 2026)
+
+### Added
+- SaaS: pages to sign up, confirm the email, and reset a forgotten password; sign-in by email.
+- Settings → Account: profile, password change (SaaS), and a list of signed-in devices where any other device can be signed out (both editions).
+
+### Unchanged
+- The personal edition's sign-in page and terminal commands.
+
 ## M1.5b — SaaS accounts (7 Dec 2026)
 
 ### Added (SaaS edition only)

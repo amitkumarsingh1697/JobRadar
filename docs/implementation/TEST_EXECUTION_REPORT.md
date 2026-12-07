@@ -194,3 +194,14 @@ All three were rerun in both modes: 43 passed each.
 | SaaS leg: personal-edition API tests got 401 | The test sign-in helper picked the login name from the test leg, not from the app under test | The helper reads the app's mode (`app.state.mode`) |
 | Registration test counted 1 user | The owner's placeholder account exists in every test database | Count only non-admin accounts |
 
+## M1.5c — 7 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| tsc, eslint, vitest, production build | Pass | vitest 22 passed (new `account.test.ts`: device names, password rule) |
+| ruff, format, mypy strict | Pass | |
+| pytest `test_accounts`, `test_api`, `test_editions`, self-hosted | **104 passed** | Includes the new public `/auth/csrf` test; the full suite runs in CI |
+| Same, `JR_MODE=saas` | **103 passed**, 1 skipped | |
+| Browser, SaaS over https (Playwright, Chromium) | Pass | Sign up → weak password refused → "Check your email" → verify link from the outbox → sign in → profile saved → devices list → reset in a second browser → the first browser is sent to sign-in. No console errors |
+| Browser, self-hosted over http | Pass | Username label, no sign-up link, `/signup` redirects, terminal panel shown, no password-change panel |
+
