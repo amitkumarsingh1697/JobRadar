@@ -10,7 +10,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
-| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14) and M2.3c (§15) complete; plan §9 |
+| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15) and M2.4a (§16) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
@@ -301,7 +301,8 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 | M2.3b | Done (§14): a `source_run` per company board per collection with the CANONICAL §12 outcome and §13 error class, J-2 suspect-empty detection guarding absence evidence, board health and `source_health_event` | 0016d (`source_run`, `source_health_event`) |
 | M2.3c | Done (§15): collection writes lifecycle through `domain/lifecycle.transition` (removed_from_source with evidence, stale window, reopen), `next_due_at` kept per board | 0016e (trigger functions only) |
 | M2.3d | Collection as `collect` tasks per employer source due by `next_due_at`, processing as `process` tasks; per-board new/updated counts | None planned |
-| M2.4 | Location, remote scope and compensation parsing with FX (EB-024) | 0017 |
+| M2.4a | Done (§16): compensation per job (structured field, then posting text) with FX rates from the owner or the ECB daily file, USD equivalents with the rate kept, upgrade backfill and `verify-v2` check | 0017a (`job_compensation`, `fx_rate`) |
+| M2.4b | Location and remote scope parsing (`job_location`, `job_remote_eligibility`, country reference), G-1/G-2 | 0017b |
 | M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
 
 Every migration step needs Amit's go before it runs on the Mac (decision card), as in M1.
@@ -455,3 +456,28 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | Settings are transaction-local and carry only ids |
 | D Documentation | Pass | Status, traceability, test report, changelog, runbook, CANONICAL §3 |
 | E Operational | Pass | Nothing visible changes (screens read v1 columns); the Mac needs 0016e |
+
+## 16. M2.4a — Compensation and FX rates (migration 0017a)
+
+| | |
+|---|---|
+| Objective | Every job has a record of what its posting says about pay, in its own currency and period, with an approximate USD equivalent only when a stored rate supports it (CANONICAL §6, PRD-SALARY-009/010, DEC-10.9) |
+| Backlog items | EB-024 (In Progress) |
+| Implemented | Migration 0017a: `fx_rate` (units per 1 USD by date and source: owner, admin, ecb, peg) and `job_compensation` (component, disclosure, amounts, currency with its basis, period, amount kind, yearly amounts, USD yearly amounts with the rate, date and source used, confidence, snippet). Constraints keep "no currency without a basis" and "no yearly amount without a period". `domain/compensation.py`: structured salary first (high confidence), then posting text (medium) where a currency-marked amount sits near a pay word; `k`, `lakh`/`LPA`, `crore` multipliers; "up to" and "from"; the period only from stated words; a bare `$` gives no currency; nothing from location. `domain/fx.py`: ECB file rebased on USD, five dollar pegs. `application/compensation.py`: rows rewritten whenever collection or intake records a changed posting; `backfill` (run by `jobradar db upgrade`), `reconvert` after a rate change. CLI `jobradar fx list | set CUR RATE | refresh`. `verify-v2` gains a Compensation check |
+| Deviations | (1) Rows are filled by `db upgrade` after the migration, not inside it, so the parser has one home. (2) Lakh and crore amounts are rupees by the unit itself (not the place). (3) Conversions use the newest stored rate, not the rate on the job's first-seen date (TC-SAL-02 in full later). (4) ECB rates are fetched only on `fx refresh`; a daily schedule and the stale-rate health event (TC-SAL-08) come with M2.5. (5) Evaluation still reads the v1 salary and the preference FX table (KI-13) until matching moves (M3/M4). (6) `job_compensation.created_at` added |
+| Files changed | `migrations/versions/20261209_0017a_compensation_fx.py`, `domain/{compensation,fx}.py`, `application/{compensation,runs,upgrade_checks}.py`, `bootstrap.py`, `interfaces/cli/main.py`, `infrastructure/db/models.py`; tests `unit/test_compensation.py` (24), `integration/test_compensation.py` (5), `test_migrations_v2.py` |
+| Database changes | 0017a (expand, reversible; new tables) |
+| API changes | None |
+| Tests | Self-hosted 1,481 passed; SaaS 1,480 passed, 1 skipped |
+| Rehearsal | 20k synthetic instance: 0016e → 0017a in 1.1 s; backfill of 20,605 jobs in 31 s (12,091 with pay stated, 8,014 of them with a currency); Compensation check passes |
+| Remaining | M2.4b location and remote scope; rate schedule and stale-rate event; floor checks and the shared formatter with the API v2 work |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass (partial TC-SAL-01/02/03/05) | Parsing table (structured and text, currencies, periods, kinds, false positives), conversion and re-conversion with the rate kept, owner rate wins, failed fetch stores nothing, backfill and check |
+| B Quality | Pass | ruff, mypy strict, import contracts, `alembic check`; both suites |
+| C Security | Pass | ECB fetched through SafeFetcher (allow-listed content types); no personal data sent; free public source, no cost |
+| D Documentation | Pass | Status, traceability, test report, changelog, runbook |
+| E Operational | Pass | No visible change; `db upgrade` reads ~5k jobs on the Mac in seconds |

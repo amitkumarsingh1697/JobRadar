@@ -6,6 +6,7 @@ so every interface uses exactly the same business logic (ADR-031, one backend).
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from jobradar.application.apply_assist import ApplyAssistService
 from jobradar.application.auth import AuthService, DbFailureLimiter, ensure_owner
 from jobradar.application.backups import BackupService
 from jobradar.application.catalog import CatalogService
+from jobradar.application.compensation import CompensationService, FxService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.doctor import DoctorService
 from jobradar.application.evaluation import EvaluationService
@@ -44,6 +46,7 @@ from jobradar.application.worker import Worker
 from jobradar.config.brand import brand_from
 from jobradar.config.settings import Mode, Settings, get_settings
 from jobradar.config.validation import check_settings
+from jobradar.domain.fx import ECB_DAILY_URL
 from jobradar.domain.intake import MANUAL_SOURCE
 from jobradar.infrastructure.browser.apply_browser import PlaywrightApplyBrowser
 from jobradar.infrastructure.crypto import DataKey, load_data_key
@@ -84,6 +87,8 @@ class Services:
     backups: BackupService
     doctor: DoctorService
     upgrade_checks: UpgradeChecks
+    compensation: CompensationService
+    fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
 
@@ -278,7 +283,18 @@ def build_services(settings: Settings | None = None) -> Services:
         ),
         retention=retention,
         apply_assist=apply_assist,
+        compensation=CompensationService(sessions),
+        fx=FxService(sessions, fetch_ecb=lambda: _fetch_text(fetcher, ECB_DAILY_URL)),
     )
+
+
+def _fetch_text(factory: Callable[[], SafeFetcher], url: str) -> str:
+    async def go() -> str:
+        async with factory() as fetcher:
+            response = await fetcher.get(url, allowed_content_types=["text/xml", "application/xml"])
+            return response.text()
+
+    return asyncio.run(go())
 
 
 @lru_cache(maxsize=1)

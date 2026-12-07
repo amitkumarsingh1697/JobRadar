@@ -2,6 +2,16 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M2.4a — Pay per job and exchange rates (9 Dec 2026)
+
+### Database
+- Migration 0017a: a pay record per job and a table of exchange rates. New tables only. Reversible. `jobradar db upgrade` reads every existing job's pay after migrating.
+
+### Added
+- Each job's pay is read from the employer's structured field or, failing that, a clearly stated range in the posting ("₹30-40 LPA", "US$120k–150k annually"). The period and currency are never guessed: a bare "$" is "currency not disclosed", and location is never used.
+- `jobradar fx set INR 84.2` stores your own rate; `jobradar fx refresh` fetches the ECB's free daily reference rates; `jobradar fx list` shows them. USD equivalents are kept with the rate, date and source used.
+- `jobradar db verify-v2` checks that every job's pay was read.
+
 ## M2.3c — Collection writes job lifecycle (8 Dec 2026)
 
 ### Database

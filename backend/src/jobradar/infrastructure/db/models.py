@@ -7,7 +7,7 @@ Queries use bound parameters only (SQLAlchemy Core/ORM); no SQL is built from st
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -16,6 +16,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     FetchedValue,
     ForeignKey,
@@ -1705,4 +1706,107 @@ class SourceHealthEvent(Base):
         ),
         Index("ix_source_health_event_at", text("at DESC")),
         Index("ix_source_health_event_source_at", "employer_source_id", text("at DESC")),
+    )
+
+
+def _in(values: tuple[str, ...]) -> str:
+    return "(" + ",".join(f"'{v}'" for v in values) + ")"
+
+
+class FxRate(Base):
+    """Units of ``quote`` per 1 USD on ``as_of`` (DATA_MODEL `fx_rate`). Global."""
+
+    __tablename__ = "fx_rate"
+    base: Mapped[str] = mapped_column(CHAR(3), primary_key=True, server_default="USD")
+    quote: Mapped[str] = mapped_column(CHAR(3), primary_key=True)
+    as_of: Mapped[date] = mapped_column(Date, primary_key=True)
+    source: Mapped[str] = mapped_column(String(10), primary_key=True)
+    rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    fetched_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("rate > 0", name="rate"),
+        CheckConstraint("source IN ('ecb','peg','admin','owner')", name="source"),
+        Index("ix_fx_rate_quote_as_of", "quote", text("as_of DESC")),
+    )
+
+
+class JobCompensation(Base):
+    """What a posting says about pay (DATA_MODEL `job_compensation`, CANONICAL §6). Global."""
+
+    __tablename__ = "job_compensation"
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=_uuid,
+        server_default=text("gen_random_uuid()"),
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    component: Mapped[str] = mapped_column(String(16))
+    disclosure_type: Mapped[str] = mapped_column(String(24))
+    amount_min: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    amount_max: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    currency: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
+    currency_basis: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    period: Mapped[str] = mapped_column(String(8), server_default="unknown")
+    amount_kind: Mapped[str] = mapped_column(String(12))
+    annual_min: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    annual_max: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    usd_annual_min: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    usd_annual_max: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    fx_quote: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
+    fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    fx_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fx_source: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    fx_converted_at: Mapped[datetime | None] = _ts(nullable=True)
+    country_code: Mapped[str | None] = mapped_column(CHAR(2), nullable=True)
+    confidence: Mapped[str] = mapped_column(String(8))
+    source_text: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    source_record_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("job_source_record.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint(
+            "component IN "
+            + _in(
+                (
+                    "base",
+                    "total_cash",
+                    "total_comp",
+                    "equity",
+                    "hourly",
+                    "contract_rate",
+                    "commission",
+                )
+            ),
+            name="component",
+        ),
+        CheckConstraint(
+            "disclosure_type IN "
+            + _in(("employer_disclosed", "third_party_estimated", "inferred", "not_disclosed")),
+            name="disclosure_type",
+        ),
+        CheckConstraint(
+            "period IN " + _in(("year", "month", "week", "day", "hour", "unknown")), name="period"
+        ),
+        CheckConstraint(
+            "amount_kind IN "
+            + _in(("range", "fixed", "min_only", "max_only", "negotiable", "unspecified")),
+            name="amount_kind",
+        ),
+        CheckConstraint("confidence IN ('high','medium','low')", name="confidence"),
+        CheckConstraint(
+            "currency_basis IS NULL OR currency_basis IN ('code','symbol')", name="currency_basis"
+        ),
+        CheckConstraint("(currency IS NULL) = (currency_basis IS NULL)", name="currency_has_basis"),
+        CheckConstraint(
+            "period <> 'unknown' OR (annual_min IS NULL AND annual_max IS NULL)",
+            name="no_annual_without_period",
+        ),
+        Index("ix_job_compensation_job_id", "job_id"),
+        Index(
+            "ix_job_compensation_usd_annual_max",
+            "usd_annual_max",
+            postgresql_where=text("usd_annual_max IS NOT NULL"),
+        ),
     )

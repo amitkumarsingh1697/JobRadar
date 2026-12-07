@@ -245,6 +245,17 @@ All three were rerun in both modes: 43 passed each.
 | New: `integration/test_job_match_lifecycle.py` | 5 tests | Lifecycle follows v1 verification with events and reopen count; unrelated updates record nothing; an explicit lifecycle wins; evaluation writes each user's own match; skip/unskip and re-evaluation keep user state; backfill mapping, `verify-v2` checks (pass, then drift caught), downgrade |
 | Rehearsal on the 20k synthetic instance | Pass | 0016a → 0016b in 3.6 s; all checks pass; down and up |
 
+## M2.4a — 9 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,481 passed** | |
+| pytest, `JR_MODE=saas` | **1,480 passed**, 1 skipped | |
+| New: `unit/test_compensation.py` | 24 tests | Structured salary, unknown period never annualized, bad code dropped, text ranges (8 forms), bare `$`, 5 non-pay texts, negotiable, conversion, ECB rebasing, bad ECB files, pegs |
+| New: `integration/test_compensation.py` | 5 tests | One row per job and rewrite on change (TC-SAL-01/05); convert and re-convert with the rate kept (TC-SAL-02/03); ECB + pegs, owner rate wins; failed fetch stores nothing; backfill in batches and the `verify-v2` check |
+| Rehearsal on the 20k synthetic instance | Pass | 0016e → 0017a in 1.1 s; backfill 20,605 jobs in 31 s; check passes |
+
 ## M2.3c — 8 Dec 2026
 
 | Test | Result | Notes |

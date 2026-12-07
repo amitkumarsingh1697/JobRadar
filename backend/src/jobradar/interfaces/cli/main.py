@@ -9,6 +9,7 @@ import dataclasses
 import os
 import sys
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -172,6 +173,9 @@ def db_upgrade(
         typer.echo(f"Verified backup {fresh.name} found; upgrading {current} -> {pending[-1]}.")
     command.upgrade(cfg, "head")
     services().sources.sync_registry()
+    written = services().compensation.backfill()
+    if written:
+        typer.echo(f"Read the pay of {written} jobs into job_compensation.")
     typer.echo("Database is at the latest migration; sources synced.")
 
 
@@ -1889,3 +1893,54 @@ def doctor() -> None:
                 "fail": "Something is broken; see FAIL above."}[overall])  # fmt: skip
     if overall == "fail":
         raise typer.Exit(code=1)
+
+
+# ---------------------------------------------------------------- fx
+
+fx_app = typer.Typer(
+    help="Reference exchange rates, for approximate USD equivalents of pay.",
+    no_args_is_help=True,
+)
+app.add_typer(fx_app, name="fx")
+
+
+@fx_app.command("list")
+def fx_list() -> None:
+    """The newest stored rate per currency (units per 1 USD)."""
+    rates = services().fx.latest()
+    if not rates:
+        typer.echo("No rates stored. Add one with `jobradar fx set` or fetch with `fx refresh`.")
+    for r in rates:
+        typer.echo(f"{r.quote}  {r.rate:>16}  {r.as_of}  {r.source}")
+
+
+@fx_app.command("set")
+def fx_set(
+    currency: Annotated[str, typer.Argument(help="ISO code, e.g. INR")],
+    per_usd: Annotated[str, typer.Argument(help="Units of the currency per 1 USD, e.g. 84.2")],
+) -> None:
+    """Store your own rate for today; it wins over published rates for the same day."""
+    svc = services()
+    try:
+        rate = svc.fx.set_rate(ACTOR, currency, Decimal(per_usd))
+    except (AppError, InvalidOperation) as exc:
+        if isinstance(exc, AppError):
+            _fail(exc)
+            return
+        typer.secho("The rate must be a number.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
+    changed = svc.compensation.reconvert()
+    typer.echo(f"1 USD = {rate.rate} {rate.quote} ({rate.as_of}); {changed} pay amounts updated.")
+
+
+@fx_app.command("refresh")
+def fx_refresh() -> None:
+    """Fetch today's ECB reference rates (free, public) plus the fixed dollar pegs."""
+    svc = services()
+    try:
+        rates = svc.fx.refresh(ACTOR)
+    except AppError as exc:
+        _fail(exc)
+        return
+    changed = svc.compensation.reconvert()
+    typer.echo(f"Stored {len(rates)} rates as of {rates[0].as_of}; {changed} pay amounts updated.")
