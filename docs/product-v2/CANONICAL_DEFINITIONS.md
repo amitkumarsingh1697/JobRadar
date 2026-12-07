@@ -36,6 +36,7 @@ stateDiagram-v2
     open_unverified --> stale: no successful observation within stale window
     stale --> open_verified: re-observed (official)
     stale --> open_unverified: re-observed (aggregator)
+    stale --> removed_from_source: absent in 2 complete fetches >= 12 h apart
     open_verified --> removed_from_source: absent in 2 complete fetches >= 12 h apart
     open_unverified --> removed_from_source: absent in 2 complete fetches >= 12 h apart
     removed_from_source --> closed: closure evidence

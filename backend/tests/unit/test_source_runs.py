@@ -1,4 +1,4 @@
-"""Source run outcome rules (CANONICAL §12/§13, J-1, J-2; TC-SRC-03..05)."""
+"""Source run outcome rules (CANONICAL §12/§13, J-1, J-2; TC-SRC-09)."""
 
 from __future__ import annotations
 
