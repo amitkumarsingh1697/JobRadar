@@ -79,9 +79,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_user_identity")),
-        sa.UniqueConstraint(
-            "provider", "subject", name=op.f("uq_user_identity_provider_subject")
-        ),
+        sa.UniqueConstraint("provider", "subject", name=op.f("uq_user_identity_provider_subject")),
     )
     op.create_index(op.f("ix_user_identity_user_id"), "user_identity", ["user_id"])
 
@@ -176,9 +174,10 @@ def upgrade() -> None:
     if owner is None:
         return  # a fresh install: the first `auth set-password` creates the user
     # The owner's schedules already say which timezone they live in.
-    tz = conn.scalar(
-        sa.text("SELECT timezone FROM schedule ORDER BY created_at, name LIMIT 1")
-    ) or "UTC"
+    tz = (
+        conn.scalar(sa.text("SELECT timezone FROM schedule ORDER BY created_at, name LIMIT 1"))
+        or "UTC"
+    )
     uid = uuid.uuid4()
     email = f"{owner.username}@localhost"
     conn.execute(
@@ -201,9 +200,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     # owner_account was never modified, so the old sign-in works after a downgrade.
     op.drop_index(op.f("ix_web_session_user_id_expires_at"), table_name="web_session")
-    op.drop_constraint(
-        op.f("fk_web_session_user_id_app_user"), "web_session", type_="foreignkey"
-    )
+    op.drop_constraint(op.f("fk_web_session_user_id_app_user"), "web_session", type_="foreignkey")
     op.drop_column("web_session", "ip_prefix")
     op.drop_column("web_session", "user_id")
     op.drop_index(op.f("ix_api_idempotency_created_at"), table_name="api_idempotency")

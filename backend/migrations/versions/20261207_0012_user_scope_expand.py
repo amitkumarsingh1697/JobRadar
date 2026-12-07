@@ -49,7 +49,7 @@ USER_OWNED = (
 # Nullable by design: the row may belong to no user.
 OPTIONAL_USER = ("company_decision", "llm_call")
 # Actors that are a person (the owner) rather than the system.
-PERSON_ACTORS = "('web','cli','telegram','owner')"
+PERSON_ACTORS = ("web", "cli", "telegram", "owner")
 
 
 def upgrade() -> None:
@@ -66,17 +66,16 @@ def upgrade() -> None:
     )
     if owner is None:
         return  # no owner yet (fresh install): nothing to attach
-    for table in USER_OWNED:
-        # Table names come from the constant above, never from input.
-        conn.execute(sa.text(f'UPDATE "{table}" SET user_id = :uid'), {"uid": owner})
+    for name in USER_OWNED:
+        conn.execute(sa.table(name, sa.column("user_id")).update().values(user_id=owner))
     # Follow/exclude decisions the owner made are the owner's; system decisions stay global.
+    decision = sa.table("company_decision", sa.column("user_id"), sa.column("actor_kind"))
     conn.execute(
-        sa.text(f"UPDATE company_decision SET user_id = :uid WHERE actor_kind IN {PERSON_ACTORS}"),
-        {"uid": owner},
+        decision.update().where(decision.c.actor_kind.in_(PERSON_ACTORS)).values(user_id=owner)
     )
+    audit = sa.table("audit_event", sa.column("actor_user_id"), sa.column("actor_kind"))
     conn.execute(
-        sa.text(f"UPDATE audit_event SET actor_user_id = :uid WHERE actor_kind IN {PERSON_ACTORS}"),
-        {"uid": owner},
+        audit.update().where(audit.c.actor_kind.in_(PERSON_ACTORS)).values(actor_user_id=owner)
     )
     # llm_call keeps NULL: past calls cannot be told apart reliably (global vs. personal).
 
