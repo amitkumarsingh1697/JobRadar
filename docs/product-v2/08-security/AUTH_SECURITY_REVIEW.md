@@ -41,7 +41,7 @@
 | F-6 | Low (SaaS only) | No breached-password check for new passwords | **Fixed (M1.5a), SaaS.** Bundled list of 46,981 64-bit SHA-1 prefixes of leaked 12+ character passwords (SecLists, MIT; `tools/build_breached_list.py`), no network call; SaaS passwords 12–128 characters. Self-hosted rule unchanged |
 | F-7 | Low (SaaS only) | Cookie names lack the `__Host-` prefix | **Fixed (M1.5a), SaaS.** `__Host-jr_session` (HttpOnly, Secure, SameSite=Lax, Path=/) and `__Host-jr_csrf`; SaaS cookies are always Secure. Self-hosted keeps `jr_session`/`jr_csrf`, so nobody is signed out |
 | F-8 | Info | `/auth/csrf` says whether an owner password exists (first-run hint) | Accepted for self-hosted. **Fixed (M1.5a)** for SaaS: the field is omitted |
-| F-9 | Info | Users cannot list or revoke individual sessions | Planned: API-AUTH-13/14 (V2-1 SaaS auth) |
+| F-9 | Info | Users cannot list or revoke individual sessions | Fixed in M1.5b: `GET/DELETE /me/sessions` (API-AUTH-13/14), both editions; tests in `integration/test_accounts.py` |
 
 ## 4. Residual risk
 

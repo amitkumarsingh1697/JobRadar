@@ -7,8 +7,8 @@ Two severities:
 
 Self-hosted mode only ever gets warnings here, so a personal install that works today
 keeps starting exactly as before (PRD-MODE-001). SaaS mode is strict: it does not exist
-yet, so it always has an error until the identity and isolation work (V2-1) lands, and
-its production rules are checked now so they are ready when it does (EDITIONS.md,
+yet for real users, so it always has an error until per-user background work (V2-2)
+lands, and its production rules are checked now so they are ready when it does (EDITIONS.md,
 DEC-09.1: environment separation regardless of repository visibility).
 
 No check ever includes a secret value in its message, only the setting's name.
@@ -116,8 +116,8 @@ def _saas(s: Settings) -> list[ConfigIssue]:
         ConfigIssue(
             "error",
             "mode",
-            "SaaS mode is not available yet: it needs accounts and per-user data isolation "
-            "(roadmap V2-1). Use JR_MODE=self_hosted.",
+            "SaaS mode is not available yet: accounts and data isolation exist, but "
+            "background work is not per-user until roadmap V2-2. Use JR_MODE=self_hosted.",
         )
     ]
     explicit = s.model_fields_set
@@ -158,6 +158,14 @@ def _saas_deployed(s: Settings) -> list[ConfigIssue]:
         out.append(
             ConfigIssue("error", "data_key", "must come from the secret manager, not a file")
         )
+    out.append(
+        ConfigIssue(
+            "error",
+            "mail",
+            "no email provider is approved (DEC-06); verification and reset emails would "
+            "only reach the local outbox",
+        )
+    )
     if not s.log_json:
         out.append(ConfigIssue("warning", "log_json", "structured JSON logs are expected"))
     return out

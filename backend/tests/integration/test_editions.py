@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from jobradar.application import capabilities as caps
 from jobradar.application.capabilities import CAPABILITIES, CORE_API, CORE_TELEGRAM, Layer
-from jobradar.application.identity import OwnerIdentity
+from jobradar.application.identity import MultiUserIdentity, OwnerIdentity
 from jobradar.bootstrap import Services
 from jobradar.config.settings import Mode
 from jobradar.domain.tracker import AppStatus
@@ -29,6 +29,7 @@ from tests.integration.test_telegram import svc as bot_svc  # noqa: F401 (fixtur
 
 pytestmark = pytest.mark.integration
 PERSONAL_ONLY = {"materials", "apply_assist", "gmail_sync", "own_telegram_bot"}
+SAAS_ONLY = {"accounts"}  # self-service sign-up, verification and reset
 ID = "00000000-0000-0000-0000-000000000001"
 
 
@@ -59,7 +60,7 @@ def svc(api_svc: Services) -> Services:  # noqa: F811
 def test_personal_only_capabilities_are_exactly_the_edition_boundary() -> None:
     personal = {c.key for c in CAPABILITIES if not c.offered_in(Mode.SAAS)}
     assert personal == PERSONAL_ONLY
-    assert all(c.offered_in(Mode.SELF_HOSTED) for c in CAPABILITIES)
+    assert {c.key for c in CAPABILITIES if not c.offered_in(Mode.SELF_HOSTED)} == SAAS_ONLY
     assert len({c.key for c in CAPABILITIES}) == len(CAPABILITIES)
     assert all(isinstance(c.layer, Layer) for c in CAPABILITIES)
 
@@ -152,7 +153,7 @@ def test_self_hosted_lists_every_capability(svc: Services) -> None:
         _login(client, svc)
         me = client.get("/api/v1/auth/me").json()
         assert me["mode"] == "self_hosted"
-        assert {c["key"] for c in me["capabilities"]} == {c.key for c in CAPABILITIES}
+        assert {c["key"] for c in me["capabilities"]} == {c.key for c in CAPABILITIES} - SAAS_ONLY
         assert client.get("/api/v1/materials").status_code == 200
 
 
@@ -191,9 +192,10 @@ def test_saas_bot_still_handles_shared_commands(bot_svc: Services) -> None:  # n
 # ------------------------------------------------------------------- identity
 
 
-def test_owner_identity_never_creates_accounts_over_the_network(svc: Services) -> None:
+def test_identity_never_creates_accounts_outside_sign_up(svc: Services) -> None:
     identity = svc.identity
-    assert isinstance(identity, OwnerIdentity)
+    expected = MultiUserIdentity if svc.settings.mode is Mode.SAAS else OwnerIdentity
+    assert isinstance(identity, expected)
     with pytest.raises(caps.NotAvailableInModeError):
         identity.create_identity(CLI, email="a@example.com", password="x" * 12)
     with pytest.raises(caps.NotAvailableInModeError):

@@ -176,3 +176,21 @@ All three were rerun in both modes: 43 passed each.
 |---|---|---|
 | SaaS leg: API tests got `csrf_failed` | Secure `__Host-` cookies are not sent over plain http, and tests used the self-hosted cookie names | The SaaS leg uses an https loopback origin (now accepted) and mode-aware cookie names; personal-edition tests read either name |
 | Retry-after asserted ≤ 900 s, got 901 | The limiter rounds up by one second | Assertion allows the rounding |
+
+## M1.5b — 7 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,291 passed**, 0 failed | 252 s |
+| pytest, `JR_MODE=saas` | **1,290 passed**, 1 skipped, 0 failed | 262 s; the skip is the personal-edition "no sign-up" check |
+| New: `integration/test_accounts.py` | 28 tests | TC-AUTH-01..09: registration and consents, bad passwords and stale Terms, email validation, verify link expiry, reuse and replacement, resend limit, no enumeration on register and reset, sign-up limit per network, one failure message, suspended accounts, sign-in limit, reset ends sessions and expires after 1 h, change keeps this session, session list and revoke by owner only, profile validation; API flows over https |
+
+### Failures and fixes during M1.5b
+
+| Failure | Root cause | Fix |
+|---|---|---|
+| Edition tests: capabilities not offered in self-hosted | The new `accounts` capability is SaaS only | The registry test now names both boundaries (personal only and SaaS only) |
+| SaaS leg: personal-edition API tests got 401 | The test sign-in helper picked the login name from the test leg, not from the app under test | The helper reads the app's mode (`app.state.mode`) |
+| Registration test counted 1 user | The owner's placeholder account exists in every test database | Count only non-admin accounts |
+

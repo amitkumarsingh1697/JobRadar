@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
+from jobradar.application.accounts import AccountService
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.apply_assist import ApplyAssistService
 from jobradar.application.auth import AuthService, DbFailureLimiter, ensure_owner
@@ -25,8 +26,9 @@ from jobradar.application.doctor import DoctorService
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
 from jobradar.application.gmail import GmailService
-from jobradar.application.identity import IdentityProvider, OwnerIdentity
+from jobradar.application.identity import IdentityProvider, MultiUserIdentity, OwnerIdentity
 from jobradar.application.intake import IntakeService
+from jobradar.application.mail import OutboxMailer
 from jobradar.application.materials import MaterialsService
 from jobradar.application.notifications import NotificationService
 from jobradar.application.preferences import PreferenceService
@@ -72,6 +74,7 @@ class Services:
     materials: MaterialsService
     auth: AuthService
     identity: IdentityProvider
+    accounts: AccountService  # SaaS sign-up, verification, reset and sessions
     schedules: ScheduleService
     worker: Worker  # started only by the server process (`jobradar api`)
     telegram: TelegramService
@@ -155,9 +158,17 @@ def build_services(settings: Settings | None = None) -> Services:
         limiter=None if self_hosted else DbFailureLimiter(sessions),
         saas=not self_hosted,
     )
-    # One owner in both modes for now: SaaS accounts (MultiUserIdentity) arrive in V2-1
-    # and SaaS mode is refused at start-up until then (config/validation.py).
-    identity: IdentityProvider = OwnerIdentity(auth)
+    # No email provider is approved yet (cost, DEC-06): messages go to a private local
+    # outbox, and SaaS staging/production refuse to start (config/validation.py).
+    accounts = AccountService(
+        sessions,
+        OutboxMailer(settings.data_dir / "mail_outbox"),
+        auth.limiter,
+        public_origin=settings.api_public_origin or f"http://127.0.0.1:{settings.api_port}",
+    )
+    identity: IdentityProvider = (
+        OwnerIdentity(auth) if self_hosted else MultiUserIdentity(auth, accounts)
+    )
 
     def mail(access_token: Callable[[], str]) -> GmailApi:
         return GmailApi(access_token, base_url=settings.gmail_api_base)
@@ -234,6 +245,7 @@ def build_services(settings: Settings | None = None) -> Services:
         materials=materials,
         auth=auth,
         identity=identity,
+        accounts=accounts,
         schedules=schedules,
         worker=Worker(
             sessions,

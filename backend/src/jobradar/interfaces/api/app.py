@@ -28,8 +28,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from jobradar.application import capabilities
+from jobradar.application.accounts import Consents, Profile
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.auth import (
+    LoginResult,
     NotAuthenticatedError,
     RateLimitedError,
     SessionView,
@@ -76,6 +78,7 @@ _STATUS_FOR = {
     "run_already_active": 409,
     "validation_failed": 422,
     "rate_limited": 429,
+    "token_expired": 410,
     "telegram_setup_failed": 422,
     "gmail_setup_failed": 422,
 }
@@ -87,8 +90,52 @@ class _Body(BaseModel):
 
 
 class LoginIn(_Body):
-    username: str = Field(min_length=1, max_length=64)
+    """Self-hosted signs in with ``username``; SaaS with ``email`` (either is accepted)."""
+
+    username: str | None = Field(default=None, min_length=1, max_length=64)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
+
+
+class ConsentsIn(_Body):
+    terms: str = Field(min_length=1, max_length=40)
+    privacy: str = Field(min_length=1, max_length=40)
+    ai_processing: bool = False
+    marketing: bool = False
+
+
+class RegisterIn(_Body):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+    consents: ConsentsIn
+    display_name: str | None = Field(default=None, max_length=120)
+    timezone: str | None = Field(default=None, max_length=64)
+    country_code: str | None = Field(default=None, min_length=2, max_length=2)
+
+
+class EmailIn(_Body):
+    email: str = Field(min_length=1, max_length=254)
+
+
+class EmailTokenIn(_Body):
+    token: str = Field(min_length=1, max_length=100)
+
+
+class ResetIn(_Body):
+    token: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class ChangePasswordIn(_Body):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+class ProfileIn(_Body):
+    display_name: str | None = Field(default=None, max_length=120)
+    timezone: str | None = Field(default=None, max_length=64)
+    country_code: str | None = Field(default=None, min_length=2, max_length=2)
+    locale: str | None = Field(default=None, max_length=10)
 
 
 class StatusIn(_Body):
@@ -204,6 +251,27 @@ async def current_session(request: Request) -> SessionView:
 Owner = Annotated[SessionView, Depends(current_session)]
 
 
+def _uid(session: SessionView) -> str:
+    if session.user_id is None:  # only before migration 0011 ran
+        raise ApiError(409, "conflict", "Upgrade the database to use accounts.")
+    return session.user_id
+
+
+def _user(user: Any) -> dict[str, Any]:
+    """The signed-in user's own account fields (never the password or internal flags)."""
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "email_verified": user.email_verified_at is not None,
+        "status": user.status,
+        "display_name": user.display_name,
+        "timezone": user.timezone,
+        "country_code": user.country_code,
+        "locale": user.locale,
+        "created_at": user.created_at,
+    }
+
+
 def create_app(services: Services) -> FastAPI:
     auth = services.auth
     settings = services.settings
@@ -247,6 +315,7 @@ def create_app(services: Services) -> FastAPI:
     app.state.auth = auth
     app.state.identity = services.identity
     app.state.session_cookie = session_cookie
+    app.state.mode = mode
 
     # ------------------------------------------------------------ middleware
 
@@ -361,17 +430,8 @@ def create_app(services: Services) -> FastAPI:
         )
         return response
 
-    @app.post(f"{API}/auth/session")
-    def login(body: LoginIn, request: Request) -> JSONResponse:
-        client = client_of(request)
-        result = auth.login(
-            body.username,
-            body.password,
-            client_key=client,
-            user_agent=request.headers.get("user-agent"),
-            previous_token=request.cookies.get(session_cookie),
-        )
-        response = JSONResponse({"session": jsonable_encoder(result.session)})
+    def signed_in(result: LoginResult, status: int = 200) -> JSONResponse:
+        response = JSONResponse({"session": jsonable_encoder(result.session)}, status)
         response.set_cookie(
             session_cookie,
             result.token,
@@ -392,6 +452,30 @@ def create_app(services: Services) -> FastAPI:
         )
         return response
 
+    @app.post(f"{API}/auth/session")
+    def login(body: LoginIn, request: Request) -> JSONResponse:
+        client = client_of(request)
+        name = body.email or body.username
+        if not name:
+            raise ApiError(422, "validation_failed", "Enter your email address.")
+        if saas:
+            result = services.accounts.sign_in(
+                name,
+                body.password,
+                client=client,
+                user_agent=request.headers.get("user-agent"),
+                previous_token=request.cookies.get(session_cookie),
+            )
+        else:
+            result = auth.login(
+                name,
+                body.password,
+                client_key=client,
+                user_agent=request.headers.get("user-agent"),
+                previous_token=request.cookies.get(session_cookie),
+            )
+        return signed_in(result)
+
     @app.delete(f"{API}/auth/session")
     def logout(request: Request) -> JSONResponse:
         auth.logout(request.cookies.get(session_cookie))
@@ -407,6 +491,84 @@ def create_app(services: Services) -> FastAPI:
             path="/",
         )
         return response
+
+    # --------------------------------------------------------------- accounts
+    # SaaS only (capability "accounts"); the guard answers 404 in the personal edition.
+    accounts = services.accounts
+    check_email = {
+        "status": "verification_sent",
+        "message": "If this email can be used, we have sent a verification link.",
+    }
+
+    @app.post(f"{API}/auth/register", status_code=202)
+    def register(body: RegisterIn, request: Request) -> dict[str, str]:
+        accounts.register(
+            email=body.email,
+            password=body.password,
+            consents=Consents(**body.consents.model_dump()),
+            client=client_of(request),
+            display_name=body.display_name,
+            timezone=body.timezone,
+            country_code=body.country_code,
+            user_agent=request.headers.get("user-agent"),
+        )
+        return check_email
+
+    @app.post(f"{API}/auth/verify-email")
+    def verify_email(body: EmailTokenIn) -> dict[str, Any]:
+        accounts.verify_email(body.token)
+        return {"verified": True}
+
+    @app.post(f"{API}/auth/verify-email/resend", status_code=202)
+    def resend_verification(session: Owner) -> dict[str, str]:
+        accounts.resend_verification(_uid(session))
+        return check_email
+
+    @app.post(f"{API}/auth/password/forgot", status_code=202)
+    def forgot_password(body: EmailIn, request: Request) -> dict[str, str]:
+        accounts.forgot_password(body.email, client=client_of(request))
+        return {
+            "status": "reset_sent",
+            "message": "If this email has an account, we have sent a reset link.",
+        }
+
+    @app.post(f"{API}/auth/password/reset")
+    def reset_password(body: ResetIn) -> JSONResponse:
+        accounts.reset_password(body.token, body.password)
+        response = JSONResponse({"reset": True})
+        response.delete_cookie(session_cookie, path="/", secure=secure_cookie)
+        return response
+
+    @app.post(f"{API}/auth/password/change")
+    def change_password(body: ChangePasswordIn, request: Request, session: Owner) -> dict[str, Any]:
+        accounts.change_password(
+            _uid(session),
+            body.current_password,
+            body.new_password,
+            keep_session=session.id,
+            client=client_of(request),
+        )
+        return {"changed": True}
+
+    @app.get(f"{API}/me")
+    def me_account(session: Owner) -> dict[str, Any]:
+        return {"user": _user(accounts.me(_uid(session)))}
+
+    @app.patch(f"{API}/me")
+    def update_me(body: ProfileIn, session: Owner) -> dict[str, Any]:
+        user = accounts.update_profile(_uid(session), Profile(**body.model_dump()))
+        return {"user": _user(user)}
+
+    @app.get(f"{API}/me/sessions")
+    def my_sessions(session: Owner) -> dict[str, Any]:
+        return {"sessions": jsonable_encoder(accounts.sessions(_uid(session), session.id))}
+
+    @app.delete(f"{API}/me/sessions/{{session_id}}")
+    def revoke_my_session(
+        session: Owner, session_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        accounts.revoke_session(_uid(session), session_id)
+        return {"revoked": True}
 
     # ----------------------------------------------------------------- brand
 

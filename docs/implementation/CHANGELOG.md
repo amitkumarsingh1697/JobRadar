@@ -2,6 +2,19 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M1.5b — SaaS accounts (7 Dec 2026)
+
+### Added (SaaS edition only)
+- Sign up with email and password, confirm the email by link, sign in by email, reset a forgotten password, change the password.
+- The answers never reveal whether an email has an account.
+- Emails go to a private local outbox until an email provider is approved.
+
+### Added (both editions)
+- `GET/PATCH /api/v1/me` (name, timezone, country, locale) and `GET/DELETE /api/v1/me/sessions` to see and end signed-in devices.
+
+### Unchanged
+- Self-hosted sign-in, cookies and every existing route.
+
 ## M1.5a — SaaS sign-in hardening (7 Dec 2026)
 
 ### Security (SaaS edition only)

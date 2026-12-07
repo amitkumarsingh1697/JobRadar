@@ -98,8 +98,9 @@ def test_invalid_public_origins_warn(monkeypatch: pytest.MonkeyPatch, origin: st
 
 def test_saas_is_refused_until_it_exists(monkeypatch: pytest.MonkeyPatch) -> None:
     issues = check_settings(_settings(monkeypatch, **DEPLOYED_SAAS))
-    assert [(i.level, i.setting) for i in issues] == [("error", "mode")]
-    assert "V2-1" in issues[0].message and issues[0].env_var == "JR_MODE"
+    assert [(i.level, i.setting) for i in issues] == [("error", "mail"), ("error", "mode")]
+    assert "V2-2" in issues[1].message and issues[1].env_var == "JR_MODE"
+    assert "DEC-06" in issues[0].message  # no email provider approved yet
 
 
 def test_saas_rejects_personal_edition_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,7 +123,7 @@ def test_saas_refuses_llm_without_an_approved_provider(monkeypatch: pytest.Monke
 def test_deployed_saas_needs_production_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     s = _settings(monkeypatch, mode=Mode.SAAS, env=Environment.PRODUCTION, llm_enabled=False)
     names = _settings_names(errors(check_settings(s)))
-    assert {"mode", "database_url", "api_public_origin", "data_key"} <= names
+    assert {"mode", "database_url", "api_public_origin", "data_key", "mail"} <= names
     assert "log_json" in _settings_names(check_settings(s))
 
 

@@ -23,7 +23,7 @@ from jobradar.application.auth import (
 )
 from jobradar.application.errors import ValidationFailedError
 from jobradar.bootstrap import Services, build_services
-from jobradar.config.settings import Settings
+from jobradar.config.settings import Mode, Settings
 from jobradar.infrastructure.db.models import AuditEvent, OwnerAccount, WebSession
 from jobradar.interfaces.api.app import create_app
 
@@ -33,6 +33,9 @@ _SAAS = os.environ.get("JR_MODE") == "saas"
 ORIGIN = f"{'https' if _SAAS else 'http'}://127.0.0.1:8765"
 SESSION = f"{'__Host-' if _SAAS else ''}jr_session"
 CSRF = f"{'__Host-' if _SAAS else ''}jr_csrf"
+# SaaS signs in by email; the owner's account mirrors the username as <name>@localhost.
+OWNER_LOGIN = "owner@localhost" if _SAAS else "owner"
+SIGN_IN_FAILED = f"Sign-in failed. Check the {'email' if _SAAS else 'username'} and password."
 CLI = Actor.cli()
 PASSWORD = "correct horse battery"
 
@@ -61,11 +64,13 @@ def _headers(client: TestClient) -> dict[str, str]:
 
 
 def _login(client: TestClient, svc: Services) -> None:
+    """Sign in as the owner. A SaaS app signs in by email (the owner is owner@localhost)."""
     svc.auth.set_password(CLI, "owner", PASSWORD)
     _csrf(client)
+    name = "owner@localhost" if client.app.state.mode is Mode.SAAS else "owner"
     r = client.post(
         "/api/v1/auth/session",
-        json={"username": "owner", "password": PASSWORD},
+        json={"username": name, "password": PASSWORD},
         headers=_headers(client),
     )
     assert r.status_code == 200, r.text
@@ -153,7 +158,7 @@ def test_sign_in_sets_a_strict_http_only_cookie(client: TestClient, svc: Service
 
 @pytest.mark.parametrize(
     ("username", "password"),
-    [("owner", "wrong password!"), ("someone", PASSWORD), ("", "x"), ("owner", "")],
+    [(OWNER_LOGIN, "wrong password!"), ("someone", PASSWORD), ("", "x"), (OWNER_LOGIN, "")],
 )
 def test_wrong_credentials_get_one_generic_answer(
     client: TestClient, svc: Services, username: str, password: str
@@ -166,7 +171,7 @@ def test_wrong_credentials_get_one_generic_answer(
     )
     assert r.status_code in (401, 422)
     if r.status_code == 401:
-        assert r.json()["error"]["message"] == "Sign-in failed. Check the username and password."
+        assert r.json()["error"]["message"] == SIGN_IN_FAILED
     assert SESSION not in client.cookies
 
 
@@ -176,11 +181,13 @@ def test_sign_in_is_rate_limited(client: TestClient, svc: Services) -> None:
     for _ in range(5):
         client.post(
             "/api/v1/auth/session",
-            json={"username": "owner", "password": "nope nope nope"},
+            json={"username": OWNER_LOGIN, "password": "nope nope nope"},
             headers=headers,
         )
     r = client.post(
-        "/api/v1/auth/session", json={"username": "owner", "password": PASSWORD}, headers=headers
+        "/api/v1/auth/session",
+        json={"username": OWNER_LOGIN, "password": PASSWORD},
+        headers=headers,
     )
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
 
@@ -188,7 +195,7 @@ def test_sign_in_is_rate_limited(client: TestClient, svc: Services) -> None:
 def test_unknown_login_fields_are_refused(client: TestClient) -> None:
     r = client.post(
         "/api/v1/auth/session",
-        json={"username": "owner", "password": "x", "admin": True},
+        json={"username": OWNER_LOGIN, "password": "x", "admin": True},
         headers=_headers(client),
     )
     assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"
@@ -220,7 +227,7 @@ def test_signing_in_again_revokes_the_session_the_browser_held(
     first = client.cookies.get(SESSION) or ""
     r = client.post(
         "/api/v1/auth/session",
-        json={"username": "owner", "password": PASSWORD},
+        json={"username": OWNER_LOGIN, "password": PASSWORD},
         headers=_headers(client),
     )
     assert r.status_code == 200

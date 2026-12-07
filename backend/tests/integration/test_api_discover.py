@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.actor import Actor
 from jobradar.bootstrap import Services, build_services
-from jobradar.config.settings import Settings
+from jobradar.config.settings import Mode, Settings
 from jobradar.infrastructure.db.models import Job
 from jobradar.interfaces.api.app import create_app
 from tests.integration.test_api import ORIGIN
@@ -45,7 +45,10 @@ def client(svc: Services) -> Iterator[TestClient]:
         c.get("/api/v1/auth/csrf")
         r = c.post(
             "/api/v1/auth/session",
-            json={"username": "owner", "password": PASSWORD},
+            json={
+                "username": "owner@localhost" if c.app.state.mode is Mode.SAAS else "owner",
+                "password": PASSWORD,
+            },
             headers={"Origin": ORIGIN, "X-CSRF-Token": _csrf_cookie(c)},
         )
         assert r.status_code == 200
