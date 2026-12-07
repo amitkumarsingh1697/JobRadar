@@ -20,6 +20,18 @@ class SourceView:
     last_probe_ok: bool | None
     attribution: str
     capability: dict[str, Any]
+    permission_status: str = "unknown"  # CANONICAL §4; SaaS collects only reviewed ones
+    saas_collectable: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PermissionReviewView:
+    provider_key: str
+    decision: str
+    notes: str
+    evidence_urls: list[str]
+    reviewed_at: datetime
+    expires_at: datetime
 
 
 @dataclass(frozen=True, slots=True)

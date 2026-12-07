@@ -1,7 +1,7 @@
 """`jobradar db verify-v2`: checks that a database upgraded to the v2 schema lost nothing.
 
 Runs the data validation checklist of DATABASE_MIGRATIONS §6 for the revisions that
-exist so far (0011–0014). Checks for later revisions report "not yet applicable" until
+exist so far (0011–0015). Checks for later revisions report "not yet applicable" until
 their migrations land. Read-only: it never changes data.
 
 Row conservation compares today's counts with the manifest of the backup taken before
@@ -55,16 +55,51 @@ class UpgradeChecks:
                 self._ownership(conn),
                 self._telegram(conn),
                 self._sign_in(session),
+                self._sources(conn),
             ]
         checks += [
             UpgradeCheck("Job and match", NOT_YET, "arrives with migration 0016"),
             UpgradeCheck("Applications", NOT_YET, "arrives with migration 0016"),
             UpgradeCheck("Lifecycle", NOT_YET, "arrives with migration 0016"),
-            UpgradeCheck("Sources", NOT_YET, "arrives with migration 0015"),
         ]
         return checks
 
     # ------------------------------------------------------------------ checks
+
+    def _sources(self, conn: Connection) -> UpgradeCheck:
+        """0015: every provider has a permission and a review record; every board that
+        was collected before (verified) is still collectable (active)."""
+        has = conn.execute(
+            text(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_name = 'employer_source' AND column_name = 'status'"
+            )
+        ).first()
+        if has is None:
+            return UpgradeCheck("Sources", NOT_YET, "arrives with migration 0015")
+        unreviewed = conn.scalar(
+            text(
+                "SELECT count(*) FROM source_provider p WHERE NOT EXISTS ("
+                "SELECT 1 FROM source_permission_review r WHERE r.provider_key = p.key)"
+            )
+        )
+        drifted = conn.scalar(
+            text(
+                "SELECT count(*) FROM employer_source WHERE "
+                "(verification_status = 'verified') <> (status IN ('approved','active','degraded'))"
+            )
+        )
+        if unreviewed or drifted:
+            return UpgradeCheck(
+                "Sources",
+                FAIL,
+                f"{unreviewed} providers without a review, {drifted} boards whose "
+                "collectability changed",
+            )
+        boards = conn.scalar(text("SELECT count(*) FROM employer_source WHERE status = 'active'"))
+        return UpgradeCheck(
+            "Sources", PASS, f"every provider reviewed; {boards} collected boards unchanged"
+        )
 
     def _schema(self, conn: Connection) -> UpgradeCheck:
         current = conn.scalar(text("SELECT version_num FROM alembic_version"))

@@ -99,6 +99,31 @@ def _optional_owner() -> Any:
     )
 
 
+# CANONICAL §4: operational state and permission of a source (SOURCE_GOVERNANCE).
+SOURCE_STATUSES = (
+    "proposed",
+    "under_review",
+    "approved",
+    "active",
+    "degraded",
+    "paused",
+    "rejected",
+    "retired",
+)
+PERMISSIONS = (
+    "unknown",
+    "documented_public_api",
+    "official_feed",
+    "licensed",
+    "permitted_by_employer",
+    "manual_only",
+    "needs_legal_review",
+    "prohibited",
+)
+SOURCE_STATUSES_SQL = "(" + ",".join(f"'{v}'" for v in SOURCE_STATUSES) + ")"
+PERMISSIONS_SQL = "(" + ",".join(f"'{v}'" for v in PERMISSIONS) + ")"
+
+
 class Source(Base):
     __tablename__ = "source_provider"
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
@@ -115,10 +140,19 @@ class Source(Base):
     last_probe_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     health: Mapped[str] = mapped_column(String(20), default="unknown")
     consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    # Source governance (0015, SOURCE_GOVERNANCE, CANONICAL §4)
+    permission_status: Mapped[str] = mapped_column(
+        Text, default="needs_legal_review", server_default="needs_legal_review"
+    )
+    terms_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    terms_reviewed_at: Mapped[datetime | None] = _ts(nullable=True)
+    terms_snapshot_sha256: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
+    default_refresh_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     __table_args__ = (
         CheckConstraint(
             "health IN ('unknown','ok','degraded','failing','disabled')", name="health"
         ),
+        CheckConstraint(f"permission_status IN {PERMISSIONS_SQL}", name="permission_status"),
     )
 
 
@@ -353,12 +387,56 @@ class CompanyBoard(Base):
     detected_via: Mapped[str | None] = mapped_column(String(40), nullable=True)
     last_probe_at: Mapped[datetime | None] = _ts(nullable=True)
     last_probe_http: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Source governance (0015). Until the collection rewrite (M2.3) owns ``status``, a
+    # database trigger derives it from v1 ``verification_status`` (migration 0015).
+    status: Mapped[str] = mapped_column(Text, default="proposed", server_default="proposed")
+    permission_status: Mapped[str] = mapped_column(
+        Text, default="unknown", server_default="unknown"
+    )
+    refresh_minutes: Mapped[int] = mapped_column(Integer, default=360, server_default="360")
+    next_due_at: Mapped[datetime | None] = _ts(nullable=True)
     __table_args__ = (
         UniqueConstraint("ats", "board_token"),
         CheckConstraint(
             "verification_status IN ('unverified','verified','failed','unsupported')",
             name="verification_status",
         ),
+        CheckConstraint(f"status IN {SOURCE_STATUSES_SQL}", name="status"),
+        CheckConstraint(f"permission_status IN {PERMISSIONS_SQL}", name="permission_status"),
+        CheckConstraint("refresh_minutes >= 15", name="refresh_minutes"),
+        Index(
+            "ix_employer_source_due",
+            "next_due_at",
+            postgresql_where=text("status IN ('approved','active','degraded')"),
+        ),
+    )
+
+
+class PermissionReview(Base):
+    """One permission decision for a provider or an employer source (compliance evidence)."""
+
+    __tablename__ = "source_permission_review"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    scope: Mapped[str] = mapped_column(Text)
+    provider_key: Mapped[str] = mapped_column(ForeignKey("source_provider.key"))
+    employer_source_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employer_source.id", ondelete="SET NULL"), nullable=True
+    )
+    decision: Mapped[str] = mapped_column(Text)
+    evidence_urls: Mapped[list[str]] = mapped_column(default=list, server_default="{}")
+    terms_snapshot_sha256: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="", server_default="")
+    reviewer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[datetime] = _ts()
+    expires_at: Mapped[datetime] = _ts()
+    __table_args__ = (
+        CheckConstraint("scope IN ('provider','employer_source')", name="scope"),
+        CheckConstraint(f"decision IN {PERMISSIONS_SQL}", name="decision"),
+        CheckConstraint("(scope = 'provider') = (employer_source_id IS NULL)", name="scope_target"),
+        Index("ix_source_permission_review_expires_at", "expires_at"),
+        Index("ix_source_permission_review_provider", "provider_key", "reviewed_at"),
     )
 
 

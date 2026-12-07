@@ -200,8 +200,31 @@ def sources_list() -> None:
         probe = {None: "never", True: "pass", False: "FAIL"}[s.last_probe_ok]
         typer.echo(
             f"{s.key:<11} {'on ' if s.enabled else 'off'}  {s.feasibility:<9} "
-            f"health={s.health:<8} probe={probe:<5} last_success={_dt(s.last_success_at)}"
+            f"health={s.health:<8} probe={probe:<5} last_success={_dt(s.last_success_at)} "
+            f"permission={s.permission_status}"
         )
+
+
+@sources_app.command("review")
+def sources_review(
+    key: str,
+    decision: Annotated[str, typer.Option(help="CANONICAL §4 permission value")],
+    note: Annotated[str, typer.Option(help="Why: this is the compliance record")],
+    evidence: Annotated[list[str] | None, typer.Option(help="https:// link (repeatable)")] = None,
+) -> None:
+    """Record a permission decision for a provider (SOURCE_GOVERNANCE §3)."""
+    try:
+        view = _ready().sources.record_review(ACTOR, key, decision, note, evidence)
+    except AppError as exc:
+        _fail(exc)
+    typer.echo(f"{key}: permission {view.permission_status}.")
+
+
+@sources_app.command("reviews")
+def sources_reviews(key: str) -> None:
+    """Permission decisions recorded for a provider, newest first."""
+    for r in _ready().sources.reviews(key):
+        typer.echo(f"{_dt(r.reviewed_at)}  {r.decision:<22} until {_dt(r.expires_at)}  {r.notes}")
 
 
 @sources_app.command("enable")
