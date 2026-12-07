@@ -21,6 +21,7 @@ from tests.integration.test_api import svc as api_svc  # noqa: F401 (fixture)
 from tests.integration.test_editions import SAAS_ORIGIN, _in
 
 pytestmark = pytest.mark.integration
+PHRASE = "violet-harbor-71-quietly-folds"  # not on the breached list
 T0 = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
 
 
@@ -114,11 +115,11 @@ def test_saas_cookies_are_host_prefixed_secure_and_lax(
 
 
 def test_saas_login_sets_cookie_attributes(saas: TestClient, api_svc: Services) -> None:  # noqa: F811
-    api_svc.auth.set_password(Actor.cli(), "owner", "violet-harbor-71-quietly-folds")
+    api_svc.auth.set_password(Actor.cli(), "owner", PHRASE)
     token = saas.get("/api/v1/auth/csrf").json()["csrf_token"]
     r = saas.post(
         "/api/v1/auth/session",
-        json={"username": "owner", "password": "violet-harbor-71-quietly-folds"},
+        json={"username": "owner", "password": PHRASE},
         headers={"Origin": SAAS_ORIGIN, "X-CSRF-Token": token},
     )
     assert r.status_code == 200
