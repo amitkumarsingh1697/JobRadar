@@ -92,7 +92,7 @@ def _events(s: Session) -> list[str]:
 
 def test_a_complete_fetch_records_a_succeeded_source_run(
     sessions: sessionmaker[Session], board: Board
-) -> None:  # TC-SRC-03
+) -> None:  # TC-SRC-09 (success path)
     _collect(sessions, board)
     with sessions() as s:
         (run,) = _runs(s)
@@ -109,7 +109,7 @@ def test_a_complete_fetch_records_a_succeeded_source_run(
 
 def test_a_collapsed_board_is_suspect_and_closes_nothing(
     sessions: sessionmaker[Session], board: Board
-) -> None:  # J-2, TC-SRC-04
+) -> None:  # J-2, TC-SRC-09
     _collect(sessions, board)
     board.ids = range(1, 2)  # 10 → 1: more than an 80 % drop
     _collect(sessions, board)
@@ -138,7 +138,7 @@ def test_a_plausible_drop_is_absence_evidence(
 
 def test_failures_degrade_then_fail_then_recover(
     sessions: sessionmaker[Session], board: Board
-) -> None:  # TC-SRC-05
+) -> None:  # TC-SRC-09
     _collect(sessions, board)
     board.status = 404
     for _ in range(3):

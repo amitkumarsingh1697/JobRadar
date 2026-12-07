@@ -2,6 +2,17 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M2.3c — Collection writes job lifecycle (8 Dec 2026)
+
+### Database
+- Migration 0016e: the lifecycle trigger steps aside when collection writes lifecycle itself, and lifecycle events record the source run. Trigger functions only. Reversible.
+
+### Changed
+- A job missing from two complete board fetches 12 hours apart is now "removed from source" with the evidence kept, rather than "closed".
+- Jobs of a board that has failed to collect for twice its refresh interval are marked stale; they return to open as soon as the board lists them again.
+- A removed job that is listed again reopens and its reopen count goes up.
+- Screens still read the earlier verification columns, so nothing visible changes yet.
+
 ## M2.3b — Source runs and board health (8 Dec 2026)
 
 ### Database

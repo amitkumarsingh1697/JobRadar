@@ -51,6 +51,14 @@ from jobradar.application.errors import NotFoundError, RunAlreadyActiveError, Va
 from jobradar.application.evaluation import EvaluationService
 from jobradar.domain.dedupe import JobFingerprint, similarity
 from jobradar.domain.jobs import NormalizedJob, RejectedRecord
+from jobradar.domain.lifecycle import (
+    FROM_VERIFICATION,
+    OPEN,
+    FetchOutcome,
+    InvalidTransitionError,
+    Lifecycle,
+    transition,
+)
 from jobradar.domain.postings import posting_place
 from jobradar.domain.source_policy import (
     ALLOWED,
@@ -67,6 +75,7 @@ from jobradar.domain.verification import (
     from_absence,
     from_listing,
 )
+from jobradar.infrastructure.db.lifecycle_writer import code_writes_lifecycle
 from jobradar.infrastructure.db.models import (
     Application,
     Company,
@@ -509,8 +518,9 @@ class RunService:
                     and verdict.state == VerificationState.VERIFIED_OPEN
                 ):
                     listed[jid] = verdict
-        changed = closed = absent = 0
+        changed = closed = absent = moved = 0
         with transaction(self._sessions) as session:
+            code_writes_lifecycle(session)
             for jid, verdict in listed.items():
                 job = session.get(Job, jid)
                 if job is None:
@@ -520,6 +530,7 @@ class RunService:
                     changed += 1
                     _record_check(session, job, rid, verdict, "listed")
                     job.verification_state = verdict.state.value
+                moved += _move(job, FROM_VERIFICATION[verdict.state.value])
         # Absence: only for ATS boards fetched successfully and completely in this run.
         for out in outcomes:
             if out.kind != SourceKind.ATS.value or out.error_kind == "parse_error":
@@ -529,6 +540,7 @@ class RunService:
                 if fetch is not None and fetch.status != RunStatus.SUCCEEDED:
                     continue  # J-1/J-2: only a complete, plausible fetch is absence evidence
                 with transaction(self._sessions) as session:
+                    code_writes_lifecycle(session, fetch.source_run_id if fetch else None)
                     missing = session.scalars(
                         select(Job)
                         .join(SourceJobIdentity, SourceJobIdentity.job_id == Job.id)
@@ -568,6 +580,17 @@ class RunService:
                         if verdict.state == VerificationState.CLOSED:
                             job.closed_at = now
                             closed += 1
+                            moved += _move(
+                                job,
+                                Lifecycle.REMOVED_FROM_SOURCE,
+                                outcome=FetchOutcome.SUCCEEDED,
+                                evidence={
+                                    "kind": "absent_from_source",
+                                    "at": now.isoformat(),
+                                    "source_run_id": str(fetch.source_run_id) if fetch else None,
+                                    "detail": verdict.evidence,
+                                },
+                            )
         self._set_stage(
             rid,
             "verify",
@@ -577,6 +600,8 @@ class RunService:
                 "absent_from_board": absent,
                 "state_changes": changed,
                 "closed": closed,
+                "lifecycle_changes": moved,
+                "stale": self._sweep_stale(now),
             },
         )
 
@@ -769,6 +794,7 @@ class RunService:
                         )
                     )
                     board.last_attempt_at = now
+                    board.next_due_at = now + timedelta(minutes=board.refresh_minutes)
                     if fetch.status in (RunStatus.SUCCEEDED, RunStatus.PARTIAL):
                         board.last_success_at = now
                         board.parser_version = out.adapter_version[:20]
@@ -795,6 +821,47 @@ class RunService:
                                 },
                             )
                         )
+
+    def _sweep_stale(self, now: datetime) -> int:
+        """Open jobs of boards with no complete fetch for 2 × refresh become ``stale``.
+
+        Only collection trouble makes a job stale (CANONICAL §3): a board that fetched
+        completely in the window lists or proves absent its jobs itself. A board with no
+        source run yet has no evidence either way and is left alone.
+        """
+        stale = 0
+        with transaction(self._sessions) as session:
+            code_writes_lifecycle(session)
+            first_run = (
+                select(func.min(SourceRun.started_at))
+                .where(SourceRun.employer_source_id == CompanyBoard.id)
+                .scalar_subquery()
+            )
+            boards = session.execute(
+                select(
+                    CompanyBoard.ats,
+                    CompanyBoard.company_id,
+                    CompanyBoard.refresh_minutes,
+                    func.coalesce(CompanyBoard.last_complete_success_at, first_run),
+                ).where(CompanyBoard.status.in_(COLLECTABLE_STATUSES))
+            ).all()
+            for ats, company_id, refresh, since in boards:
+                window = timedelta(minutes=2 * refresh)
+                if since is None or now - since < window:
+                    continue
+                jobs = session.scalars(
+                    select(Job)
+                    .join(SourceJobIdentity, SourceJobIdentity.job_id == Job.id)
+                    .where(
+                        SourceJobIdentity.source_key == ats,
+                        Job.company_id == company_id,
+                        Job.lifecycle_status.in_([s.value for s in OPEN]),
+                        func.coalesce(Job.last_listed_at, Job.first_seen_at) < now - window,
+                    )
+                    .with_for_update(of=Job)
+                ).unique()
+                stale += sum(_move(job, Lifecycle.STALE) for job in jobs)
+        return stale
 
     @staticmethod
     def _previous_count(session: Session, board: CompanyBoard) -> int | None:
@@ -1493,6 +1560,28 @@ def _record_check(
             evidence=verdict.evidence[:1000],
         )
     )
+
+
+def _move(
+    job: Job,
+    target: Lifecycle,
+    *,
+    outcome: FetchOutcome | None = None,
+    evidence: dict[str, Any] | None = None,
+) -> int:
+    """Move a job's lifecycle when the state machine allows it. Returns 1 if it moved."""
+    try:
+        change = transition(job.lifecycle_status, target, outcome=outcome)
+    except InvalidTransitionError:
+        return 0  # e.g. an aggregator relisting a removed job: official evidence decides
+    if not change.changed:
+        return 0
+    job.lifecycle_status = change.status.value
+    if evidence is not None:
+        job.closure_evidence = evidence
+    elif change.status in OPEN:
+        job.closure_evidence = None
+    return 1
 
 
 def _close_open_source_runs(

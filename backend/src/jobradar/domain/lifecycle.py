@@ -61,7 +61,8 @@ TRANSITIONS: dict[Lifecycle, frozenset[Lifecycle]] = {
     L.DISCOVERED: frozenset({L.OPEN_UNVERIFIED, L.OPEN_VERIFIED, L.REJECTED_INVALID}),
     L.OPEN_UNVERIFIED: frozenset({L.OPEN_VERIFIED, L.STALE, L.REMOVED_FROM_SOURCE}),
     L.OPEN_VERIFIED: frozenset({L.STALE, L.REMOVED_FROM_SOURCE, L.CLOSED, L.EXPIRED, L.RESTRICTED}),
-    L.STALE: frozenset({L.OPEN_VERIFIED, L.OPEN_UNVERIFIED}),
+    # A stale job absent from a later complete fetch is removed (added in M2.3c).
+    L.STALE: frozenset({L.OPEN_VERIFIED, L.OPEN_UNVERIFIED, L.REMOVED_FROM_SOURCE}),
     L.RESTRICTED: frozenset({L.OPEN_VERIFIED}),
     L.REMOVED_FROM_SOURCE: frozenset({L.CLOSED, L.OPEN_VERIFIED}),
     L.CLOSED: frozenset({L.OPEN_VERIFIED}),
