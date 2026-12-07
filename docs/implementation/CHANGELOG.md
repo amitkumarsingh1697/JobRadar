@@ -2,6 +2,11 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## Fix — Gmail reconnect without the client file (7 Dec 2026)
+
+### Fixed
+- `jobradar gmail connect` reuses the Google client saved (encrypted) at the last connect when `data/secrets/gmail_client.json` is gone. The connect message already said the file could be deleted, so after an expired "Testing" sign-in the reconnect needed a fresh download from Google Cloud, which now only offers the secret once, at creation.
+
 ## M2.2b — Job lifecycle and per-user matches (8 Dec 2026)
 
 ### Database
