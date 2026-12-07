@@ -9,8 +9,8 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | Milestone | Phase | Objective | Status |
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
-| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1–M1.5c complete (§4–§6e); the M1 exit review is next (§7). Mac at 0014a since 7 Dec 2026 |
-| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | Not started |
+| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
+| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
@@ -274,3 +274,31 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | M1.5a | Done (§6c): review findings F-4..F-8 closed | 0014a |
 | M1.5b | Done (§6d): SaaS registration, verification, reset and session management (EB-017); local outbox until a provider is approved | None |
 | M1.5c | Done (§6e): sign-up, verify, reset and account screens | None |
+
+## 8. Gate 1 review (M1 exit), 7 Dec 2026
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| G1-1 | All tests pass in both modes | Pass | CI on PR #45 (both backend legs, frontend, docs, secrets green); 1,291 / 1,290 + 1 skipped locally at M1.5b |
+| G1-2 | 0011–0014 upgrade and downgrade on a realistic fixture, `db verify-v2` exit 0 | Pass | 20k synthetic instance: 0012 → 0014 in 1.7 s, `verify-v2` passed, down and up again (§6b); migration round-trip tests in CI |
+| G1-3 | Amit's instance upgraded after a verified backup; doctor OK; web, bot and scheduled runs unchanged for 48 h | **Open** | Upgraded 7 Dec 10:31 UTC (backup verified, `verify-v2` passed, doctor all OK, bot linked; §6b). Waiting: the 48 h ends 9 Dec 10:31 UTC, and Amit has not yet confirmed a web sign-in |
+| G1-4 | Cross-tenant suite: 0 failures with two users across every user-owned endpoint | **Pass with one known exception** | `integration/test_cross_tenant.py` runs the API as a role that owns nothing and cannot bypass RLS: applications, job detail, dashboard, preferences, sessions and account show each user only their own data. Exception: when a second user tracks a job the first user already tracks, the request fails (500, primary key collision) because `application` is keyed by job only (KI-10). No data is read or changed across users, but the failure reveals that someone tracks that job. Recorded as a strict xfail; fixed by migration 0016 in M2.2 |
+| G1-5 | RLS on every user-owned table; the app role has `NOBYPASSRLS` | Pass | `test_isolation.py::test_every_user_owned_table_has_a_policy`; `test_cross_tenant.py::test_the_probe_role_really_cannot_bypass_rls`; doctor "Data isolation" check for SaaS |
+| G1-6 | No secrets or personal data in the repository | Pass | gitleaks job green on every PR |
+| G1-7 | Auth security review before SaaS registration merged; high/critical closed | Pass | AUTH_SECURITY_REVIEW (M1.1, PR #38) before PR #44; F-1..F-9 fixed |
+| G1-8 | Edition boundary holds in both modes | Pass | `test_editions.py` (TC-MODE-03, TC-MODE-06); Gmail and apply-assist suites in the self-hosted leg |
+
+Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when G1-3 is confirmed. M2 starts now, because none of its work depends on G1-3.
+
+## 9. Plan for M2 (V2-2, discovery engine)
+
+| Step | Scope | Database |
+|---|---|---|
+| M2.1 | Source governance: providers, employer sources and permission reviews, with every current source flagged for SaaS legal review and self-hosted use unchanged (EB-020, EB-021); `source_run` completeness | 0015 (expand) |
+| M2.2 | Global `job` and per-user `job_match` split, with `application` keyed per user (closes KI-10); lifecycle state machine with invariants J-1/J-2 (EB-023) | 0016 |
+| M2.3 | Durable PostgreSQL task queue, worker pool, lease reclaim and per-host spacing, replacing the in-process worker loop (EB-022, AT-29, AT-30) | 0015b (`task`, `host_rate`) |
+| M2.4 | Location, remote scope and compensation parsing with FX (EB-024) | 0017 |
+| M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
+
+Every migration step needs Amit's go before it runs on the Mac (decision card), as in M1.
+

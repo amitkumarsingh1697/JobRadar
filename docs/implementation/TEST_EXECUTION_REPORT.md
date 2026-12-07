@@ -205,3 +205,10 @@ All three were rerun in both modes: 43 passed each.
 | Browser, SaaS over https (Playwright, Chromium) | Pass | Sign up → weak password refused → "Check your email" → verify link from the outbox → sign in → profile saved → devices list → reset in a second browser → the first browser is sent to sign-in. No console errors |
 | Browser, self-hosted over http | Pass | Username label, no sign-up link, `/signup` redirects, terminal panel shown, no password-change panel |
 
+## Gate 1 review — 7 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| New: `integration/test_cross_tenant.py`, self-hosted leg | 2 passed, 1 xfailed | API as a non-owner `NOBYPASSRLS` role, two SaaS users; the xfail is KI-10 (strict) |
+| Same, SaaS leg | 2 passed, 1 xfailed | |
+

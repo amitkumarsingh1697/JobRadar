@@ -1,0 +1,195 @@
+"""Cross-tenant suite over the API (Gate 1, G1-4; AT-25, TC-ISO-01..03).
+
+Two SaaS users sign in to an app whose database role owns nothing and cannot bypass
+row-level security, the way a SaaS deployment connects. Each user-owned endpoint the
+SaaS edition offers must show a user only their own data.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import event, text
+from sqlalchemy.orm import Session, sessionmaker
+
+from jobradar.application.accounts import AccountService
+from jobradar.application.actor import Actor
+from jobradar.application.auth import hash_password
+from jobradar.application.identity import MultiUserIdentity
+from jobradar.application.mail import OutboxMailer
+from jobradar.bootstrap import Services, build_services
+from jobradar.config.settings import Mode, Settings
+from jobradar.infrastructure.db.models import AppUser, UserIdentity
+from jobradar.infrastructure.db.scope import configure_scope
+from jobradar.infrastructure.db.session import get_engine
+from jobradar.interfaces.api.app import create_app
+from tests.integration.test_api import _job
+from tests.integration.test_api import svc as api_svc  # noqa: F401 (fixture)
+from tests.integration.test_editions import SAAS_ORIGIN
+from tests.integration.test_isolation import PROBE
+from tests.integration.test_isolation import probe as probe_sessions  # noqa: F401 (fixture)
+
+pytestmark = pytest.mark.integration
+PHRASE = "violet-harbor-71-quietly-folds"  # not on the breached list
+USERS = ("asha@example.com", "ravi@example.com")
+
+
+@pytest.fixture
+def tenant_svc(
+    migrated: str,
+    tmp_path: Path,
+    sessions: sessionmaker[Session],
+    probe_sessions: sessionmaker[Session],  # noqa: F811 (creates the probe role)
+) -> Iterator[Services]:
+    """SaaS services whose engine runs as the probe role (RLS applies to every query)."""
+    with get_engine(migrated).begin() as conn:
+        conn.execute(text(f"GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO {PROBE}"))
+    url = migrated + ("&" if "?" in migrated else "?") + "application_name=jr_tenant_probe"
+    engine = get_engine(url)
+
+    @event.listens_for(engine, "connect")
+    def _as_probe(dbapi_connection: Any, record: Any) -> None:
+        with dbapi_connection.cursor() as cur:
+            cur.execute(f"SET ROLE {PROBE}")
+        dbapi_connection.commit()
+
+    engine.dispose()  # no connection made before the listener may stay in the pool
+    settings = Settings(
+        mode=Mode.SAAS,
+        database_url=url,  # type: ignore[arg-type]
+        data_dir=tmp_path / "tenant-data",
+        llm_enabled=False,
+        api_public_origin=SAAS_ORIGIN,
+    )
+    services = build_services(settings)
+    accounts = AccountService(
+        services.auth._sessions,
+        OutboxMailer(tmp_path / "tenant-outbox"),
+        services.auth.limiter,
+        public_origin=SAAS_ORIGIN,
+    )
+    with sessions.begin() as s:  # identity tables have no RLS; write them as the owner
+        for email in USERS:
+            user = AppUser(email=email, status="active", role="user", email_verified_at=None)
+            s.add(user)
+            s.flush()
+            s.add(
+                UserIdentity(
+                    user_id=user.id,
+                    provider="password",
+                    subject=email,
+                    password_hash=hash_password(PHRASE),
+                )
+            )
+    try:
+        yield dataclasses.replace(
+            services, accounts=accounts, identity=MultiUserIdentity(services.auth, accounts)
+        )
+    finally:
+        engine.dispose()
+        configure_scope(fallback="owner")
+
+
+def _client(svc: Services, email: str) -> TestClient:
+    client = TestClient(create_app(svc), base_url=SAAS_ORIGIN)
+    token = client.get("/api/v1/auth/csrf").json()["csrf_token"]
+    r = client.post(
+        "/api/v1/auth/session",
+        json={"email": email, "password": PHRASE},
+        headers={"Origin": SAAS_ORIGIN, "X-CSRF-Token": token},
+    )
+    assert r.status_code == 200, r.text
+    return client
+
+
+def _h(client: TestClient) -> dict[str, str]:
+    return {"Origin": SAAS_ORIGIN, "X-CSRF-Token": client.cookies.get("__Host-jr_csrf") or ""}
+
+
+def test_two_users_see_only_their_own_data(
+    tenant_svc: Services,
+    api_svc: Services,  # noqa: F811
+) -> None:  # G1-4, AT-25
+    shared_job = _job(api_svc)  # jobs are a shared catalogue; tracking them is personal
+    other_job = str(
+        api_svc.intake.from_text(
+            Actor.cli(),
+            title="Staff Backend Engineer",
+            company="Globex",
+            text="Remote in India. 10+ years with Java.",
+            location="Remote, India",
+        ).job_id
+    )
+    asha, ravi = (_client(tenant_svc, e) for e in USERS)
+    with asha, ravi:
+        # Asha tracks a job and changes a preference.
+        r = asha.post(
+            f"/api/v1/jobs/{shared_job}/status", json={"status": "applied"}, headers=_h(asha)
+        )
+        assert r.status_code == 200, r.text
+        before = ravi.get("/api/v1/preferences").json()
+        r = asha.patch(
+            "/api/v1/preferences",
+            json={"path": "freshness.flag_days", "value": "9"},
+            headers=_h(asha),
+        )
+        assert r.status_code == 200, r.text
+
+        # Ravi sees none of it, on every endpoint that shows personal data.
+        assert ravi.get("/api/v1/applications").json()["items"] == []
+        seen = ravi.get(f"/api/v1/jobs/{shared_job}").json()["application"]
+        assert seen is None or (seen["status"] == "new" and seen["history"] == [])  # untracked
+        assert ravi.get("/api/v1/dashboard/summary").json()["applications_by_status"] == {}
+        assert ravi.get("/api/v1/preferences").json() == before
+
+        # Ravi's own tracking stays his, and Asha's stays hers.
+        r = ravi.post(
+            f"/api/v1/jobs/{other_job}/status", json={"status": "shortlisted"}, headers=_h(ravi)
+        )
+        assert r.status_code == 200, r.text
+        mine = {i["job_id"]: i["status"] for i in asha.get("/api/v1/applications").json()["items"]}
+        his = {i["job_id"]: i["status"] for i in ravi.get("/api/v1/applications").json()["items"]}
+        assert mine == {shared_job: "applied"} and his == {other_job: "shortlisted"}
+        assert asha.get("/api/v1/preferences").json()["preferences"]["freshness"]["flag_days"] == 9
+        assert ravi.get("/api/v1/preferences").json()["preferences"]["freshness"]["flag_days"] != 9
+
+        # Sessions and account data are per user too.
+        asha_sessions = {s["id"] for s in asha.get("/api/v1/me/sessions").json()["sessions"]}
+        ravi_sessions = {s["id"] for s in ravi.get("/api/v1/me/sessions").json()["sessions"]}
+        assert asha_sessions and ravi_sessions and not asha_sessions & ravi_sessions
+        target = next(iter(asha_sessions))
+        assert ravi.delete(f"/api/v1/me/sessions/{target}", headers=_h(ravi)).status_code == 404
+        assert ravi.get("/api/v1/me").json()["user"]["email"] == USERS[1]
+
+
+def test_the_probe_role_really_cannot_bypass_rls(tenant_svc: Services) -> None:  # G1-5
+    with tenant_svc.auth._sessions() as s:
+        row = s.execute(
+            text(
+                "SELECT current_user, rolbypassrls, rolsuper FROM pg_roles "
+                "WHERE rolname = current_user"
+            )
+        ).one()
+    assert row == (PROBE, False, False)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="KI-10: application is keyed by job only until migration 0016 (M2) keys it per user",
+)
+def test_tracking_a_job_another_user_tracks(
+    tenant_svc: Services,
+    api_svc: Services,  # noqa: F811
+) -> None:
+    job = _job(api_svc)
+    asha, ravi = (_client(tenant_svc, e) for e in USERS)
+    with asha, ravi:
+        asha.post(f"/api/v1/jobs/{job}/status", json={"status": "applied"}, headers=_h(asha))
+        r = ravi.post(f"/api/v1/jobs/{job}/status", json={"status": "rejected"}, headers=_h(ravi))
+        assert r.status_code == 200, r.text
+        assert asha.get("/api/v1/applications").json()["items"][0]["status"] == "applied"
