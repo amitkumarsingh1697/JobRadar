@@ -252,6 +252,8 @@ export interface Session {
   username?: string;
   created_at?: string;
   expires_at?: string;
+  /** The signed-in user's id (v2 identity, migration 0011). */
+  user_id?: string | null;
 }
 
 /** Product brand from JR_BRAND_* (PRD-MODE-006). Public: shown before sign-in too. */

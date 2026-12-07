@@ -13,6 +13,7 @@ import hmac
 import secrets
 import threading
 import time
+import uuid
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,7 +25,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.audit import record as audit
 from jobradar.application.errors import AppError, ValidationFailedError
-from jobradar.infrastructure.db.models import OwnerAccount, WebSession
+from jobradar.infrastructure.db.models import (
+    AppUser,
+    OwnerAccount,
+    Schedule,
+    UserIdentity,
+    WebSession,
+)
 from jobradar.infrastructure.db.session import transaction
 
 MIN_PASSWORD = 12
@@ -56,6 +63,7 @@ class SessionView:
     id: str
     created_at: datetime
     expires_at: datetime
+    user_id: str | None = None  # the signed-in app_user (v2); None only before 0011 ran
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,6 +172,7 @@ class AuthService:
             else:
                 row.username, row.password_hash = username, hashed
                 row.updated_at = self._now()
+            _sync_owner_user(session, username, hashed, self._now())
             session.execute(
                 update(WebSession)
                 .where(WebSession.revoked_at.is_(None))
@@ -204,6 +213,7 @@ class AuthService:
         with self._sessions() as session:
             owner = session.get(OwnerAccount, 1)
             stored = owner.password_hash if owner else _dummy_hash()
+            owner_name = owner.username if owner else ""
             name_ok = owner is not None and hmac.compare_digest(
                 owner.username.encode(), username.strip().encode()
             )
@@ -217,11 +227,12 @@ class AuthService:
         now = self._now()
         with transaction(self._sessions) as session:
             if needs_rehash(stored):
+                stored = hash_password(password[:MAX_PASSWORD])
                 session.execute(
-                    update(OwnerAccount)
-                    .where(OwnerAccount.id == 1)
-                    .values(password_hash=hash_password(password[:MAX_PASSWORD]))
+                    update(OwnerAccount).where(OwnerAccount.id == 1).values(password_hash=stored)
                 )
+            user = _sync_owner_user(session, owner_name, stored, now)
+            user.last_login_at = now
             if previous_token and len(previous_token) <= 100:
                 session.execute(
                     update(WebSession)
@@ -237,11 +248,12 @@ class AuthService:
                 last_seen_at=now,
                 expires_at=now + ABSOLUTE_TIMEOUT,
                 user_agent=(user_agent or "")[:200] or None,
+                user_id=user.id,
             )
             session.add(row)
             session.flush()
             audit(session, Actor(ActorKind.WEB, str(row.id)), "auth.login", "session", str(row.id))
-            view = SessionView(str(row.id), now, row.expires_at)
+            view = SessionView(str(row.id), now, row.expires_at, str(user.id))
             # Old sessions are kept 30 days after they end, then removed.
             session.execute(
                 delete(WebSession).where(WebSession.expires_at < now - ABSOLUTE_TIMEOUT)
@@ -264,7 +276,8 @@ class AuthService:
                 raise NotAuthenticatedError("Your session has ended. Sign in again.")
             if now - row.last_seen_at >= TOUCH_EVERY:
                 row.last_seen_at = now
-            return SessionView(str(row.id), row.created_at, row.expires_at)
+            user_id = str(row.user_id) if row.user_id else None
+            return SessionView(str(row.id), row.created_at, row.expires_at, user_id)
 
     def logout(self, token: str | None) -> None:
         if not token:
@@ -285,6 +298,54 @@ class AuthService:
             )
             audit(session, actor, "auth.sessions_revoked", "session", "*")
             return int(getattr(result, "rowcount", 0) or 0)
+
+
+# ------------------------------------------------------------- owner user (v2)
+
+
+def owner_user_id(session: Session) -> uuid.UUID | None:
+    """The self-hosted owner's ``app_user`` id: the first admin (migration 0011)."""
+    return session.scalar(
+        select(AppUser.id).where(AppUser.role == "admin").order_by(AppUser.created_at).limit(1)
+    )
+
+
+def _sync_owner_user(session: Session, username: str, hashed: str, now: datetime) -> AppUser:
+    """Keep the owner's ``app_user`` and password identity equal to ``owner_account``.
+
+    Until sign-in reads ``user_identity`` (M1.5), ``owner_account`` stays the source of
+    truth and this mirror is written in the same transaction, so a release rollback to
+    code that only knows ``owner_account`` loses nothing (DATABASE_MIGRATIONS §7).
+    """
+    email = f"{username}@localhost"
+    uid = owner_user_id(session)
+    user = session.get(AppUser, uid) if uid else None
+    if user is None:
+        tz = session.scalar(select(Schedule.timezone).order_by(Schedule.created_at).limit(1))
+        user = AppUser(
+            email=email,
+            display_name=username[:120],
+            status="active",
+            role="admin",
+            timezone=tz or "UTC",
+            email_verified_at=now,
+        )
+        session.add(user)
+        session.flush()
+    else:
+        user.email, user.display_name, user.updated_at = email, username[:120], now
+    identity = session.scalar(
+        select(UserIdentity).where(
+            UserIdentity.user_id == user.id, UserIdentity.provider == "password"
+        )
+    )
+    if identity is None:
+        session.add(
+            UserIdentity(user_id=user.id, provider="password", subject=email, password_hash=hashed)
+        )
+    else:
+        identity.subject, identity.password_hash, identity.last_used_at = email, hashed, now
+    return user
 
 
 # ------------------------------------------------------------------ hashing

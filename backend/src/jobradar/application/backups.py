@@ -24,7 +24,7 @@ import tarfile
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -139,8 +139,10 @@ class BackupService:
         tmp.replace(path)
         pruned = self.prune() if prune else []
         with transaction(self._sessions) as session:
-            audit.record(session, actor, "backup.created", "backup", name, size=len(blob),
-                         pruned=len(pruned))  # fmt: skip
+            audit.record_any_schema(
+                session, actor, "backup.created", "backup", name,
+                size=len(blob), pruned=len(pruned),
+            )  # fmt: skip
         return BackupResult(name, len(blob), tables, len(files), pruned)
 
     # ------------------------------------------------------------------ list
@@ -229,8 +231,10 @@ class BackupService:
                 admin.dispose()
         ok = not problems
         with transaction(self._sessions) as session:
-            audit.record(session, actor, "backup.verified" if ok else "backup.verify_failed",
-                         "backup", backup.name, problems=len(problems))  # fmt: skip
+            action = "backup.verified" if ok else "backup.verify_failed"
+            audit.record_any_schema(
+                session, actor, action, "backup", backup.name, problems=len(problems)
+            )
         return VerifyResult(backup.name, ok, revision, tables, problems)
 
     def last_verified(self) -> tuple[str, datetime] | None:
@@ -240,6 +244,19 @@ class BackupService:
                      "ORDER BY at DESC LIMIT 1")
             ).first()  # fmt: skip
         return (str(row[0]), row[1]) if row else None
+
+    def fresh_verified(self, max_age: timedelta = timedelta(hours=24)) -> BackupInfo | None:
+        """The newest verified backup if it was taken within ``max_age``, else None.
+
+        ``jobradar db upgrade`` requires one before a v2 migration (DATABASE_MIGRATIONS §1.6).
+        """
+        last = self.last_verified()
+        if last is None:
+            return None
+        info = next((b for b in self.all() if b.name == last[0]), None)
+        if info is None or info.created_at < self._now() - max_age:
+            return None
+        return info
 
     # --------------------------------------------------------------- restore
 
@@ -264,7 +281,7 @@ class BackupService:
                 dest.write_bytes(data)
                 dest.chmod(0o600)
         with transaction(self._sessions) as session:
-            audit.record(session, actor, "backup.restored", "backup", backup.name)
+            audit.record_any_schema(session, actor, "backup.restored", "backup", backup.name)
         return VerifyResult(backup.name, True, manifest.get("revision"), self._counts(), [])
 
     # --------------------------------------------------------------- helpers

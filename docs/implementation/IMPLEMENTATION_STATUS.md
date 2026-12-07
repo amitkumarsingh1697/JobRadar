@@ -9,7 +9,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | Milestone | Phase | Objective | Status |
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
-| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1 and M1.2 complete (§4, §5); M1.3–M1.5 planned (§6) |
+| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1, M1.2 and M1.3 complete (§4, §5, §6); M1.4–M1.5 planned (§7) |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | Not started |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
@@ -114,7 +114,32 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | D Documentation | Pass | README and `.env.example` brand rows, status, traceability, test report, changelog, runbook |
 | E Operational | Pass | No migration, no required setting; defaults identical to today; Mac deploy is pull and restart |
 
-## 6. Plan for the rest of M1 (V2-1)
+## 6. M1.3 — Identity foundation (migrations 0011, 0012)
+
+| | |
+|---|---|
+| Objective | Give the schema users without changing how the personal install behaves: the owner becomes user 1 and every user-owned row can name its user (DATABASE_MIGRATIONS 0011, 0012) |
+| Backlog items | EB-015 (In Progress: 0011/0012 done; 0013, 0014, `db verify-v2` in M1.4) |
+| Implemented | 0011: `app_user`, `user_identity`, `email_token`, `user_consent`, `api_idempotency`; `web_session.user_id` (FK, index) and `ip_prefix`; owner backfilled as user 1 (admin, same scrypt hash, timezone from the owner's schedules). 0012: nullable `user_id` on 15 user-owned tables plus `company_decision` and `llm_call`, backfilled with the owner where it is the owner's; `audit_event` gains `user_id`, `actor_user_id`, `ip_prefix`, `request_id`. Code: `owner_account` stays the sign-in source; every change is mirrored to the user and identity in the same transaction; sessions carry `user_id`. `db upgrade` refuses an existing database past 0011 without a backup verified within 24 h (`--i-have-a-backup` overrides). Backup commands write their audit rows with schema-independent SQL so they work on the previous schema (found in the rehearsal) |
+| Files changed | `migrations/versions/20261207_0011_identity_foundation.py`, `20261207_0012_user_scope_expand.py` (new); `infrastructure/db/models.py`; `application/auth.py`, `audit.py`, `backups.py`; `interfaces/cli/main.py`; `frontend/src/lib/types.ts`; tests `integration/test_migrations_v2.py` (new); docs DATABASE_MIGRATIONS §9 |
+| Database changes | 0011 and 0012, expand only, reversible (downgrade restores identical data, tested) |
+| API changes | Additive: `session.user_id` in `/auth/me` |
+| Tests | 1,230 passed in each mode before the rehearsal fix; then the 9 migration and 11 backup tests again (20 passed); CI runs the full suite in both modes on the PR |
+| Rehearsal | 20,605-job synthetic database built at 0010 with the previous release: refused without a backup; real `backup create` + `verify`; upgrade 0010→0012 in 1.5 s; row counts identical (audit +3 rows from the backup commands); content checksums of job, application, company_score, preference_revision identical; owner is user 1 with the same hash; 0 user-owned rows without `user_id`; downgrade to 0010 in 0.8 s with identical checksums; re-upgrade 0.7 s |
+| Security | No new endpoint. Password hash copied verbatim, never re-derived. Email tokens store only SHA-256 |
+| Remaining | M1.4: 0013 (NOT NULL, FKs, per-user uniques, RLS, DB roles), 0014 renames, `db verify-v2`, writers set `user_id`, Mac 48 h observation |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | TC-MIG-01/02/03/05/06 in `test_migrations_v2.py`; sign-in unchanged; rehearsal on 20k |
+| B Quality | Pass | Lint, format, mypy strict, import contracts, `alembic check` clean; suites in both modes |
+| C Security | Pass | Same hash, no secrets in migration output; backup is mandatory before the upgrade |
+| D Documentation | Pass | DATABASE_MIGRATIONS §9, runbook M1.3 row and upgrade steps, development guide, README, status, traceability, test report, known issues KI-7/KI-8, changelog |
+| E Operational | Pass | Backup guard; rollback = previous commit + `alembic downgrade 0010` (tested on 20k) |
+
+## 7. Plan for the rest of M1 (V2-1)
 
 | Step | Scope | Database |
 |---|---|---|
