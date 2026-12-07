@@ -176,6 +176,9 @@ def db_upgrade(
     written = services().compensation.backfill()
     if written:
         typer.echo(f"Read the pay of {written} jobs into job_compensation.")
+    placed = services().geo.backfill()
+    if placed:
+        typer.echo(f"Read the locations and remote scope of {placed} jobs.")
     typer.echo("Database is at the latest migration; sources synced.")
 
 

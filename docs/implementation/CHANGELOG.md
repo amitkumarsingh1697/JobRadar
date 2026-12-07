@@ -2,6 +2,17 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M2.4b — Locations and remote scope (9 Dec 2026)
+
+### Database
+- Migration 0017b: countries and regions, every place a job names, the evidence for a remote job's scope, and visa and relocation on each job. New tables and columns only. Reversible. `jobradar db upgrade` reads every existing job after migrating.
+
+### Added
+- Each posting location is resolved to a country when the text names one ("Bengaluru, India", "Austin, TX", "Remote (US)"); a city name used in several countries is left without one.
+- A remote job's scope (countries, region, time-zone band, worldwide) is kept with its evidence. With no stated scope it is "unknown", never worldwide, and a stated restriction beats "work from anywhere".
+- Visa sponsorship and relocation are read as offered, not offered or unknown.
+- `jobradar db verify-v2` checks that every job was read.
+
 ## M2.4a — Pay per job and exchange rates (9 Dec 2026)
 
 ### Database

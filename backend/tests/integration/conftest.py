@@ -34,13 +34,18 @@ def _alembic() -> Config:
     return cfg
 
 
+# Reference data seeded by migrations: kept between tests, like the schema.
+REFERENCE = ("alembic_version", "country", "geo_region", "geo_region_country")
+
+
 def _truncate(conn: Connection) -> None:
     tables = (
         conn.execute(
             text(
                 "SELECT tablename FROM pg_tables "
-                "WHERE schemaname='public' AND tablename <> 'alembic_version'"
-            )
+                "WHERE schemaname='public' AND NOT (tablename = ANY(:keep))"
+            ),
+            {"keep": list(REFERENCE)},
         )
         .scalars()
         .all()
