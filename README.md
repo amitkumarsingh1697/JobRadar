@@ -178,7 +178,9 @@ label or delete mail.
 
 A personal Gmail account can only use the "External" audience, and the app stays in "Testing", so
 Google ends the sign-in after 7 days. When that happens, JobRadar tells you on Telegram, and you run
-`gmail connect` again.
+`gmail connect` again. That reuses the client saved (encrypted) at the first connect, so the JSON
+file is not needed again once you have connected. Google shows a client's secret only when the
+client is created, so if you ever need a new file, create a new Desktop client.
 
 ### 8. Check everything
 

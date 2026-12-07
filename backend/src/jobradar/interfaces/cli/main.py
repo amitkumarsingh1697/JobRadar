@@ -1524,7 +1524,8 @@ def gmail_connect(
     client_file: Annotated[
         Path | None,
         typer.Option(
-            help="OAuth client JSON (Desktop app). Default: data/secrets/gmail_client.json"
+            help="OAuth client JSON (Desktop app). Default: data/secrets/gmail_client.json, "
+            "or the client saved at the last connect when that file is gone"
         ),
     ] = None,
     browser: Annotated[bool, typer.Option(help="Open the sign-in page automatically")] = True,
@@ -1543,12 +1544,18 @@ def gmail_connect(
     )
 
     svc = services()
+    explicit = client_file is not None
     client_file = client_file or svc.settings.data_dir / "secrets" / "gmail_client.json"
+    stored = None
     try:
         client = read_client_file(client_file)
     except OAuthError as exc:
-        typer.echo(f"Error: {exc}")
-        raise typer.Exit(code=1) from None
+        stored = None if explicit or exc.code != "missing_file" else svc.gmail.stored_client()
+        if stored is None:
+            typer.echo(f"Error: {exc}")
+            raise typer.Exit(code=1) from None
+        client = stored
+        typer.echo("Using the Google client saved at your last connect.")
     state = _secrets.token_urlsafe(24)
     verifier, challenge = pkce_pair()
     receiver = LoopbackReceiver(state)
@@ -1571,10 +1578,12 @@ def gmail_connect(
         receiver.close()
     typer.echo("Connected.")
     _print_gmail(st)
-    typer.echo(
-        f"You can now delete {client_file}: its contents are stored encrypted. "
-        "Run `jobradar gmail sync` to check now; the server also checks every hour."
-    )
+    if stored is None:
+        typer.echo(
+            f"You can now delete {client_file}: its contents are stored encrypted, and a "
+            "later `jobradar gmail connect` reuses them."
+        )
+    typer.echo("Run `jobradar gmail sync` to check now; the server also checks every hour.")
 
 
 @gmail_app.command("status")

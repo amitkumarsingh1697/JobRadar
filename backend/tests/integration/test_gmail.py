@@ -197,6 +197,22 @@ def test_connect_stores_only_ciphertext(svc: Services, sessions: sessionmaker[Se
         assert secret not in dump and secret not in audit and secret not in repr(st)
 
 
+def test_reconnect_can_reuse_the_stored_client(
+    svc: Services, sessions: sessionmaker[Session]
+) -> None:
+    # The connect message says the client file may be deleted: a reconnect then
+    # (expired "Testing" sign-in) must not need it again.
+    assert svc.gmail.stored_client() is None
+    connect(svc)
+    assert svc.gmail.stored_client() == CLIENT
+
+    def no_key() -> DataKey:
+        raise DataKeyError("no key")
+
+    gmail = GmailService(sessions, no_key, FakeOAuth, lambda t: FakeMail(), svc.tracker)  # type: ignore[arg-type]
+    assert gmail.stored_client() is None
+
+
 @pytest.mark.parametrize("actor", [TG, Actor(ActorKind.SCHEDULER, "s")])
 def test_connect_only_from_the_computer(svc: Services, actor: Actor) -> None:
     with pytest.raises(ValidationFailedError, match="only on the computer"):

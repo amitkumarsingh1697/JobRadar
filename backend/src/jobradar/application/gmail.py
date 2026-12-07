@@ -631,6 +631,19 @@ class GmailService:
     def _ref(self, model: Any, ref: str, what: str) -> uuid.UUID:
         return uuid.UUID(resolve(self._sessions, model, ref, what))
 
+    def stored_client(self) -> OAuthClient | None:
+        """The OAuth client saved (encrypted) at the last connect, for a reconnect
+        after the client file was deleted as the connect message suggests."""
+        with self._sessions() as session:
+            row = session.get(GmailAccount, 1)
+            if row is None or row.client_ciphertext is None:
+                return None
+            sealed = Sealed(row.client_ciphertext, row.client_nonce or b"", row.key_id or "")
+        try:
+            return OAuthClient.from_json(self._data_key().open(sealed, _AAD_CLIENT))
+        except DataKeyError:
+            return None
+
     def _secrets(self, *, optional: bool = False) -> tuple[OAuthClient, str] | Any:
         with self._sessions() as session:
             row = session.get(GmailAccount, 1)
