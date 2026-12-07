@@ -9,7 +9,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | Milestone | Phase | Objective | Status |
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
-| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1–M1.4 complete (§4–§6b); M1.5 planned (§7) |
+| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1–M1.4 and M1.5a complete (§4–§6c); M1.5b planned (§7) |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | Not started |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
@@ -190,6 +190,31 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | D Documentation | Pass | DATABASE_MIGRATIONS §9, runbook M1.4 row, status, traceability, test report, changelog |
 | E Operational | Pass | Same upgrade path as the Mac rehearsed end to end; rollback = previous commit + `alembic downgrade 0012` (tested) or the pre-upgrade backup |
 
+## 6c. M1.5a — SaaS sign-in hardening (AUTH review F-4..F-8)
+
+| | |
+|---|---|
+| Objective | Close the SaaS-only auth findings before SaaS sign-up exists, without changing the self-hosted sign-in |
+| Backlog items | EB-017 (In Progress: prerequisites done; registration, verification, reset in M1.5b) |
+| Implemented | F-4 `DbFailureLimiter` (PostgreSQL, RL-AUTH: 5/15 min per account per IP prefix, 20/h per prefix, no global or account-wide lock, accounts hashed; migration 0014a `auth_failure`). F-5 `JR_TRUSTED_PROXIES` and `infrastructure/security/client.py` (right-most untrusted `X-Forwarded-For` hop; /24, /56 prefixes); config check refuses bad entries. F-6 bundled breached-password list and `new_password_problem` (SaaS 12–128 and not breached). F-7 `__Host-` cookies, always Secure, session SameSite=Lax in SaaS. F-8 `/auth/csrf` omits `owner_configured` in SaaS. https loopback origins are accepted too. The SPA reads either CSRF cookie name |
+| Deviations | 0014a is an extra migration not in the plan's 0011–0022 list (failed sign-ins must be shared between processes); additive, platform table, reversible |
+| Files changed | `application/auth.py`, `bootstrap.py`, `config/settings.py`, `config/validation.py`, `infrastructure/security/` (new: `client.py`, `passwords.py`, `breached_sha1.txt.gz`), `infrastructure/db/models.py`, `interfaces/api/app.py`, `migrations/versions/20261207_0014a_auth_failure.py`, `tools/build_breached_list.py`, `frontend/src/lib/api.ts` (+ rebuilt bundle); tests `unit/test_auth_hardening.py`, `integration/test_auth_saas.py`; API tests run over https with `__Host-` names in the SaaS leg |
+| Database changes | 0014a: `auth_failure` (expand only) |
+| API changes | SaaS only: cookie names and attributes; `/auth/csrf` without `owner_configured`. Self-hosted unchanged |
+| Tests | 1,263 passed in each mode |
+| Security | AUTH_SECURITY_REVIEW F-4..F-8 marked fixed with tests |
+| Remaining | M1.5b: SaaS registration, email verification and reset (API-AUTH-*), session list and revoke (F-9), email delivery port (a real provider needs Amit's approval: cost) |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Limiter windows, sharing and reset; proxy parsing incl. spoofed hops and IPv6; password policy; SaaS cookie attributes |
+| B Quality | Pass | Lint, format, mypy strict, import contracts, `alembic check`; both suites |
+| C Security | Pass | Findings closed; no network call for the breached check; account names never stored in clear |
+| D Documentation | Pass | AUTH_SECURITY_REVIEW, SECURITY_ARCHITECTURE §3.1, DATABASE_MIGRATIONS §9, `.env.example`, status, test report, changelog |
+| E Operational | Pass | Self-hosted unchanged (same cookie names, same limiter); 0014a is additive and goes with the next Mac upgrade |
+
 ## 7. Plan for the rest of M1 (V2-1)
 
 | Step | Scope | Database |
@@ -197,4 +222,5 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | M1.3 | Identity foundation: `app_user`, identities, sessions moved to users, consents, audit extension; the owner becomes user 1 (EB-015) | 0011, 0012 (expand) |
 | M1.4a | Done (§6a): scope plumbing, required `user_id`, per-user uniques, RLS (EB-015, EB-016, EB-018) | 0013 |
 | M1.4b | Done (§6b): ADR-V2-019 renames, Telegram account owner, `db verify-v2`. Mac upgrade 0012 → 0014 with a verified backup and 48 h observation waits for Amit's go | 0014 |
-| M1.5 | SaaS registration, verification, reset and sessions behind `JR_MODE=saas`, after closing review findings F-4..F-7 (EB-017) | Within 0011 tables |
+| M1.5a | Done (§6c): review findings F-4..F-8 closed | 0014a |
+| M1.5b | SaaS registration, verification, reset and session management behind `JR_MODE=saas` (EB-017); email through a port with a local outbox until a provider is approved | Within 0011 tables |

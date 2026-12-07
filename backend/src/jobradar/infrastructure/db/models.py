@@ -18,6 +18,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     LargeBinary,
@@ -957,6 +958,19 @@ class WebSession(Base):
 
 
 # ------------------------------------------------------------------ v2: identity (0011)
+
+
+class AuthFailure(Base):
+    """One failed sign-in, keyed by IP prefix (+ account hash); kept one hour (F-4)."""
+
+    __tablename__ = "auth_failure"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    key: Mapped[str] = mapped_column(String(120))
+    at: Mapped[datetime] = _ts()
+    __table_args__ = (
+        Index("ix_auth_failure_key_at", "key", "at"),
+        Index("ix_auth_failure_at", "at"),
+    )
 
 
 class AppUser(Base):

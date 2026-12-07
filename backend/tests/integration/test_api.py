@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -27,7 +28,11 @@ from jobradar.infrastructure.db.models import AuditEvent, OwnerAccount, WebSessi
 from jobradar.interfaces.api.app import create_app
 
 pytestmark = pytest.mark.integration
-ORIGIN = "http://127.0.0.1:8765"
+# SaaS cookies are Secure (and __Host- prefixed), so the SaaS leg talks https.
+_SAAS = os.environ.get("JR_MODE") == "saas"
+ORIGIN = f"{'https' if _SAAS else 'http'}://127.0.0.1:8765"
+SESSION = f"{'__Host-' if _SAAS else ''}jr_session"
+CSRF = f"{'__Host-' if _SAAS else ''}jr_csrf"
 CLI = Actor.cli()
 PASSWORD = "correct horse battery"
 
@@ -51,7 +56,8 @@ def _csrf(client: TestClient) -> str:
 
 
 def _headers(client: TestClient) -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-CSRF-Token": client.cookies.get("jr_csrf") or _csrf(client)}
+    token = client.cookies.get(CSRF)
+    return {"Origin": str(client.base_url).rstrip("/"), "X-CSRF-Token": token or _csrf(client)}
 
 
 def _login(client: TestClient, svc: Services) -> None:
@@ -93,7 +99,7 @@ def test_health_and_security_headers(client: TestClient) -> None:
     assert h["referrer-policy"] == "no-referrer"
     assert h["x-frame-options"] == "DENY"
     assert len(h["x-request-id"]) == 16
-    assert "strict-transport-security" not in h  # plain http on this machine
+    assert ("strict-transport-security" in h) is _SAAS  # self-hosted: plain http here
 
 
 def test_readiness_fails_when_schema_is_behind(
@@ -133,7 +139,7 @@ def test_everything_private_needs_a_session(client: TestClient) -> None:
 
 def test_sign_in_sets_a_strict_http_only_cookie(client: TestClient, svc: Services) -> None:
     _login(client, svc)
-    cookie = next(c for c in client.cookies.jar if c.name == "jr_session")
+    cookie = next(c for c in client.cookies.jar if c.name == SESSION)
     assert cookie.has_nonstandard_attr("HttpOnly")
     assert len(cookie.value or "") >= 40
     me = client.get("/api/v1/auth/me")
@@ -161,7 +167,7 @@ def test_wrong_credentials_get_one_generic_answer(
     assert r.status_code in (401, 422)
     if r.status_code == 401:
         assert r.json()["error"]["message"] == "Sign-in failed. Check the username and password."
-    assert "jr_session" not in client.cookies
+    assert SESSION not in client.cookies
 
 
 def test_sign_in_is_rate_limited(client: TestClient, svc: Services) -> None:
@@ -190,19 +196,19 @@ def test_unknown_login_fields_are_refused(client: TestClient) -> None:
 
 def test_sign_out_ends_the_session(client: TestClient, svc: Services) -> None:
     _login(client, svc)
-    token = client.cookies.get("jr_session")
+    token = client.cookies.get(SESSION)
     assert client.delete("/api/v1/auth/session", headers=_headers(client)).status_code == 200
-    client.cookies.set("jr_session", token or "")
+    client.cookies.set(SESSION, token or "")
     assert client.get("/api/v1/auth/me").status_code == 401
 
 
 def test_sign_out_issues_a_fresh_csrf_token(client: TestClient, svc: Services) -> None:
     """Auth review F-3: nothing from the old session's CSRF token survives sign-out."""
     _login(client, svc)
-    before = client.cookies.get("jr_csrf")
+    before = client.cookies.get(CSRF)
     r = client.delete("/api/v1/auth/session", headers=_headers(client))
     assert r.status_code == 200
-    after = client.cookies.get("jr_csrf")
+    after = client.cookies.get(CSRF)
     assert after and after != before
 
 
@@ -211,14 +217,14 @@ def test_signing_in_again_revokes_the_session_the_browser_held(
 ) -> None:
     """Auth review F-2: a new sign-in leaves one live session per browser."""
     _login(client, svc)
-    first = client.cookies.get("jr_session") or ""
+    first = client.cookies.get(SESSION) or ""
     r = client.post(
         "/api/v1/auth/session",
         json={"username": "owner", "password": PASSWORD},
         headers=_headers(client),
     )
     assert r.status_code == 200
-    assert client.cookies.get("jr_session") != first
+    assert client.cookies.get(SESSION) != first
     with svc.auth._sessions() as s:
         live = s.scalars(select(WebSession).where(WebSession.revoked_at.is_(None))).all()
     assert len(live) == 1
@@ -266,7 +272,7 @@ def test_writes_need_the_csrf_token_and_a_same_origin(client: TestClient, svc: S
     job = _job(svc)
     body = {"status": "shortlisted"}
     url = f"/api/v1/jobs/{job}/status"
-    token = client.cookies.get("jr_csrf") or ""
+    token = client.cookies.get(CSRF) or ""
     cases = [
         {},  # nothing
         {"Origin": ORIGIN},  # no token

@@ -32,15 +32,19 @@ PERSONAL_ONLY = {"materials", "apply_assist", "gmail_sync", "own_telegram_bot"}
 ID = "00000000-0000-0000-0000-000000000001"
 
 
+SAAS_ORIGIN = "https://app.jobradar.test"  # SaaS cookies are Secure and __Host- prefixed
+
+
 def _in(services: Services, mode: Mode) -> Services:
-    return dataclasses.replace(
-        services, settings=services.settings.model_copy(update={"mode": mode})
-    )
+    update: dict[str, object] = {"mode": mode}
+    if mode is Mode.SAAS:
+        update["api_public_origin"] = SAAS_ORIGIN
+    return dataclasses.replace(services, settings=services.settings.model_copy(update=update))
 
 
 @pytest.fixture
 def saas_client(svc: Services) -> Iterator[TestClient]:
-    with TestClient(create_app(_in(svc, Mode.SAAS)), base_url=ORIGIN) as c:
+    with TestClient(create_app(_in(svc, Mode.SAAS)), base_url=SAAS_ORIGIN) as c:
         yield c
 
 

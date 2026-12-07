@@ -18,8 +18,9 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.actor import Actor, ActorKind
@@ -27,12 +28,15 @@ from jobradar.application.audit import record as audit
 from jobradar.application.errors import AppError, ValidationFailedError
 from jobradar.infrastructure.db.models import (
     AppUser,
+    AuthFailure,
     OwnerAccount,
     Schedule,
     UserIdentity,
     WebSession,
 )
 from jobradar.infrastructure.db.session import transaction
+from jobradar.infrastructure.security.client import ip_prefix
+from jobradar.infrastructure.security.passwords import is_breached
 
 MIN_PASSWORD = 12
 MAX_PASSWORD = 256
@@ -94,7 +98,8 @@ class FailureLimiter:
         self._all: deque[float] = deque()
         self._lock = threading.Lock()
 
-    def check(self, key: str) -> None:
+    def check(self, key: str, account: str = "") -> None:
+        """``account`` is ignored here: one owner, one process (see :class:`DbFailureLimiter`)."""
         with self._lock:
             now = self._clock()
             self._prune(now)
@@ -104,13 +109,13 @@ class FailureLimiter:
             if len(self._all) >= self._global_max:
                 raise RateLimitedError(int(self._all[0] + self._global_window - now) + 1)
 
-    def fail(self, key: str) -> None:
+    def fail(self, key: str, account: str = "") -> None:
         with self._lock:
             now = self._clock()
             self._by_key.setdefault(key, deque()).append(now)
             self._all.append(now)
 
-    def reset(self, key: str) -> None:
+    def reset(self, key: str, account: str = "") -> None:
         with self._lock:
             self._by_key.pop(key, None)
 
@@ -125,16 +130,97 @@ class FailureLimiter:
             self._all.popleft()
 
 
+MAX_SAAS_PASSWORD = 128
+
+
+def new_password_problem(password: str, *, saas: bool) -> str | None:
+    """Why a new password is refused, or None (SECURITY_ARCHITECTURE §3.1).
+
+    Self-hosted keeps today's rule (12-256 characters). SaaS: 12-128 characters and not on
+    the bundled breached-password list (AUTH review F-6). No composition rules.
+    """
+    top = MAX_SAAS_PASSWORD if saas else MAX_PASSWORD
+    if not (MIN_PASSWORD <= len(password) <= top):
+        return f"password must be {MIN_PASSWORD}-{top} characters"
+    if saas and is_breached(password):
+        return "this password appears in known data breaches; choose another"
+    return None
+
+
+class Limiter(Protocol):
+    def check(self, key: str, account: str = "") -> None: ...
+    def fail(self, key: str, account: str = "") -> None: ...
+    def reset(self, key: str, account: str = "") -> None: ...
+
+
+class DbFailureLimiter:
+    """Failed sign-ins counted in PostgreSQL, shared by every process (AUTH review F-4).
+
+    RL-AUTH (API_CONVENTIONS §7): 5 failures in 15 minutes for one account from one IP
+    prefix (/24 or /56), and 20 failures in an hour from one IP prefix. There is no
+    global bucket and no lock on an account by itself, so nobody can lock other people
+    out of signing in. Accounts are keyed by a hash, never stored in clear.
+    """
+
+    PAIR_MAX, PAIR_WINDOW = 5, timedelta(minutes=15)
+    PREFIX_MAX, PREFIX_WINDOW = 20, timedelta(hours=1)
+
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._sessions = sessions
+        self._now = clock
+
+    @staticmethod
+    def _keys(client: str, account: str) -> tuple[str, str]:
+        prefix = ip_prefix(client.removeprefix("recheck:"))
+        who = hashlib.sha256(account.strip().lower().encode()).hexdigest()[:32]
+        return f"pa:{prefix}|{who}", f"p:{prefix}"
+
+    def check(self, key: str, account: str = "") -> None:
+        pair, prefix = self._keys(key, account)
+        now = self._now()
+        with self._sessions() as session:
+            for name, limit, window in (
+                (pair, self.PAIR_MAX, self.PAIR_WINDOW),
+                (prefix, self.PREFIX_MAX, self.PREFIX_WINDOW),
+            ):
+                hits = session.execute(
+                    select(func.count(), func.min(AuthFailure.at)).where(
+                        AuthFailure.key == name, AuthFailure.at > now - window
+                    )
+                ).one()
+                if hits[0] >= limit:
+                    raise RateLimitedError(int((hits[1] + window - now).total_seconds()) + 1)
+
+    def fail(self, key: str, account: str = "") -> None:
+        now = self._now()
+        with transaction(self._sessions) as session:
+            for name in self._keys(key, account):
+                session.add(AuthFailure(key=name, at=now))
+            session.execute(delete(AuthFailure).where(AuthFailure.at < now - self.PREFIX_WINDOW))
+
+    def reset(self, key: str, account: str = "") -> None:
+        pair, _ = self._keys(key, account)
+        with transaction(self._sessions) as session:
+            session.execute(delete(AuthFailure).where(AuthFailure.key == pair))
+
+
 class AuthService:
     def __init__(
         self,
         sessions: sessionmaker[Session],
-        limiter: FailureLimiter | None = None,
+        limiter: Limiter | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        *,
+        saas: bool = False,
     ) -> None:
         self._sessions = sessions
-        self._limiter = limiter or FailureLimiter()
+        self._limiter: Limiter = limiter or FailureLimiter()
         self._now = now
+        self._saas = saas
 
     def ping(self) -> bool:
         """True when the database answers (readiness check)."""
@@ -158,10 +244,9 @@ class AuthService:
         username = username.strip()
         if not (1 <= len(username) <= 64) or not username.isprintable():
             raise ValidationFailedError("username must be 1-64 printable characters")
-        if not (MIN_PASSWORD <= len(password) <= MAX_PASSWORD):
-            raise ValidationFailedError(
-                f"password must be {MIN_PASSWORD}-{MAX_PASSWORD} characters"
-            )
+        problem = new_password_problem(password, saas=self._saas)
+        if problem:
+            raise ValidationFailedError(problem)
         if password.lower() == username.lower():
             raise ValidationFailedError("password must differ from the username")
         hashed = hash_password(password)
@@ -182,15 +267,15 @@ class AuthService:
 
     def verify_owner_password(self, password: str, *, client_key: str) -> None:
         """Re-check the password before a sensitive change (rate limited like sign-in)."""
-        self._limiter.check(client_key)
+        self._limiter.check(client_key, "recheck")
         with self._sessions() as session:
             owner = session.get(OwnerAccount, 1)
             stored = owner.password_hash if owner else _dummy_hash()
             ok = verify_password((password or "")[:MAX_PASSWORD], stored)
         if not (owner and ok):
-            self._limiter.fail(client_key)
+            self._limiter.fail(client_key, "recheck")
             raise NotAuthenticatedError("The password is not correct.")
-        self._limiter.reset(client_key)
+        self._limiter.reset(client_key, "recheck")
 
     # ------------------------------------------------------------------ sessions
 
@@ -209,7 +294,7 @@ class AuthService:
         the browser still held (``previous_token``) is revoked, so a sign-in always
         leaves exactly one live session for that browser.
         """
-        self._limiter.check(client_key)
+        self._limiter.check(client_key, username)
         with self._sessions() as session:
             owner = session.get(OwnerAccount, 1)
             stored = owner.password_hash if owner else _dummy_hash()
@@ -220,9 +305,9 @@ class AuthService:
             # Always verify (even for a wrong name) so timing does not reveal the username.
             password_ok = verify_password(password[:MAX_PASSWORD], stored)
         if not (owner and name_ok and password_ok):
-            self._limiter.fail(client_key)
+            self._limiter.fail(client_key, username)
             raise NotAuthenticatedError("Sign-in failed. Check the username and password.")
-        self._limiter.reset(client_key)
+        self._limiter.reset(client_key, username)
         token = secrets.token_urlsafe(32)
         now = self._now()
         with transaction(self._sessions) as session:

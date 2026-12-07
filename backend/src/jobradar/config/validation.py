@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 
 from jobradar.config.brand import brand_problems
 from jobradar.config.settings import Environment, Mode, Settings
+from jobradar.infrastructure.security.client import parse_networks
 
 Level = Literal["error", "warning"]
 
@@ -81,6 +82,14 @@ def _common(s: Settings) -> list[ConfigIssue]:
                 "warning",
                 "api_public_origin",
                 "must be a bare origin such as https://jobradar.example.ts.net (no path)",
+            )
+        )
+    try:
+        parse_networks(s.trusted_proxies)
+    except ValueError:
+        out.append(
+            ConfigIssue(
+                "error", "trusted_proxies", "must be IP addresses or CIDR ranges, comma-separated"
             )
         )
     # A bad brand value falls back to the default, so it only blocks start-up in SaaS mode.

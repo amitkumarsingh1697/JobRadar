@@ -17,9 +17,10 @@ from jobradar.bootstrap import Services, build_services
 from jobradar.config.settings import Settings
 from jobradar.infrastructure.db.models import Job
 from jobradar.interfaces.api.app import create_app
+from tests.integration.test_api import ORIGIN
 
 pytestmark = pytest.mark.integration
-ORIGIN = "http://127.0.0.1:8765"
+
 CLI = Actor.cli()
 PASSWORD = "correct horse battery"
 
@@ -32,6 +33,11 @@ def svc(sessions: sessionmaker[Session], migrated: str, tmp_path: Path) -> Servi
     return services
 
 
+def _csrf_cookie(c: TestClient) -> str:
+    # Personal-edition tests run self-hosted (jr_csrf) even in the SaaS leg (__Host-jr_csrf).
+    return c.cookies.get("jr_csrf") or c.cookies.get("__Host-jr_csrf") or ""
+
+
 @pytest.fixture
 def client(svc: Services) -> Iterator[TestClient]:
     with TestClient(create_app(svc), base_url=ORIGIN) as c:
@@ -40,14 +46,14 @@ def client(svc: Services) -> Iterator[TestClient]:
         r = c.post(
             "/api/v1/auth/session",
             json={"username": "owner", "password": PASSWORD},
-            headers={"Origin": ORIGIN, "X-CSRF-Token": c.cookies.get("jr_csrf") or ""},
+            headers={"Origin": ORIGIN, "X-CSRF-Token": _csrf_cookie(c)},
         )
         assert r.status_code == 200
         yield c
 
 
 def _headers(client: TestClient) -> dict[str, str]:
-    return {"Origin": ORIGIN, "X-CSRF-Token": client.cookies.get("jr_csrf") or ""}
+    return {"Origin": ORIGIN, "X-CSRF-Token": _csrf_cookie(client)}
 
 
 def _job(svc: Services, title: str, company: str, text: str, location: str) -> str:

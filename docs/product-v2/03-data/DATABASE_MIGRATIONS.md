@@ -274,4 +274,10 @@ SaaS starts on the v2 schema, so there is no legacy SaaS data. After launch, all
 | 0014 | `telegram_account.user_id` becomes `telegram_user_id`; a new `user_id` names the owner, with RLS; partial uniques allow one active link per user and per Telegram account | The Telegram id was stored as `user_id` before users existed (0012 note) |
 | `db verify-v2` | Row conservation compares with the newest backup taken at an older schema (the one `db upgrade` insisted on) and allows growth, since the server keeps collecting after the restart. Checks for 0015/0016 report "not yet applicable" | |
 
+### As implemented (M1.5a)
+
+| Revision | Difference from the plan | Why |
+|---|---|---|
+| 0014a | Not in the plan: `auth_failure` (id, key, at) with indexes on `(key, at)` and `at`; rows older than an hour are deleted on each write | Failed sign-ins must be counted across processes in SaaS (AUTH review F-4). A platform table: keys are an IP prefix and an account hash, no `user_id`, no RLS |
+
 `app.user_id` is set by `infrastructure/db/scope.py` at the start of every transaction on an app engine (ORM and Core). Alembic uses its own engine, so migrations run unscoped as the owner and are not filtered.
