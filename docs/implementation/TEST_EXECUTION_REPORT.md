@@ -103,3 +103,23 @@ The persist and verify stages handle jobs one at a time, which is why this is sl
 
 All three were rerun in both modes: 43 passed each.
 
+## M1.3 — 7 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,230 passed**, 0 failed | 196 s, before the rehearsal fix below |
+| pytest, `JR_MODE=saas` | **1,230 passed**, 0 failed | 195 s, same |
+| After the fix: `test_migrations_v2.py` + `test_backups.py` | **20 passed** | Re-run of what the fix touches; CI runs everything in both modes |
+| New: `test_migrations_v2.py` | 9 tests | Personal-install seed at 0010 → head: owner is user 1 with the same hash and the owner's timezone; sessions, decisions and audit ownership; no user-owned row without `user_id`; pre-existing tables identical after upgrade, after downgrade to 0010 and after re-upgrade; sign-in and sessions carry the user; empty database; mirror on rename and hash upgrade; backup guard refuses / proceeds / can be overridden; `fresh_verified` age rules; backup audit on the 0010 schema |
+| Rehearsal, 20,605-job synthetic database | Pass | Built at 0010 with the M1.2 code (15 min). `db upgrade` refused without a backup; `backup create` + `backup verify` (restore test passed, schema 0010); upgrade 0010→0012 in 1.5 s; row counts equal apart from 3 new audit rows written by the backup commands; checksums of `job`, `application`, `company_score`, `preference_revision`, `audit_event` (old rows) identical; owner = user 1, same hash, timezone from schedules; 0 user-owned rows without `user_id`; `alembic downgrade 0010` 0.8 s with identical checksums; re-upgrade 0.7 s |
+
+### Failures and fixes during M1.3
+
+| Failure | Root cause | Fix |
+|---|---|---|
+| 0012 failed: `column "user_id" of relation "telegram_link" already exists` | That table's `user_id` is the Telegram user id | The owner column for it moves to 0014 with the rename to `telegram_account` (DATABASE_MIGRATIONS §9) |
+| Owner timezone test expected `Asia/Kolkata` but got `UTC` | The test database had no schedules | The test seeds a schedule with another zone, proving the value is read, never assumed |
+| Checksum test unstable on `audit_event` | Rows with equal first columns came back in varying order | Rows are ordered by every column |
+| Rehearsal: `backup create` with the new code on the 0010 schema crashed (`audit_event.user_id` does not exist) | The ORM insert names the new audit columns; the backup must be taken *before* the upgrade | Backup commands write audit rows with an insert that names only columns every schema has; regression test on the 0010 schema |
+

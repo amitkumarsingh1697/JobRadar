@@ -276,3 +276,15 @@ def test_fresh_verified_checks_age_and_verification(
     assert svc.fresh_verified() is None  # verified, but too old
     svc.last_verified = lambda: ("new", now)  # type: ignore[method-assign]
     assert svc.fresh_verified() == new
+
+
+def test_backup_audit_works_on_the_previous_schema(
+    at_0010: Config, sessions: sessionmaker[Session]
+) -> None:
+    """The upgrade needs a backup first, made by the *new* code on the *old* schema."""
+    from jobradar.application import audit
+
+    with sessions.begin() as s:
+        audit.record_any_schema(s, CLI, "backup.verified", "backup", "b1", problems=0)
+    with sessions() as s:
+        assert s.scalar(text("SELECT target_id FROM audit_event WHERE action='backup.verified'"))

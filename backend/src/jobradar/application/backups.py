@@ -139,8 +139,10 @@ class BackupService:
         tmp.replace(path)
         pruned = self.prune() if prune else []
         with transaction(self._sessions) as session:
-            audit.record(session, actor, "backup.created", "backup", name, size=len(blob),
-                         pruned=len(pruned))  # fmt: skip
+            audit.record_any_schema(
+                session, actor, "backup.created", "backup", name,
+                size=len(blob), pruned=len(pruned),
+            )  # fmt: skip
         return BackupResult(name, len(blob), tables, len(files), pruned)
 
     # ------------------------------------------------------------------ list
@@ -229,8 +231,10 @@ class BackupService:
                 admin.dispose()
         ok = not problems
         with transaction(self._sessions) as session:
-            audit.record(session, actor, "backup.verified" if ok else "backup.verify_failed",
-                         "backup", backup.name, problems=len(problems))  # fmt: skip
+            action = "backup.verified" if ok else "backup.verify_failed"
+            audit.record_any_schema(
+                session, actor, action, "backup", backup.name, problems=len(problems)
+            )
         return VerifyResult(backup.name, ok, revision, tables, problems)
 
     def last_verified(self) -> tuple[str, datetime] | None:
@@ -277,7 +281,7 @@ class BackupService:
                 dest.write_bytes(data)
                 dest.chmod(0o600)
         with transaction(self._sessions) as session:
-            audit.record(session, actor, "backup.restored", "backup", backup.name)
+            audit.record_any_schema(session, actor, "backup.restored", "backup", backup.name)
         return VerifyResult(backup.name, True, manifest.get("revision"), self._counts(), [])
 
     # --------------------------------------------------------------- helpers
