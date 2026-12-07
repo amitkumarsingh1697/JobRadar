@@ -27,6 +27,7 @@ from jobradar.application.discovery import DiscoveryService
 from jobradar.application.doctor import DoctorService
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
+from jobradar.application.geo import GeoService
 from jobradar.application.gmail import GmailService
 from jobradar.application.identity import IdentityProvider, MultiUserIdentity, OwnerIdentity
 from jobradar.application.intake import IntakeService
@@ -88,6 +89,7 @@ class Services:
     doctor: DoctorService
     upgrade_checks: UpgradeChecks
     compensation: CompensationService
+    geo: GeoService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -284,6 +286,7 @@ def build_services(settings: Settings | None = None) -> Services:
         retention=retention,
         apply_assist=apply_assist,
         compensation=CompensationService(sessions),
+        geo=GeoService(sessions),
         fx=FxService(sessions, fetch_ecb=lambda: _fetch_text(fetcher, ECB_DAILY_URL)),
     )
 

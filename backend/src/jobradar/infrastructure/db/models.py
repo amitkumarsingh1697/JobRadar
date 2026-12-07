@@ -649,12 +649,34 @@ class Job(Base):
     lifecycle_status: Mapped[str] = mapped_column(String(20), server_default=FetchedValue())
     lifecycle_changed_at: Mapped[datetime] = _ts(server_default=FetchedValue())
     closure_evidence: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
+    # Location and remote scope (0017b), written by collection (domain/geo.py).
+    work_arrangement: Mapped[str] = mapped_column(Text, server_default="unknown", default="unknown")
+    remote_scope: Mapped[str | None] = mapped_column(Text, nullable=True)
+    visa_sponsorship: Mapped[str] = mapped_column(Text, server_default="unknown", default="unknown")
+    relocation: Mapped[str] = mapped_column(Text, server_default="unknown", default="unknown")
+    processing_version: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     reopened_count: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     __table_args__ = (
         CheckConstraint(
             "remote_type IN ('onsite','hybrid','remote','unknown')", name="remote_type"
         ),
         CheckConstraint(f"lifecycle_status IN {LIFECYCLE_SQL}", name="lifecycle_status"),
+        CheckConstraint(
+            "work_arrangement IN ('remote','hybrid','onsite','unknown')", name="work_arrangement"
+        ),
+        CheckConstraint(
+            "remote_scope IS NULL OR remote_scope IN "
+            "('worldwide','countries','region','timezone_band','unknown')",
+            name="remote_scope",
+        ),
+        CheckConstraint(
+            "visa_sponsorship IN ('offered','not_offered','unknown')", name="visa_sponsorship"
+        ),
+        CheckConstraint("relocation IN ('offered','not_offered','unknown')", name="relocation"),
+        CheckConstraint(
+            "(work_arrangement = 'remote') = (remote_scope IS NOT NULL)",
+            name="remote_scope_only_remote",
+        ),
         Index("ix_job_lifecycle_first_seen", "lifecycle_status", text("first_seen_at DESC")),
         CheckConstraint(
             "eligibility IN ('unevaluated','eligible','rejected','uncertain')", name="eligibility"
@@ -1809,4 +1831,80 @@ class JobCompensation(Base):
             "usd_annual_max",
             postgresql_where=text("usd_annual_max IS NOT NULL"),
         ),
+    )
+
+
+class Country(Base):
+    """ISO 3166-1 country (reference data, 0017b)."""
+
+    __tablename__ = "country"
+    code: Mapped[str] = mapped_column(CHAR(2), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    region_codes: Mapped[list[str]] = mapped_column(server_default=text("'{}'::text[]"))
+    default_priority: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    currency: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
+    is_supported: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    __table_args__ = (
+        CheckConstraint(
+            "default_priority IS NULL OR default_priority IN (1, 2)", name="default_priority"
+        ),
+    )
+
+
+class GeoRegion(Base):
+    __tablename__ = "geo_region"
+    code: Mapped[str] = mapped_column(String(20), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+
+
+class GeoRegionCountry(Base):
+    __tablename__ = "geo_region_country"
+    region_code: Mapped[str] = mapped_column(
+        ForeignKey("geo_region.code", ondelete="CASCADE"), primary_key=True
+    )
+    country_code: Mapped[str] = mapped_column(
+        ForeignKey("country.code", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class JobLocation(Base):
+    """A place a posting names (DATA_MODEL `job_location`). Global."""
+
+    __tablename__ = "job_location"
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=_uuid,
+        server_default=text("gen_random_uuid()"),
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    raw: Mapped[str] = mapped_column(String(300))
+    country_code: Mapped[str | None] = mapped_column(ForeignKey("country.code"), nullable=True)
+    region: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    geo_region_code: Mapped[str | None] = mapped_column(
+        ForeignKey("geo_region.code"), nullable=True
+    )
+    kind: Mapped[str] = mapped_column(String(20))
+    confidence: Mapped[Decimal] = mapped_column(Numeric(3, 2), server_default="0")
+    __table_args__ = (
+        CheckConstraint("kind IN ('office','remote_eligibility','hiring_region')", name="kind"),
+        Index("ix_job_location_country_job", "country_code", "job_id"),
+        Index("ix_job_location_job_id", "job_id"),
+    )
+
+
+class JobRemoteEligibility(Base):
+    """Evidence for a remote job's scope (DATA_MODEL `job_remote_eligibility`). Global."""
+
+    __tablename__ = "job_remote_eligibility"
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    value: Mapped[str] = mapped_column(String(40), primary_key=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confidence: Mapped[Decimal] = mapped_column(Numeric(3, 2), server_default="0")
+    __table_args__ = (
+        CheckConstraint("kind IN ('country','region','timezone_band','worldwide')", name="kind"),
     )

@@ -245,6 +245,17 @@ All three were rerun in both modes: 43 passed each.
 | New: `integration/test_job_match_lifecycle.py` | 5 tests | Lifecycle follows v1 verification with events and reopen count; unrelated updates record nothing; an explicit lifecycle wins; evaluation writes each user's own match; skip/unskip and re-evaluation keep user state; backfill mapping, `verify-v2` checks (pass, then drift caught), downgrade |
 | Rehearsal on the 20k synthetic instance | Pass | 0016a → 0016b in 3.6 s; all checks pass; down and up |
 
+## M2.4b — 9 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,538 passed** | |
+| pytest, `JR_MODE=saas` | **1,537 passed**, 1 skipped | |
+| New: `unit/test_geo.py` | 54 tests | Locations (TC-GEO-04), remote locations, 18 scope cases (TC-GEO-01, TC-GEO-02), arrangement, visa and relocation (TC-GEO-06), reference data |
+| New: `integration/test_geo.py` | 3 tests | Collection writes places and scope, G-1 and not worldwide (TC-GEO-03 at the data level); backfill in batches and the `verify-v2` check; seeded countries and regions |
+| Rehearsal on the 20k synthetic instance | Pass | 0017a → 0017b in 2.1 s; backfill 20,605 jobs in 54 s; checks pass; down and up |
+
 ## M2.4a — 9 Dec 2026
 
 | Test | Result | Notes |

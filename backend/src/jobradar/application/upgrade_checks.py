@@ -60,6 +60,7 @@ class UpgradeChecks:
                 self._matches(conn),
                 self._lifecycle(conn),
                 self._compensation(conn),
+                self._locations(conn),
             ]
         return checks
 
@@ -219,6 +220,31 @@ class UpgradeChecks:
                 "(run `jobradar db upgrade` again to read them)",
             )
         return UpgradeCheck("Compensation", PASS, "every job read; every stated salary kept")
+
+    def _locations(self, conn: Connection) -> UpgradeCheck:
+        """0017b: every job processed; v1 remote jobs stay remote; worldwide needs evidence."""
+        has = conn.scalar(text("SELECT to_regclass('job_remote_eligibility') IS NOT NULL"))
+        if not has:
+            return UpgradeCheck("Locations", NOT_YET, "arrives with migration 0017b")
+        unread, lost_remote, unproven = conn.execute(
+            text(
+                "SELECT count(*) FILTER (WHERE processing_version = 0), "
+                "count(*) FILTER (WHERE remote_type = 'remote' AND work_arrangement <> 'remote'), "
+                "count(*) FILTER (WHERE remote_scope = 'worldwide' AND NOT EXISTS "
+                "(SELECT 1 FROM job_remote_eligibility e WHERE e.job_id = job.id "
+                "AND e.kind = 'worldwide')) FROM job"
+            )
+        ).one()
+        if unread or lost_remote or unproven:
+            return UpgradeCheck(
+                "Locations",
+                FAIL,
+                f"{unread} jobs not read, {lost_remote} remote jobs not remote, "
+                f"{unproven} worldwide without evidence (run `jobradar db upgrade` again)",
+            )
+        return UpgradeCheck(
+            "Locations", PASS, "every job read; remote kept; worldwide only with evidence"
+        )
 
     def _schema(self, conn: Connection) -> UpgradeCheck:
         current = conn.scalar(text("SELECT version_num FROM alembic_version"))

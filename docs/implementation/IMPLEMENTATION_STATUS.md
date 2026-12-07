@@ -10,7 +10,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
-| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15) and M2.4a (§16) complete; plan §9 |
+| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15), M2.4a (§16) and M2.4b (§17) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
@@ -302,7 +302,7 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 | M2.3c | Done (§15): collection writes lifecycle through `domain/lifecycle.transition` (removed_from_source with evidence, stale window, reopen), `next_due_at` kept per board | 0016e (trigger functions only) |
 | M2.3d | Collection as `collect` tasks per employer source due by `next_due_at`, processing as `process` tasks; per-board new/updated counts | None planned |
 | M2.4a | Done (§16): compensation per job (structured field, then posting text) with FX rates from the owner or the ECB daily file, USD equivalents with the rate kept, upgrade backfill and `verify-v2` check | 0017a (`job_compensation`, `fx_rate`) |
-| M2.4b | Location and remote scope parsing (`job_location`, `job_remote_eligibility`, country reference), G-1/G-2 | 0017b |
+| M2.4b | Done (§17): 249 countries and named regions, every posting location parsed, remote scope with evidence (G-1, G-2, restriction beats worldwide), visa and relocation, backfill and `verify-v2` check | 0017b |
 | M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
 
 Every migration step needs Amit's go before it runs on the Mac (decision card), as in M1.
@@ -481,3 +481,28 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | ECB fetched through SafeFetcher (allow-listed content types); no personal data sent; free public source, no cost |
 | D Documentation | Pass | Status, traceability, test report, changelog, runbook |
 | E Operational | Pass | No visible change; `db upgrade` reads ~5k jobs on the Mac in seconds |
+
+## 17. M2.4b — Locations and remote scope (migration 0017b)
+
+| | |
+|---|---|
+| Objective | Every job knows the countries it names and, when remote, who may do it, with the evidence; a remote job with no stated scope is never worldwide (CANONICAL §7, PRD-GEO-001..003, 005) |
+| Backlog items | EB-024 (In Progress) |
+| Implemented | Migration 0017b: `country` (all 249 ISO 3166-1 codes, region codes, currency where it is one national currency), `geo_region` and `geo_region_country` (EU, EUROPE, EMEA, APAC, LATAM, NA, AMERICAS, DACH, NORDICS, GCC), `job_location`, `job_remote_eligibility`, and on `job` `work_arrangement`, `remote_scope` (null unless remote, enforced), `visa_sponsorship`, `relocation`, `processing_version`. `domain/geo.py`: multi-location split; country from names, aliases, ISO codes, US states and Canadian provinces, or a city that exists in one country only (Hyderabad and Cambridge stay unknown); remote scope from remote locations, the source's allowed regions and restriction phrases in the description, then time-zone bands, then one named country (G-2), then worldwide wording; otherwise `unknown` (G-1). Visa sponsorship and relocation offered / not offered / unknown. `application/geo.py` writes the rows with each changed posting; `jobradar db upgrade` backfills; `verify-v2` gains a Locations check |
+| Deviations | (1) `remote_scope` is null for jobs that are not remote (DATA_MODEL says not null; CANONICAL §7 defines it only for remote). (2) `EUROPE` and `AMERICAS` regions added. (3) `default_priority` stays empty until the market defaults land with onboarding (PRD-GEO-006, V2-3). (4) Reference rows are seeded from `domain/geo_data.py`; tests keep them between cases. (5) Per-user geo eligibility (PRD-GEO-004) and the "Scope not stated" label come with matching (M3) and API v2 (M4); v1 eligibility is unchanged (KI-13) |
+| Files changed | `migrations/versions/20261209_0017b_job_location.py`, `domain/{geo,geo_data}.py`, `application/{geo,runs,upgrade_checks}.py`, `bootstrap.py`, `interfaces/cli/main.py`, `infrastructure/db/models.py`; tests `unit/test_geo.py` (54), `integration/test_geo.py` (3), `integration/conftest.py`, `test_migrations_v2.py` |
+| Database changes | 0017b (expand, reversible; new tables, nullable or defaulted columns, seeded reference data) |
+| API changes | None |
+| Tests | Self-hosted 1,538 passed; SaaS 1,537 passed, 1 skipped |
+| Rehearsal | 20k synthetic instance: 0017a → 0017b in 2.1 s; backfill of 20,605 jobs in 54 s (19,672 places, 17,732 with a country; remote: 1,982 countries, 933 region, 72 worldwide, 935 unknown); Locations and Compensation checks pass; down and up |
+| Remaining | Skills and roles (`job_skill`, `role_*`) with matching; per-user geo eligibility (M3) |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass (TC-GEO-01/02/04/06; TC-GEO-03 at the data level) | Location table (16 forms incl. ambiguous cities), remote locations, 18 scope cases incl. restriction over worldwide, visa and relocation, collection writes rows, backfill and check, seeded data |
+| B Quality | Pass | ruff, mypy strict, import contracts, `alembic check`; both suites |
+| C Security | Pass | Reference data only; no external calls |
+| D Documentation | Pass | Status, traceability, test report, changelog, runbook |
+| E Operational | Pass | No visible change; `db upgrade` reads ~5k jobs on the Mac in about 15 s |

@@ -1,0 +1,132 @@
+"""Locations, remote scope, visa and relocation (CANONICAL §7; TC-GEO-01/02/04/06)."""
+
+from __future__ import annotations
+
+import pytest
+
+from jobradar.domain.geo import parse_location, relocation, remote_scope, visa_sponsorship
+from jobradar.domain.geo_data import COUNTRIES, REGIONS
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Bengaluru, India", [("IN", "Bengaluru", None)]),
+        ("Bangalore", [("IN", "Bangalore", None)]),
+        ("Austin, TX", [("US", "Austin", "TX")]),
+        ("Toronto, ON", [("CA", "Toronto", "ON")]),
+        ("New York, NY, United States", [("US", "New York", "NY")]),
+        ("Berlin, Germany", [("DE", "Berlin", None)]),
+        ("London, UK", [("GB", "London", None)]),
+        ("Singapore", [("SG", None, None)]),
+        ("Mumbai or Pune", [("IN", "Mumbai", None), ("IN", "Pune", None)]),
+        ("Bengaluru, India; London, UK", [("IN", "Bengaluru", None), ("GB", "London", None)]),
+        ("Trinidad and Tobago", [("TT", None, None)]),
+        ("Hyderabad", [(None, "Hyderabad", None)]),  # India or Pakistan: not guessed
+        ("Cambridge", [(None, "Cambridge", None)]),  # UK or US
+        ("Hyderabad, Telangana, India", [("IN", "Hyderabad", "Telangana")]),
+        ("Dubai, UAE", [("AE", "Dubai", None)]),
+        ("Zürich", [("CH", "Zürich", None)]),
+    ],
+)
+def test_locations(raw: str, expected: list[tuple[str | None, str | None, str | None]]) -> None:
+    got = [(p.country_code, p.city, p.region) for p in parse_location(raw)]
+    assert got == expected  # TC-GEO-04
+
+
+@pytest.mark.parametrize(
+    ("raw", "country", "region"),
+    [
+        ("Remote - EMEA", None, "EMEA"),
+        ("Remote (US)", "US", None),
+        ("US - Remote", "US", None),
+        ("Remote, India", "IN", None),
+        ("Remote - Europe", None, "EUROPE"),
+        ("Remote", None, None),
+        ("Anywhere", None, None),
+    ],
+)
+def test_remote_locations(raw: str, country: str | None, region: str | None) -> None:
+    (place,) = parse_location(raw)
+    assert (place.kind, place.country_code, place.geo_region_code) == (
+        "remote_eligibility",
+        country,
+        region,
+    )
+
+
+SCOPES = [
+    (["Remote"], "", "unknown", set()),  # G-1
+    (["Remote"], "Great team, great product.", "unknown", set()),
+    (["Remote"], "Work from anywhere in the world.", "worldwide", {"*"}),
+    (["Remote"], "We are fully distributed and hire globally remote.", "worldwide", {"*"}),
+    (["Remote"], "You must be based in the United States.", "countries", {"US"}),
+    (["Remote"], "Only candidates in Germany will be considered.", "countries", {"DE"}),
+    (["Remote"], "This role is remote within the EU.", "region", {"EU"}),
+    (["Remote"], "Open to candidates in India", "countries", {"IN"}),
+    (["Remote"], "Must reside in Canada.", "countries", {"CA"}),
+    (["Remote"], "UK only.", "countries", {"GB"}),
+    (["Remote"], "Hours: UTC+1 to UTC+3", "timezone_band", None),
+    (["Remote"], "Overlap with US time zones required", "timezone_band", None),
+    (["Remote - EMEA"], "", "region", {"EMEA"}),
+    (["Remote (US)"], "", "countries", {"US"}),
+    (["Remote", "Bengaluru, India"], "", "countries", {"IN"}),  # G-2
+    (["Remote", "London, UK", "Berlin, Germany"], "", "unknown", set()),  # two offices
+    # TC-GEO-02: a restriction beats worldwide wording
+    (["Remote"], "Work from anywhere! Must be located in Brazil.", "countries", {"BR"}),
+    (["Remote - Anywhere"], "Must be based in the United Kingdom.", "countries", {"GB"}),
+]
+
+
+@pytest.mark.parametrize(("locations", "text", "scope", "values"), SCOPES)
+def test_remote_scope(
+    locations: list[str], text: str, scope: str, values: set[str] | None
+) -> None:  # TC-GEO-01, TC-GEO-02
+    got = remote_scope("remote", locations, [], text)
+    assert got.arrangement == "remote" and got.scope == scope
+    if values is not None:
+        assert {e.value for e in got.eligibility} == values
+    assert all(e.evidence for e in got.eligibility)
+
+
+def test_arrangement() -> None:
+    assert remote_scope("hybrid", ["Berlin"]).scope is None
+    assert remote_scope("onsite", ["Remote"]).arrangement == "onsite"  # source decides
+    assert remote_scope("unknown", ["Remote - Europe"]).arrangement == "remote"
+    assert remote_scope("unknown", ["Berlin"]).arrangement == "unknown"
+    assert remote_scope("remote", ["Remote"], ["US", "Canada"]).scope == "countries"
+
+
+@pytest.mark.parametrize(
+    ("text", "visa"),
+    [
+        ("We are unable to sponsor visas for this role.", "not_offered"),
+        ("Applicants must be authorized to work without visa sponsorship.", "not_offered"),
+        ("We do not provide sponsorship.", "not_offered"),
+        ("Visa sponsorship is available.", "offered"),
+        ("We can sponsor work visas.", "offered"),
+        ("A great place to work.", "unknown"),
+    ],
+)
+def test_visa(text: str, visa: str) -> None:  # TC-GEO-06
+    assert visa_sponsorship(text) == visa
+
+
+@pytest.mark.parametrize(
+    ("text", "result"),
+    [
+        ("Relocation assistance provided.", "offered"),
+        ("We offer relocation to Berlin.", "offered"),
+        ("No relocation support.", "not_offered"),
+        ("Relocation is not available for this role.", "not_offered"),
+        ("Hybrid in Pune.", "unknown"),
+    ],
+)
+def test_relocation(text: str, result: str) -> None:  # TC-GEO-06
+    assert relocation(text) == result
+
+
+def test_reference_data() -> None:
+    assert len(COUNTRIES) == 249 and COUNTRIES["IN"] == "India"
+    for _, members in REGIONS.values():
+        assert members <= set(COUNTRIES)
