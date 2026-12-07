@@ -244,7 +244,7 @@ def test_live_run_partial_when_some_sources_fail(sessions: sessionmaker[Session]
     with sessions() as s:
         job = s.scalar(select(Job))
         assert job is not None and job.is_fixture is False
-        health = dict(s.execute(text("SELECT key, health FROM source")).all())
+        health = dict(s.execute(text("SELECT key, health FROM source_provider")).all())
     assert health["greenhouse"] == "ok" and health["remoteok"] == "degraded"
 
 
@@ -267,7 +267,9 @@ def test_all_sources_failing_marks_run_failed_and_source_failing(
         view = runs.execute(runs.start_run(ACTOR, "cli", sources=["remoteok"]))
         assert view.status == "failed"
     with sessions() as s:
-        assert s.scalar(text("SELECT health FROM source WHERE key='remoteok'")) == "failing"
+        assert (
+            s.scalar(text("SELECT health FROM source_provider WHERE key='remoteok'")) == "failing"
+        )
 
 
 def test_unverified_board_is_not_fetched(sessions: sessionmaker[Session]) -> None:

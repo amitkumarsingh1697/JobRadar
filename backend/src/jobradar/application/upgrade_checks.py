@@ -1,0 +1,136 @@
+"""`jobradar db verify-v2`: checks that a database upgraded to the v2 schema lost nothing.
+
+Runs the data validation checklist of DATABASE_MIGRATIONS §6 for the revisions that
+exist so far (0011–0014). Checks for later revisions report "not yet applicable" until
+their migrations land. Read-only: it never changes data.
+
+Row conservation compares today's counts with the manifest of the backup taken before
+the upgrade (``db upgrade`` insists on one). The server may have kept collecting since,
+so counts may grow; a smaller count is a failure.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import Connection, select, text
+from sqlalchemy.orm import Session, sessionmaker
+
+from jobradar.infrastructure.db.models import USER_OWNED, OwnerAccount, UserIdentity
+
+# Table names before ADR-V2-019 (0014) → after; backup manifests may use either.
+RENAMED = {"company": "employer"}
+
+PASS, FAIL, NOT_YET = "pass", "fail", "not yet applicable"
+
+
+@dataclass(frozen=True, slots=True)
+class UpgradeCheck:
+    name: str
+    result: str
+    detail: str
+
+
+class UpgradeChecks:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        *,
+        expected_head: Callable[[], str | None],
+        baseline: Callable[[], tuple[str, dict[str, int]] | None],
+    ) -> None:
+        """``baseline`` gives the newest pre-upgrade backup's name and table counts."""
+        self._sessions = sessions
+        self._head = expected_head
+        self._baseline = baseline
+
+    def run(self) -> list[UpgradeCheck]:
+        with self._sessions() as session:
+            conn = session.connection()
+            checks = [
+                self._schema(conn),
+                self._rows(conn),
+                self._ownership(conn),
+                self._telegram(conn),
+                self._sign_in(session),
+            ]
+        checks += [
+            UpgradeCheck("Job and match", NOT_YET, "arrives with migration 0016"),
+            UpgradeCheck("Applications", NOT_YET, "arrives with migration 0016"),
+            UpgradeCheck("Lifecycle", NOT_YET, "arrives with migration 0016"),
+            UpgradeCheck("Sources", NOT_YET, "arrives with migration 0015"),
+        ]
+        return checks
+
+    # ------------------------------------------------------------------ checks
+
+    def _schema(self, conn: Connection) -> UpgradeCheck:
+        current = conn.scalar(text("SELECT version_num FROM alembic_version"))
+        head = self._head()
+        if head and current != head:
+            return UpgradeCheck("Schema", FAIL, f"at {current}, code expects {head}")
+        return UpgradeCheck("Schema", PASS, f"at {current}")
+
+    def _rows(self, conn: Connection) -> UpgradeCheck:
+        base = self._baseline()
+        if base is None:
+            return UpgradeCheck(
+                "Row conservation", FAIL, "no backup from before the upgrade to compare with"
+            )
+        name, before = base
+        lost: list[str] = []
+        compared = 0
+        for table, count in sorted(before.items()):
+            now_table = RENAMED.get(table, table)
+            if conn.scalar(text("SELECT to_regclass(:t)"), {"t": f"public.{now_table}"}) is None:
+                lost.append(f"{now_table} missing")
+                continue
+            now = int(conn.scalar(text(f'SELECT count(*) FROM "{now_table}"')) or 0)  # noqa: S608
+            compared += 1
+            if now < count:
+                lost.append(f"{now_table} {count} → {now}")
+        if lost:
+            return UpgradeCheck("Row conservation", FAIL, f"vs {name}: {'; '.join(lost)}")
+        return UpgradeCheck(
+            "Row conservation", PASS, f"{compared} tables, none smaller than in {name}"
+        )
+
+    def _ownership(self, conn: Connection) -> UpgradeCheck:
+        missing = []
+        for table in sorted(USER_OWNED):
+            query = f'SELECT count(*) FROM "{table}" WHERE user_id IS NULL'  # noqa: S608
+            if int(conn.scalar(text(query)) or 0):
+                missing.append(table)
+        if missing:
+            return UpgradeCheck("Ownership", FAIL, f"rows without a user in {', '.join(missing)}")
+        return UpgradeCheck("Ownership", PASS, f"every row of {len(USER_OWNED)} tables has a user")
+
+    def _telegram(self, conn: Connection) -> UpgradeCheck:
+        rows: list[Any] = list(
+            conn.execute(
+                text(
+                    "SELECT a.telegram_user_id, a.chat_id, u.role FROM telegram_account a "
+                    "JOIN app_user u ON u.id = a.user_id WHERE a.unlinked_at IS NULL"
+                )
+            )
+        )
+        if not rows:
+            return UpgradeCheck("Telegram", PASS, "no linked account (nothing to keep)")
+        if len(rows) == 1 and rows[0].role == "admin":
+            return UpgradeCheck("Telegram", PASS, "the linked chat is kept and owned by the owner")
+        return UpgradeCheck("Telegram", FAIL, f"{len(rows)} active links; expected the owner's")
+
+    def _sign_in(self, session: Session) -> UpgradeCheck:
+        owner = session.get(OwnerAccount, 1)
+        if owner is None:
+            return UpgradeCheck("Sign-in", PASS, "no web password set yet")
+        hashes = list(
+            session.scalars(
+                select(UserIdentity.password_hash).where(UserIdentity.provider == "password")
+            )
+        )
+        if hashes == [owner.password_hash]:
+            return UpgradeCheck("Sign-in", PASS, "owner password hash identical")
+        return UpgradeCheck("Sign-in", FAIL, "the owner's password identity differs")

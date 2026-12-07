@@ -266,4 +266,12 @@ SaaS starts on the v2 schema, so there is no legacy SaaS data. After launch, all
 | 0013 | If personal data exists but no user does, a placeholder owner `owner@localhost` is created; setting the web password adopts it. The self-hosted bootstrap does the same on an empty install | Every user-owned row needs an owner before `NOT NULL` |
 | 0013 | Downgrade restores 0012's shape; it fails if two users own rows that a global unique would collide on | Downgrading past here is only meaningful with one user |
 
+### As implemented (M1.4b)
+
+| Revision | Difference from the plan | Why |
+|---|---|---|
+| 0014 | Only table, constraint, index and sequence names change; ORM class names and columns such as `company_id` keep the old words | Renaming identifiers across the code base is a large mechanical change with no user value; they follow as M2/M3 rewrite each module |
+| 0014 | `telegram_account.user_id` becomes `telegram_user_id`; a new `user_id` names the owner, with RLS; partial uniques allow one active link per user and per Telegram account | The Telegram id was stored as `user_id` before users existed (0012 note) |
+| `db verify-v2` | Row conservation compares with the newest backup taken at an older schema (the one `db upgrade` insisted on) and allows growth, since the server keeps collecting after the restart. Checks for 0015/0016 report "not yet applicable" | |
+
 `app.user_id` is set by `infrastructure/db/scope.py` at the start of every transaction on an app engine (ORM and Core). Alembic uses its own engine, so migrations run unscoped as the owner and are not filtered.

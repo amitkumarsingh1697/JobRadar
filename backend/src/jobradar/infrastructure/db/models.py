@@ -44,8 +44,8 @@ NAMING = {
 ACTIVE_RUN_STATES = "('queued','running','cancelling')"
 
 # Tables whose every row belongs to one user (DATA_MODEL §14), under their current names.
-# Migration 0013 makes their user_id required and puts row-level security on them.
-# ``telegram_link`` joins with its rename in 0014.
+# Migration 0013 makes their user_id required and puts row-level security on them;
+# ``telegram_account`` joins in 0014, when its old ``user_id`` became ``telegram_user_id``.
 USER_OWNED: frozenset[str] = frozenset(
     {
         "preference_revision",
@@ -55,11 +55,12 @@ USER_OWNED: frozenset[str] = frozenset(
         "material_claim_ref",
         "artifact",
         "export",
-        "company_score",
+        "employer_score",
         "application",
         "application_event",
         "notification",
-        "telegram_pairing",
+        "telegram_link_token",
+        "telegram_account",
         "gmail_account",
         "email_message",
         "apply_assist_run",
@@ -98,7 +99,7 @@ def _optional_owner() -> Any:
 
 
 class Source(Base):
-    __tablename__ = "source"
+    __tablename__ = "source_provider"
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     display_name: Mapped[str] = mapped_column(String(100))
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -133,7 +134,7 @@ COMPANY_STATUSES = (
 
 
 class Company(Base):
-    __tablename__ = "company"
+    __tablename__ = "employer"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(200))
     normalized_name: Mapped[str] = mapped_column(String(200), unique=True)
@@ -147,7 +148,7 @@ class Company(Base):
     hq_country: Mapped[str | None] = mapped_column(String(100), nullable=True)
     wikidata_qid: Mapped[str | None] = mapped_column(String(20), nullable=True)
     parent_company_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("company.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("employer.id", ondelete="SET NULL"), nullable=True
     )
     website_verified: Mapped[str | None] = mapped_column(String(10), nullable=True)
     is_staffing: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -194,13 +195,13 @@ class Company(Base):
             name="website_verified",
         ),
         Index(
-            "ux_company_wikidata_qid",
+            "ux_employer_wikidata_qid",
             "wikidata_qid",
             unique=True,
             postgresql_where=text("wikidata_qid IS NOT NULL"),
         ),
-        Index("ix_company_status_next_check_at", "status", "next_check_at"),
-        Index("ix_company_status_relevance", "status", text("relevance DESC NULLS LAST")),
+        Index("ix_employer_status_next_check_at", "status", "next_check_at"),
+        Index("ix_employer_status_relevance", "status", text("relevance DESC NULLS LAST")),
     )
 
 
@@ -208,18 +209,18 @@ class CompanyAlias(Base):
     """Other names a company is known by. Job runs resolve a name through its alias, so a
     merged company is never recreated by the next run."""
 
-    __tablename__ = "company_alias"
+    __tablename__ = "employer_alias"
     alias_normalized: Mapped[str] = mapped_column(String(200), primary_key=True)
-    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employer.id", ondelete="CASCADE"))
     source: Mapped[str] = mapped_column(String(40))
     created_at: Mapped[datetime] = _ts(server_default=func.now())
-    __table_args__ = (Index("ix_company_alias_company_id", "company_id"),)
+    __table_args__ = (Index("ix_employer_alias_company_id", "company_id"),)
 
 
 class CompanyDomain(Base):
-    __tablename__ = "company_domain"
+    __tablename__ = "employer_domain"
     domain: Mapped[str] = mapped_column(String(253), primary_key=True)
-    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employer.id", ondelete="CASCADE"))
     role: Mapped[str] = mapped_column(String(20))
     source: Mapped[str] = mapped_column(String(40))
     confidence: Mapped[str] = mapped_column(String(10))
@@ -230,16 +231,16 @@ class CompanyDomain(Base):
             "role IN ('primary','careers','apply','redirect','subsidiary')", name="role"
         ),
         CheckConstraint("confidence IN ('high','medium','low')", name="confidence"),
-        Index("ix_company_domain_company_id", "company_id"),
+        Index("ix_employer_domain_company_id", "company_id"),
     )
 
 
 class CompanyFact(Base):
     """One field value with its evidence. A new value supersedes the old one."""
 
-    __tablename__ = "company_fact"
+    __tablename__ = "employer_fact"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employer.id", ondelete="CASCADE"))
     field: Mapped[str] = mapped_column(String(40))
     value: Mapped[dict[str, Any]] = mapped_column()
     source_key: Mapped[str] = mapped_column(String(40))
@@ -252,7 +253,7 @@ class CompanyFact(Base):
     __table_args__ = (
         CheckConstraint("confidence IN ('high','medium','low')", name="confidence"),
         Index(
-            "ix_company_fact_current",
+            "ix_employer_fact_current",
             "company_id",
             "field",
             postgresql_where=text("superseded_at IS NULL"),
@@ -261,9 +262,9 @@ class CompanyFact(Base):
 
 
 class CompanySnapshot(Base):
-    __tablename__ = "company_snapshot"
+    __tablename__ = "employer_snapshot"
     company_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("company.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("employer.id", ondelete="CASCADE"), primary_key=True
     )
     taken_at: Mapped[datetime] = _ts(primary_key=True)
     total_open: Mapped[int] = mapped_column(Integer)
@@ -279,10 +280,10 @@ class CompanySnapshot(Base):
 
 
 class CompanyScore(Base):
-    __tablename__ = "company_score"
+    __tablename__ = "employer_score"
     user_id: Mapped[uuid.UUID] = _owner()  # v2: 0012, enforced by 0013
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employer.id", ondelete="CASCADE"))
     scoring_version: Mapped[str] = mapped_column(String(20))
     prefs_revision: Mapped[int] = mapped_column(Integer)
     relevance: Mapped[Decimal] = mapped_column(Numeric(5, 1))
@@ -297,16 +298,16 @@ class CompanyScore(Base):
             "company_id",
             "scoring_version",
             "prefs_revision",
-            name="uq_company_score_user_scope",  # the generated name passes 63 characters
+            name="uq_employer_score_user_scope",  # the generated name passes 63 characters
         ),
     )
 
 
 class CompanyDecision(Base):
-    __tablename__ = "company_decision"
+    __tablename__ = "employer_decision"
     user_id: Mapped[uuid.UUID | None] = _optional_owner()  # v2: 0012, 0013
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employer.id", ondelete="CASCADE"))
     at: Mapped[datetime] = _ts(server_default=func.now())
     from_status: Mapped[str] = mapped_column(String(20))
     to_status: Mapped[str] = mapped_column(String(20))
@@ -316,14 +317,14 @@ class CompanyDecision(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     relevance_at_decision: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
     idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
-    __table_args__ = (Index("ix_company_decision_company_at", "company_id", "at"),)
+    __table_args__ = (Index("ix_employer_decision_company_at", "company_id", "at"),)
 
 
 class CompanyMergeCandidate(Base):
-    __tablename__ = "company_merge_candidate"
+    __tablename__ = "employer_merge_candidate"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    company_a: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
-    company_b: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    company_a: Mapped[uuid.UUID] = mapped_column(ForeignKey("employer.id", ondelete="CASCADE"))
+    company_b: Mapped[uuid.UUID] = mapped_column(ForeignKey("employer.id", ondelete="CASCADE"))
     similarity: Mapped[Decimal] = mapped_column(Numeric(5, 1))
     signals: Mapped[dict[str, Any]] = mapped_column(default=dict)
     status: Mapped[str] = mapped_column(String(20), default="pending")
@@ -337,9 +338,9 @@ class CompanyMergeCandidate(Base):
 
 
 class CompanyBoard(Base):
-    __tablename__ = "company_board"
+    __tablename__ = "employer_source"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employer.id", ondelete="CASCADE"))
     ats: Mapped[str] = mapped_column(String(40))
     board_token: Mapped[str] = mapped_column(String(200))
     verification_status: Mapped[str] = mapped_column(String(20), default="unverified")
@@ -433,7 +434,7 @@ class RunSource(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("run.id", ondelete="CASCADE"), primary_key=True
     )
-    source_key: Mapped[str] = mapped_column(ForeignKey("source.key"), primary_key=True)
+    source_key: Mapped[str] = mapped_column(ForeignKey("source_provider.key"), primary_key=True)
     adapter_version: Mapped[str] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(20))
     fetched: Mapped[int] = mapped_column(Integer, default=0)
@@ -460,7 +461,7 @@ class RunSource(Base):
 class RawPayloadRow(Base):
     __tablename__ = "raw_payload"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    source_key: Mapped[str] = mapped_column(ForeignKey("source.key"))
+    source_key: Mapped[str] = mapped_column(ForeignKey("source_provider.key"))
     run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("run.id", ondelete="SET NULL"), nullable=True
     )
@@ -480,7 +481,7 @@ class RawPayloadRow(Base):
 class Job(Base):
     __tablename__ = "job"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id"))
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employer.id"))
     title: Mapped[str] = mapped_column(Text)
     normalized_title: Mapped[str] = mapped_column(Text)
     canonical_url: Mapped[str] = mapped_column(Text)
@@ -555,21 +556,21 @@ class Job(Base):
 class SourceJobIdentity(Base):
     """The deterministic dedupe anchor: one (source, source_job_id) maps to one job."""
 
-    __tablename__ = "source_job_identity"
-    source_key: Mapped[str] = mapped_column(ForeignKey("source.key"), primary_key=True)
+    __tablename__ = "job_source_identity"
+    source_key: Mapped[str] = mapped_column(ForeignKey("source_provider.key"), primary_key=True)
     source_job_id: Mapped[str] = mapped_column(String(300), primary_key=True)
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
     first_seen_at: Mapped[datetime] = _ts(server_default=func.now())
-    __table_args__ = (Index("ix_source_job_identity_job_id", "job_id"),)
+    __table_args__ = (Index("ix_job_source_identity_job_id", "job_id"),)
 
 
 class SourceObservation(Base):
     """One row per distinct version of a posting seen by a source (tracks changes)."""
 
-    __tablename__ = "source_observation"
+    __tablename__ = "job_source_record"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
-    source_key: Mapped[str] = mapped_column(ForeignKey("source.key"))
+    source_key: Mapped[str] = mapped_column(ForeignKey("source_provider.key"))
     source_job_id: Mapped[str] = mapped_column(String(300))
     run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("run.id", ondelete="SET NULL"), nullable=True
@@ -582,7 +583,7 @@ class SourceObservation(Base):
     fields: Mapped[dict[str, Any]] = mapped_column(default=dict)
     __table_args__ = (
         UniqueConstraint("source_key", "source_job_id", "content_hash"),
-        Index("ix_source_observation_job_id_observed_at", "job_id", "observed_at"),
+        Index("ix_job_source_record_job_id_observed_at", "job_id", "observed_at"),
     )
 
 
@@ -941,7 +942,7 @@ class OwnerAccount(Base):
 class WebSession(Base):
     """A browser session. Only the SHA-256 of the cookie value is stored."""
 
-    __tablename__ = "web_session"
+    __tablename__ = "user_session"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     token_sha256: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
@@ -952,7 +953,7 @@ class WebSession(Base):
     # v2 (0011): the signed-in user, required since 0013.
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     ip_prefix: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    __table_args__ = (Index("ix_web_session_user_id_expires_at", "user_id", "expires_at"),)
+    __table_args__ = (Index("ix_user_session_user_id_expires_at", "user_id", "expires_at"),)
 
 
 # ------------------------------------------------------------------ v2: identity (0011)
@@ -1143,7 +1144,7 @@ class TelegramBot(Base):
 class TelegramPairing(Base):
     """A single-use pairing code (only its SHA-256 is stored)."""
 
-    __tablename__ = "telegram_pairing"
+    __tablename__ = "telegram_link_token"
     user_id: Mapped[uuid.UUID] = _owner()  # v2: 0012, enforced by 0013
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     code_sha256: Mapped[str] = mapped_column(String(64), unique=True)
@@ -1166,11 +1167,10 @@ class TelegramPairing(Base):
 class TelegramLink(Base):
     """The one authorized Telegram account (numeric user id; usernames are never trusted)."""
 
-    __tablename__ = "telegram_link"
-    # Its user_id is the Telegram user id (bigint). The account owner column arrives with
-    # the rename to telegram_account (0014), which renames this one to telegram_user_id.
+    __tablename__ = "telegram_account"
+    user_id: Mapped[uuid.UUID] = _owner()  # v2: 0014 (the account's owner)
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    user_id: Mapped[int] = mapped_column(BigInteger)
+    telegram_user_id: Mapped[int] = mapped_column(BigInteger)  # was user_id until 0014
     chat_id: Mapped[int] = mapped_column(BigInteger)
     bot_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -1179,9 +1179,15 @@ class TelegramLink(Base):
     last_seen_at: Mapped[datetime | None] = _ts(nullable=True)
     delivery: Mapped[str] = mapped_column(String(20), default="ok")
     __table_args__ = (
-        Index(
-            "ux_telegram_link_active",
-            text("(1)"),
+        Index(  # one linked Telegram account per user
+            "ux_telegram_account_active",
+            "user_id",
+            unique=True,
+            postgresql_where=text("unlinked_at IS NULL"),
+        ),
+        Index(  # and a Telegram account links to one user at a time
+            "ux_telegram_account_telegram_user_active",
+            "telegram_user_id",
             unique=True,
             postgresql_where=text("unlinked_at IS NULL"),
         ),
@@ -1265,7 +1271,7 @@ class EmailMessage(Base):
     company_hint: Mapped[str | None] = mapped_column(String(200), nullable=True)
     role_hint: Mapped[str | None] = mapped_column(String(200), nullable=True)
     company_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("company.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("employer.id", ondelete="SET NULL"), nullable=True
     )
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("job.id", ondelete="SET NULL"), nullable=True

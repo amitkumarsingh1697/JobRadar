@@ -75,7 +75,7 @@ sequenceDiagram
 CLI equivalent: `docker compose exec api jobradar telegram set-token`, then `jobradar telegram status`.
 
 ## 5. Part C — Link your Telegram account (secure pairing)
-The bot trusts nothing in a message. Only one numeric Telegram user ID is authorized: the active `telegram_link` row. That row is created only when **both** of these happen:
+The bot trusts nothing in a message. Only one numeric Telegram user ID is authorized: the active `telegram_account` row (`telegram_link` before migration 0014). That row is created only when **both** of these happen:
 (1) the person on Telegram presents a fresh single-use pairing code that JobRadar showed only in the signed-in UI or the host CLI; and
 (2) the owner confirms that exact Telegram account in the signed-in UI or CLI. They see its name, numeric ID and a check phrase.
 Usernames are never used for authorization.
@@ -85,7 +85,7 @@ Usernames are never used for authorization.
 2. JobRadar issues a pairing code. It is 128 random bits, base64url (22 characters), valid for **10 minutes**, single use, stored only as a SHA-256 hash, and never logged. Issuing a new code revokes older unconfirmed codes. The page shows a **deep link and QR code** (`https://t.me/<bot_username>?start=<code>`), the fallback `/start <code>`, and a countdown.
 3. On your phone, open the link and tap **Start**. The bot marks the code `claimed` by your numeric user ID and replies: "Pairing request received. Confirm in JobRadar. Check phrase: **amber-falcon-42**." Nothing is authorized yet. An invalid, expired or used code gets one generic reply and counts toward rate limits.
 4. The page changes to: "Telegram account **Amit K** · ID **123456789** · check phrase **amber-falcon-42** wants to link." → **Confirm** or **Reject**.
-5. On Confirm, JobRadar creates `telegram_link` and an `audit_event`, the bot sends "✅ Linked to JobRadar", and the setup checks (Part D) run.
+5. On Confirm, JobRadar creates the `telegram_account` row and an `audit_event`, the bot sends "✅ Linked to JobRadar", and the setup checks (Part D) run.
 
 ### C2. CLI flow (Phase 4 and recovery)
 `docker compose exec api jobradar telegram pair` prints the link and QR and waits for the claim. It then shows the name, ID and check phrase and asks "Link this account? [y/N]". It uses the same `PairingService`. Shell access to the host is the owner's credential.
@@ -119,7 +119,7 @@ The Settings page shows:
 | **Disconnect** (button, confirm) | The bot stops polling. The stored encrypted token is **deleted** (`config_version+1`, audit). Status becomes `disconnected`. Pending notifications stay queued for 24 h, then are marked expired. | Kept, but inactive until reconnected |
 | **Reconnect** | Same as Part B: paste the token, validate, save. If `getMe.id` equals the previously linked bot's ID, the existing link resumes. If it is a **different bot**, JobRadar warns "This is a different bot (@new_bot). Your link will be reset and you must pair again", because a new bot cannot message you until you press Start. | Kept for the same bot; reset for a different bot |
 | **Rotate token** | 1) In BotFather: `/mybots` → your bot → **API Token** → **Revoke current token** (or `/token`), and copy the new token. *(Exact menu labels to be confirmed in Phase 4.)* 2) In JobRadar: **Rotate token**, paste the new one, password check. 3) JobRadar validates it with `getMe` and requires the **same bot ID**; a different bot is refused here (use Disconnect → Reconnect for that). 4) It encrypts and swaps the token atomically. The bot hot-reloads within about 10 s. 5) The run checks start automatically. | Kept |
-| **Unlink account** (web, `/unlink` in Telegram, or `jobradar telegram unlink`) | `telegram_link.unlinked_at` set. From then on that user is treated as a stranger. | Removed; pair again to relink |
+| **Unlink account** (web, `/unlink` in Telegram, or `jobradar telegram unlink`) | `telegram_account.unlinked_at` set. From then on that user is treated as a stranger. | Removed; pair again to relink |
 When to rotate: if the token was ever exposed, if someone else had access to the host, or routinely (e.g. yearly). Rotation in BotFather invalidates the old token immediately, so a leaked token is useless after step 1 even before JobRadar is updated.
 
 ## 8. Part F — Daily use

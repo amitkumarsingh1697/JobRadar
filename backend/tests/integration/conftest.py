@@ -67,7 +67,7 @@ def sessions(migrated: str) -> Iterator[sessionmaker[Session]]:
         conn.execute(text("TRUNCATE " + ", ".join(f'"{t}"' for t in tables) + " CASCADE"))
         conn.execute(
             text(
-                "INSERT INTO company (id, name, normalized_name, status) "
+                "INSERT INTO employer (id, name, normalized_name, status) "
                 "VALUES (gen_random_uuid(), 'CLOUDSUFI', 'cloudsufi', 'blocked')"
             )
         )

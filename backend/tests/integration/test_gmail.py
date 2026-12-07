@@ -172,7 +172,7 @@ def tracked_job(svc: Services, company: str, title: str, *, domain: str | None =
     if domain:
         with svc.tracker._sessions.begin() as session:  # test-only shortcut
             session.execute(
-                text("UPDATE company SET domain = :d WHERE id = (SELECT company_id FROM job "
+                text("UPDATE employer SET domain = :d WHERE id = (SELECT company_id FROM job "
                      "WHERE id = :j)"), {"d": domain, "j": job_id},
             )  # fmt: skip
     return job_id

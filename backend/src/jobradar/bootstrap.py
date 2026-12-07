@@ -37,6 +37,7 @@ from jobradar.application.schedules import ScheduleService
 from jobradar.application.sources import SourceService
 from jobradar.application.telegram import TelegramService
 from jobradar.application.tracker import TrackerService
+from jobradar.application.upgrade_checks import UpgradeChecks
 from jobradar.application.worker import Worker
 from jobradar.config.brand import brand_from
 from jobradar.config.settings import Mode, Settings, get_settings
@@ -78,6 +79,7 @@ class Services:
     gmail: GmailService
     backups: BackupService
     doctor: DoctorService
+    upgrade_checks: UpgradeChecks
     retention: RetentionService
     apply_assist: ApplyAssistService
 
@@ -246,6 +248,11 @@ def build_services(settings: Settings | None = None) -> Services:
         gmail=gmail,
         backups=backups,
         doctor=doctor,
+        upgrade_checks=UpgradeChecks(
+            sessions,
+            expected_head=_expected_head,
+            baseline=lambda: backups.counts_before(_expected_head()),
+        ),
         retention=retention,
         apply_assist=apply_assist,
     )

@@ -208,7 +208,7 @@ class TelegramService:
                 heartbeat_at=row.heartbeat_at if row else None,
                 last_error=row.last_error if row else None,
                 config_version=row.config_version if row else 0,
-                linked_user_id=link.user_id if link else None,
+                linked_user_id=link.telegram_user_id if link else None,
                 linked_name=link.name if link else None,
                 linked_at=link.linked_at if link else None,
                 delivery=link.delivery if link else None,
@@ -350,7 +350,7 @@ class TelegramService:
                 session.flush()
             bot = session.get(TelegramBot, 1)
             link = TelegramLink(
-                user_id=int(row.claimed_user_id or 0),
+                telegram_user_id=int(row.claimed_user_id or 0),
                 chat_id=int(row.claimed_chat_id or 0),
                 bot_id=bot.bot_id if bot else None,
                 name=row.claimed_name,
@@ -359,7 +359,7 @@ class TelegramService:
             session.add(link)
             row.status = "confirmed"
             audit.record(session, actor, "telegram.linked", "telegram_link", str(row.id))
-            return LinkedAccount(link.user_id, link.chat_id, link.name)
+            return LinkedAccount(link.telegram_user_id, link.chat_id, link.name)
 
     def reject(self, actor: Actor, pairing_id: str) -> None:
         _require_setup_actor(actor)
@@ -385,12 +385,12 @@ class TelegramService:
     def linked(self) -> LinkedAccount | None:
         with self._sessions() as session:
             link = _active_link(session)
-            return LinkedAccount(link.user_id, link.chat_id, link.name) if link else None
+            return LinkedAccount(link.telegram_user_id, link.chat_id, link.name) if link else None
 
     def touch(self, user_id: int, *, delivery: str | None = None) -> None:
         with transaction(self._sessions) as session:
             link = _active_link(session)
-            if link is None or link.user_id != user_id:
+            if link is None or link.telegram_user_id != user_id:
                 return
             link.last_seen_at = self._now()
             if delivery:

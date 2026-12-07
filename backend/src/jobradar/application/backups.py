@@ -44,8 +44,8 @@ _AAD = "jobradar-backup-v1"
 FILE_DIRS = ("materials", "profile")  # owner files worth keeping; exports are regenerated
 MAX_FILES_BYTES = 512 * 1024 * 1024
 _NAME = re.compile(r"^jobradar-(\d{8}T\d{6}Z)(?:-[a-z0-9]{4})?\.jrbk$")
-COUNT_TABLES = (
-    "job", "company", "application", "application_event", "material", "schedule",
+COUNT_TABLES = (  # "company" until 0014, "employer" after (ADR-V2-019); absent ones skipped
+    "job", "company", "employer", "application", "application_event", "material", "schedule",
     "preference_revision", "profile_revision", "email_message", "run",
 )  # fmt: skip
 KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 4, 6
@@ -257,6 +257,18 @@ class BackupService:
         if info is None or info.created_at < self._now() - max_age:
             return None
         return info
+
+    def counts_before(self, revision: str | None) -> tuple[str, dict[str, int]] | None:
+        """Name and table counts of the newest backup taken at another schema revision
+        than ``revision``: the state before the last upgrade (``db verify-v2``)."""
+        for info in self.all():
+            try:
+                _, _, manifest = self._open(info)
+            except BackupError:
+                continue
+            if manifest.get("revision") != revision:
+                return info.name, {k: int(v) for k, v in manifest.get("tables", {}).items()}
+        return None
 
     # --------------------------------------------------------------- restore
 

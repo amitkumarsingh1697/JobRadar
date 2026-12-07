@@ -53,7 +53,7 @@ def make(sessions: sessionmaker[Session], migrated: str, data_dir: Path,
 
 def _job_count(sessions: sessionmaker[Session]) -> int:
     with sessions() as s:
-        return int(s.scalar(text("SELECT count(*) FROM company")) or 0)
+        return int(s.scalar(text("SELECT count(*) FROM employer")) or 0)
 
 
 def test_create_is_encrypted_private_and_verifiable(
@@ -68,7 +68,7 @@ def test_create_is_encrypted_private_and_verifiable(
     assert blob.startswith(MAGIC)
     for plain in (b"PGDMP", b"CLOUDSUFI", b"claims:", b"never-in-a-backup", b"resume"):
         assert plain not in blob
-    assert made.files == 2 and made.tables["company"] == 1  # secrets/exports are excluded
+    assert made.files == 2 and made.tables["employer"] == 1  # secrets/exports are excluded
     result = svc.verify(CLI)
     assert result.ok, result.problems
     assert result.tables == made.tables and result.revision
@@ -117,12 +117,12 @@ def test_restore_round_trip_brings_back_rows_and_files(
     svc = make(sessions, migrated, data_dir)
     made = svc.create(CLI)
     with sessions.begin() as s:
-        s.execute(text("INSERT INTO company (id, name, normalized_name, status) VALUES "
+        s.execute(text("INSERT INTO employer (id, name, normalized_name, status) VALUES "
                        "(gen_random_uuid(), 'Later', 'later', 'approved')"))  # fmt: skip
     (data_dir / "materials" / "job1" / "resume.docx").unlink()
     assert _job_count(sessions) == 2
     result = svc.restore(CLI, made.name)
-    assert _job_count(sessions) == 1 and result.tables["company"] == 1
+    assert _job_count(sessions) == 1 and result.tables["employer"] == 1
     assert (data_dir / "materials" / "job1" / "resume.docx").read_bytes() == b"PK\x03\x04 resume"
 
 
