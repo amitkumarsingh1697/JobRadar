@@ -2,6 +2,15 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M2.3d — Collection as queue tasks (9 Dec 2026)
+
+### Added
+- SaaS collects each employer source on its own refresh interval as a durable collect task, then processes what it fetched as a separate task. A crash never loses the hand-off, and a source is never collected twice at once.
+- Each source run now records how many jobs were new, updated and unchanged, in both editions.
+
+### Unchanged
+- Self-hosted still collects with pipeline runs on its schedules. No migration.
+
 ## M2.4b — Locations and remote scope (9 Dec 2026)
 
 ### Database

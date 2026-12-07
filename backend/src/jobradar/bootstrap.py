@@ -30,6 +30,7 @@ from jobradar.application.exports import ExportService
 from jobradar.application.geo import GeoService
 from jobradar.application.gmail import GmailService
 from jobradar.application.identity import IdentityProvider, MultiUserIdentity, OwnerIdentity
+from jobradar.application.ingestion import IngestionService
 from jobradar.application.intake import IntakeService
 from jobradar.application.mail import OutboxMailer
 from jobradar.application.materials import MaterialsService
@@ -272,6 +273,17 @@ def build_services(settings: Settings | None = None) -> Services:
             backups=backups,
             alert=notifications.text,
             retention=retention,
+            ingestion=None
+            if self_hosted
+            else IngestionService(
+                sessions,
+                runs,
+                adapters,
+                fetcher,
+                evaluation=evaluation,
+                saas=True,
+                raw_ttl_days=settings.raw_payload_ttl_days,
+            ),
         ),
         telegram=telegram,
         notifications=notifications,

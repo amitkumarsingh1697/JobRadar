@@ -245,6 +245,15 @@ All three were rerun in both modes: 43 passed each.
 | New: `integration/test_job_match_lifecycle.py` | 5 tests | Lifecycle follows v1 verification with events and reopen count; unrelated updates record nothing; an explicit lifecycle wins; evaluation writes each user's own match; skip/unskip and re-evaluation keep user state; backfill mapping, `verify-v2` checks (pass, then drift caught), downgrade |
 | Rehearsal on the 20k synthetic instance | Pass | 0016a → 0016b in 3.6 s; all checks pass; down and up |
 
+## M2.3d — 9 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,548 passed** | Before the worker test was added |
+| pytest, `JR_MODE=saas` | **1,547 passed**, 1 skipped | Before the worker test was added |
+| New: `integration/test_ingestion.py` | 11 tests | Due queuing once per slot (TC-SRC-08, one worker); unverified sources skipped; transactional hand-off and one active collection per source (AT-30); settle and new/updated/unchanged counts; J-1/J-2 absence; failed fetch; processing crash closes the run; orphan close; pipeline counts; lanes claim only their kinds; worker end to end. Passed with the queue, scheduler and unit tests in both modes (923 each) |
+
 ## M2.4b — 9 Dec 2026
 
 | Test | Result | Notes |

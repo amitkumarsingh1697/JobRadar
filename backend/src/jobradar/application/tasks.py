@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -99,6 +99,28 @@ class TaskQueue:
         run_after: datetime | None = None,
     ) -> uuid.UUID:
         """Add a task; with a key already waiting or running, return that task instead."""
+        with transaction(self._sessions) as session:
+            return self.enqueue_in(
+                session, queue, kind, payload, user_id=user_id,
+                idempotency_key=idempotency_key, priority=priority,
+                max_attempts=max_attempts, run_after=run_after,
+            )  # fmt: skip
+
+    def enqueue_in(
+        self,
+        session: Session,
+        queue: str,
+        kind: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        user_id: uuid.UUID | None = None,
+        idempotency_key: str | None = None,
+        priority: int = 100,
+        max_attempts: int = 3,
+        run_after: datetime | None = None,
+    ) -> uuid.UUID:
+        """:meth:`enqueue` inside the caller's transaction, so a hand-off commits with
+        the work that triggers it (BACKGROUND_WORKFLOWS §4.3)."""
         if queue not in TASK_QUEUES:
             raise ValidationFailedError(f"unknown queue: {queue}")
         if not 1 <= max_attempts <= 20:
@@ -120,31 +142,34 @@ class TaskQueue:
             "run_after": run_after or self._now(),
             "created_at": self._now(),
         }
-        with transaction(self._sessions) as session:
-            stmt = pg_insert(Task).values(**values)
-            if idempotency_key is not None:
-                stmt = stmt.on_conflict_do_nothing(
-                    index_elements=["idempotency_key"],
-                    index_where=Task.status.in_(TASK_OPEN),
-                )
-            inserted = session.execute(stmt.returning(Task.id)).scalar()
-            if inserted is not None:
-                return inserted
-            existing = session.scalar(
-                select(Task.id).where(
-                    Task.idempotency_key == idempotency_key, Task.status.in_(TASK_OPEN)
-                )
+        stmt = pg_insert(Task).values(**values)
+        if idempotency_key is not None:
+            stmt = stmt.on_conflict_do_nothing(
+                index_elements=["idempotency_key"],
+                index_where=Task.status.in_(TASK_OPEN),
             )
-            if existing is None:  # finished between the insert and the read: add anew
-                return session.execute(
-                    pg_insert(Task).values(**values).returning(Task.id)
-                ).scalar_one()
-            return existing
+        inserted = session.execute(stmt.returning(Task.id)).scalar()
+        if inserted is not None:
+            return inserted
+        existing = session.scalar(
+            select(Task.id).where(
+                Task.idempotency_key == idempotency_key, Task.status.in_(TASK_OPEN)
+            )
+        )
+        if existing is None:  # finished between the insert and the read: add anew
+            return session.execute(pg_insert(Task).values(**values).returning(Task.id)).scalar_one()
+        return existing
 
     # ----------------------------------------------------------------- claim
 
-    def claim(self, queues: Sequence[str], worker: str) -> ClaimedTask | None:
-        """Take the next due task of ``queues`` (or one whose lease ran out)."""
+    def claim(
+        self, queues: Sequence[str], worker: str, *, kinds: Sequence[str] | None = None
+    ) -> ClaimedTask | None:
+        """Take the next due task of ``queues`` (or one whose lease ran out).
+
+        ``kinds`` narrows the claim to kinds starting with one of these prefixes, so two
+        lanes can share a queue without one waiting behind the other's long work.
+        """
         now = self._now()
         due = or_(
             and_(Task.status.in_(("queued", "retrying")), Task.run_after <= now),
@@ -157,7 +182,13 @@ class TaskQueue:
         with transaction(self._sessions) as session:
             row = session.scalar(
                 select(Task)
-                .where(Task.queue.in_(list(queues)), due)
+                .where(
+                    Task.queue.in_(list(queues)),
+                    due,
+                    or_(*(Task.kind.startswith(k, autoescape=True) for k in kinds))
+                    if kinds
+                    else true(),
+                )
                 .order_by(Task.priority, Task.run_after, Task.created_at)
                 .limit(1)
                 .with_for_update(skip_locked=True)

@@ -35,6 +35,7 @@ from jobradar.application.backups import BackupService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.errors import AppError, NotFoundError, RunAlreadyActiveError
 from jobradar.application.gmail import GmailService, SyncResult
+from jobradar.application.ingestion import COLLECT, PROCESS, IngestionService
 from jobradar.application.materials import MaterialsService
 from jobradar.application.retention import RetentionService
 from jobradar.application.runs import RunService
@@ -96,7 +97,10 @@ class Worker:
         backups: BackupService | None = None,
         alert: Callable[[str, str], object] | None = None,
         retention: RetentionService | None = None,
+        ingestion: IngestionService | None = None,
     ) -> None:
+        # SaaS: each employer source is collected on its own interval (WF-COLLECT).
+        self._ingestion = ingestion
         self._backups = backups
         self._alert = alert
         self._retention = retention
@@ -115,19 +119,29 @@ class Worker:
         self._company = ThreadPoolExecutor(1, thread_name_prefix="jr-discovery")
         self._generate = ThreadPoolExecutor(1, thread_name_prefix="jr-materials")
         self._mail = ThreadPoolExecutor(1, thread_name_prefix="jr-upkeep")
+        self._collect = ThreadPoolExecutor(1, thread_name_prefix="jr-collect")
+        self._process = ThreadPoolExecutor(1, thread_name_prefix="jr-process")
         self._lock = threading.Lock()
         self._queue = TaskQueue(sessions)
         self._identity = worker_identity()
-        self._lanes: dict[str, tuple[ThreadPoolExecutor, tuple[str, ...]]] = {
-            "discovery": (self._company, ("collect",)),
-            "materials": (self._generate, ("user",)),
-            "upkeep": (self._mail, ("maintenance",)),
+        # lane → (pool, queues, kind prefixes or None for every kind of those queues)
+        self._lanes: dict[
+            str, tuple[ThreadPoolExecutor, tuple[str, ...], tuple[str, ...] | None]
+        ] = {
+            "discovery": (self._company, ("collect",), ("company_discovery",)),
+            "materials": (self._generate, ("user",), None),
+            "upkeep": (self._mail, ("maintenance",), None),
         }
+        if ingestion is not None:
+            self._lanes["collect"] = (self._collect, ("collect",), ("collect.",))
+            self._lanes["process"] = (self._process, ("process",), None)
         self._busy: dict[str, uuid.UUID] = {}  # lane → task it runs
         self._callbacks: dict[uuid.UUID, Callable[[TaskView], object]] = {}
         self._handlers: dict[str, _Handler] = {
             "company_discovery": _Handler("collect", "discovery", 1, self._run_discovery),
             "gmail_sync": _Handler("maintenance", "upkeep", 1, self._run_mail_sync),
+            COLLECT: _Handler("collect", "collect", 3, self._run_collect),
+            PROCESS: _Handler("process", "process", 1, self._run_process),
         }
         self._inflight: set[str] = set()
         self._stop = threading.Event()
@@ -151,7 +165,10 @@ class Worker:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=5)
-        for pool in (self._pipeline, self._company, self._generate, self._mail):
+        for pool in (
+            self._pipeline, self._company, self._generate, self._mail, self._collect,
+            self._process,
+        ):  # fmt: skip
             pool.shutdown(wait=wait, cancel_futures=True)
         self._release_leader()
 
@@ -177,6 +194,12 @@ class Worker:
             return started
         for due in self._schedules.claim_due():
             started += self._fire(due)
+        if self._ingestion is not None:
+            try:
+                if self._ingestion.enqueue_due():
+                    started += self._dispatch("collect")
+            except Exception as exc:  # collection scheduling must not stop the tick
+                log.warning("worker.collect_schedule_failed", error=_safe(exc))
         queued = self._runs.next_queued()
         if queued and self._claim(queued):
             self._pipeline.submit(self._execute_run, queued)
@@ -304,6 +327,22 @@ class Worker:
             "listed": result.listed, "by_kind": result.by_kind,
         }  # fmt: skip
 
+    def _run_collect(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._ingestion is None:
+            raise NotFoundError("per-source collection is not enabled in this process")
+        task = payload.get("_task_id")
+        result = self._ingestion.collect(
+            str(payload["employer_source_id"]), uuid.UUID(task) if task else None
+        )
+        if "pages" in result:
+            self._dispatch("process")
+        return result
+
+    def _run_process(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._ingestion is None:
+            raise NotFoundError("per-source collection is not enabled in this process")
+        return self._ingestion.process(payload)
+
     def _execute_run(self, run_id: str) -> None:
         try:
             self._runs.execute(run_id)
@@ -410,11 +449,13 @@ class Worker:
 
     def _dispatch(self, lane: str) -> int:
         """Start the lane's next task when the lane is idle. Returns 1 if one started."""
-        pool, queues = self._lanes[lane]
+        if lane not in self._lanes:
+            return 0
+        pool, queues, kinds = self._lanes[lane]
         with self._lock:
             if lane in self._busy or self._stop.is_set():
                 return 0
-            claimed = self._queue.claim(queues, self._identity)
+            claimed = self._queue.claim(queues, self._identity, kinds=kinds)
             if claimed is None:
                 return 0
             self._busy[lane] = claimed.id
@@ -437,7 +478,7 @@ class Worker:
                 actor = Actor(ActorKind(raw.get("kind", "system")), raw.get("ref"))
                 try:
                     with user_scope(task.user_id):
-                        result = handler.run(actor, task.payload)
+                        result = handler.run(actor, {**task.payload, "_task_id": task.id.hex})
                 except AppError as exc:  # the owner's input or state: retrying won't help
                     self._queue.fail(task.id, self._identity, _safe(exc), retryable=False)
                 except Exception as exc:
