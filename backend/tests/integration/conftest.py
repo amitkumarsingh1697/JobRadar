@@ -71,6 +71,13 @@ def sessions(migrated: str) -> Iterator[sessionmaker[Session]]:
                 "VALUES (gen_random_uuid(), 'CLOUDSUFI', 'cloudsufi', 'blocked')"
             )
         )
+        # The self-hosted owner every user-owned row belongs to (migration 0013).
+        conn.execute(
+            text(
+                "INSERT INTO app_user (id, email, display_name, status, role) "
+                "VALUES (gen_random_uuid(), 'owner@localhost', 'Owner', 'active', 'admin')"
+            )
+        )
     yield session_factory(migrated)
 
 

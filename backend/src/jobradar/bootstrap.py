@@ -7,15 +7,17 @@ so every interface uses exactly the same business logic (ADR-031, one backend).
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 import httpx
+from sqlalchemy.exc import SQLAlchemyError
 
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.apply_assist import ApplyAssistService
-from jobradar.application.auth import AuthService
+from jobradar.application.auth import AuthService, ensure_owner
 from jobradar.application.backups import BackupService
 from jobradar.application.catalog import CatalogService
 from jobradar.application.discovery import DiscoveryService
@@ -37,11 +39,12 @@ from jobradar.application.telegram import TelegramService
 from jobradar.application.tracker import TrackerService
 from jobradar.application.worker import Worker
 from jobradar.config.brand import brand_from
-from jobradar.config.settings import Settings, get_settings
+from jobradar.config.settings import Mode, Settings, get_settings
 from jobradar.config.validation import check_settings
 from jobradar.domain.intake import MANUAL_SOURCE
 from jobradar.infrastructure.browser.apply_browser import PlaywrightApplyBrowser
 from jobradar.infrastructure.crypto import DataKey, load_data_key
+from jobradar.infrastructure.db.scope import configure_scope
 from jobradar.infrastructure.db.session import session_factory
 from jobradar.infrastructure.gmail.client import GmailApi
 from jobradar.infrastructure.gmail.oauth import TokenEndpoint
@@ -81,6 +84,10 @@ class Services:
 
 def build_services(settings: Settings | None = None) -> Services:
     settings = settings or get_settings()
+    self_hosted = settings.mode is Mode.SELF_HOSTED
+    # Unscoped work (CLI, scheduler, worker, bot) runs as the owner in the self-hosted
+    # edition; in SaaS only while exactly one user exists (ADR-V2-008, M1.5 scopes all).
+    configure_scope(fallback="owner" if self_hosted else "sole_user")
     sessions = session_factory(settings.database_url.get_secret_value())
     adapters = all_adapters()
     adapters_per_host = {
@@ -198,7 +205,12 @@ def build_services(settings: Settings | None = None) -> Services:
         backups=backups,
         llm=llm if settings.llm_enabled else None,
         config_issues=lambda: check_settings(settings),
+        isolation_required=not self_hosted,
     )
+
+    if self_hosted:
+        with suppress(SQLAlchemyError):  # database down or mid-upgrade: doctor reports it
+            ensure_owner(sessions)
 
     return Services(
         settings=settings,

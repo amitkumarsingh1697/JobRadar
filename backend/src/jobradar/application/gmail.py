@@ -55,6 +55,7 @@ from jobradar.infrastructure.db.models import (
     GmailAccount,
     Job,
 )
+from jobradar.infrastructure.db.scope import scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 from jobradar.infrastructure.gmail.client import GmailError, MessageRef, RawMessage
 from jobradar.infrastructure.gmail.oauth import SCOPE, OAuthClient, OAuthError, Tokens
@@ -492,7 +493,8 @@ class GmailService:
                 inserted = session.execute(
                     pg_insert(EmailMessage)
                     .values(
-                        id=uuid.uuid4(), provider_id=raw.id, thread_id=raw.thread_id,
+                        id=uuid.uuid4(), user_id=scoped_user_id(session),
+                        provider_id=raw.id, thread_id=raw.thread_id,
                         received_at=received, sender_address=parsed.sender_address,
                         sender_name="" if _third_party_sender(parsed.sender_domain)
                         else parsed.sender_name,
@@ -522,7 +524,8 @@ class GmailService:
             session.execute(
                 pg_insert(EmailMessage)
                 .values(
-                    id=uuid.uuid4(), provider_id=raw.id, thread_id=raw.thread_id,
+                    id=uuid.uuid4(), user_id=scoped_user_id(session),
+                    provider_id=raw.id, thread_id=raw.thread_id,
                     received_at=received, kind=kind, confidence="low", evidence=[],
                     review_state="none", leads=[], sender_address="", sender_name="",
                     sender_domain="", subject="",

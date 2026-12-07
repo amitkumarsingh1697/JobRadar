@@ -255,3 +255,15 @@ SaaS starts on the v2 schema, so there is no legacy SaaS data. After launch, all
 | both | `jobradar db upgrade` refuses to take an existing database past 0011 without a backup taken and verified within 24 h, unless `--i-have-a-backup` (§1.6, TC-MIG-06). A new, empty database is not affected | |
 
 0013 repeats the 0012 backfill before it sets `NOT NULL`, so rows written by code between the two releases are covered.
+
+### As implemented (M1.4a)
+
+| Revision | Difference from the plan | Why |
+|---|---|---|
+| 0013 | RLS is enabled but **not forced**, and the migration creates no `jobradar_app` role | Forced RLS also binds the tables' owner, which broke `pg_dump` backups and would silently filter later data migrations. Owners, superusers and `BYPASSRLS` roles bypass RLS; the SaaS app connects as a role that owns nothing, which `jobradar doctor` ("Data isolation") checks |
+| 0013 | Policy `user_isolation`: `user_id = nullif(current_setting('app.user_id', true), '')::uuid` for `USING` and `WITH CHECK` on the 15 user-owned tables; identity tables (`app_user`, `user_identity`, `web_session`, `email_token`) have none | No setting means no rows (fail closed). Sign-in must find a user before any scope exists |
+| 0013 | Per-user uniques: `(user_id, revision)` on preference and profile revisions, one current preference and one approved profile per user, `(user_id, company_id, scoring_version, prefs_revision)` on company scores. Other global uniques (`notification.dedupe_key`, `email_message.provider_id`, `application_event.idempotency_key`, `material.cache_key`, `application` keyed by `job_id`) stay for now | Those tables are rebuilt per user in 0016 or belong to self-hosted-only features (KNOWN_ISSUES KI-10) |
+| 0013 | If personal data exists but no user does, a placeholder owner `owner@localhost` is created; setting the web password adopts it. The self-hosted bootstrap does the same on an empty install | Every user-owned row needs an owner before `NOT NULL` |
+| 0013 | Downgrade restores 0012's shape; it fails if two users own rows that a global unique would collide on | Downgrading past here is only meaningful with one user |
+
+`app.user_id` is set by `infrastructure/db/scope.py` at the start of every transaction on an app engine (ORM and Core). Alembic uses its own engine, so migrations run unscoped as the owner and are not filtered.

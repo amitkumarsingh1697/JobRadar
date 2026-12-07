@@ -115,9 +115,12 @@ def test_everything_healthy(sessions: sessionmaker[Session], data_dir: Path) -> 
     doctor = build(sessions, data_dir)
     healthy_extras(sessions, data_dir)
     checks = doctor.run()
-    assert [c.name for c in checks] == ["Config", "Database", "Data key", "Web server", "Schedules",
-        "Backups", "Telegram", "Gmail", "Local model", "Disk space"]  # fmt: skip
-    assert all(c.level == OK for c in checks), [c for c in checks if c.level != OK]
+    assert [c.name for c in checks] == ["Config", "Database", "Data isolation", "Data key",
+        "Web server", "Schedules", "Backups", "Telegram", "Gmail", "Local model",
+        "Disk space"]  # fmt: skip
+    isolation = by_name(checks)["Data isolation"]
+    assert isolation.level == SKIP and "single-user" in isolation.detail
+    assert all(c.level == OK for c in checks if c is not isolation)
     assert worst(checks) == OK
 
 
@@ -302,3 +305,12 @@ def test_cli_prints_report_and_exit_code(
     monkeypatch.setattr(main, "services", lambda: broken)
     result = CliRunner().invoke(main.app, ["doctor"])
     assert result.exit_code == 1 and "FAIL  Disk space" in result.output
+
+
+def test_isolation_check_refuses_an_owner_connection_in_saas(
+    sessions: sessionmaker[Session], data_dir: Path
+) -> None:  # TC-ISO-06
+    doctor = build(sessions, data_dir, isolation_required=True)
+    check = by_name(doctor.run())["Data isolation"]
+    # The suite connects as the tables' owner (or a superuser): RLS would not bind.
+    assert check.level == FAIL and "row-level security does not apply" in check.detail

@@ -21,6 +21,7 @@ from jobradar.infrastructure.db.models import (
     TelegramPairing,
     WebSession,
 )
+from jobradar.infrastructure.db.scope import scoped_user_id
 
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
@@ -41,7 +42,8 @@ def seed(sessions: sessionmaker[Session]) -> None:
         for days in (-1, 1):
             s.add(LlmCache(key=uuid.uuid4().hex, task="t", model="m", prompt_version="1",
                            output={}, expires_at=NOW + days * DAY))  # fmt: skip
-            s.add(WebSession(token_sha256=uuid.uuid4().hex * 2, expires_at=NOW + days * DAY))
+            s.add(WebSession(token_sha256=uuid.uuid4().hex * 2, expires_at=NOW + days * DAY,
+                             user_id=scoped_user_id(s)))  # fmt: skip
         for age in (45, 3):
             s.add(EmailMessage(provider_id=uuid.uuid4().hex, thread_id="t", kind="rejection",
                                confidence="high", received_at=NOW - age * DAY,

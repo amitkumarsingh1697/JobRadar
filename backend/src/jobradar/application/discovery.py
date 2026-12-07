@@ -97,6 +97,7 @@ from jobradar.infrastructure.db.models import (
     Run,
     RunStage,
 )
+from jobradar.infrastructure.db.scope import scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 from jobradar.infrastructure.enrich.robots import RobotsCache
 from jobradar.infrastructure.enrich.wikidata import WikidataClient, WikidataEntity
@@ -1281,6 +1282,7 @@ class DiscoveryService:
                     pg_insert(CompanyScore)
                     .values(
                         id=uuid.uuid4(),
+                        user_id=scoped_user_id(session),
                         company_id=company.id,
                         scoring_version=RELEVANCE_VERSION,
                         prefs_revision=state.prefs_revision,
@@ -1294,7 +1296,12 @@ class DiscoveryService:
                         },
                     )
                     .on_conflict_do_update(
-                        index_elements=["company_id", "scoring_version", "prefs_revision"],
+                        index_elements=[
+                            "user_id",
+                            "company_id",
+                            "scoring_version",
+                            "prefs_revision",
+                        ],
                         set_={
                             "relevance": result.relevance,
                             "raw_relevance": result.raw,

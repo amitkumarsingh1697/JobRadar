@@ -24,6 +24,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from jobradar.application import capabilities
@@ -39,6 +40,7 @@ from jobradar.application.runs import JobFilters
 from jobradar.application.schedules import PRESETS
 from jobradar.bootstrap import Services
 from jobradar.config.brand import brand_from
+from jobradar.infrastructure.db.scope import set_request_scope
 
 API = "/api/v1"
 SESSION_COOKIE = "jr_session"
@@ -177,12 +179,19 @@ class ApiError(Exception):
         self.status, self.code, self.message = status, code, message
 
 
-def current_session(request: Request) -> SessionView:
+async def current_session(request: Request) -> SessionView:
+    """The signed-in session; the rest of the request runs as its user.
+
+    Async on purpose: the user scope is a context variable, and only a value set in the
+    request's own task reaches the endpoint (sync endpoints run in a copy of it).
+    """
     identity: IdentityProvider = request.app.state.identity
     try:
-        return identity.authenticate(request.cookies.get(SESSION_COOKIE))
+        view = await run_in_threadpool(identity.authenticate, request.cookies.get(SESSION_COOKIE))
     except NotAuthenticatedError as exc:
         raise ApiError(401, "not_authenticated", str(exc)) from exc
+    set_request_scope(view.user_id)
+    return view
 
 
 Owner = Annotated[SessionView, Depends(current_session)]

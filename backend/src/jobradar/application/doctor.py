@@ -64,6 +64,7 @@ class DoctorService:
         llm: Callable[[], ModelServer] | None,
         disk_free: Callable[[Path], int] | None = None,
         config_issues: Callable[[], list[ConfigIssue]] = list,
+        isolation_required: bool = False,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._sessions = sessions
@@ -78,12 +79,14 @@ class DoctorService:
         self._llm = llm
         self._disk_free = disk_free or _free_bytes
         self._config_issues = config_issues
+        self._isolation_required = isolation_required
         self._now = clock
 
     def run(self) -> list[Check]:
         checks: list[tuple[str, Callable[[], Check]]] = [
             ("Config", self._config),
             ("Database", self._database),
+            ("Data isolation", self._isolation),
             ("Data key", self._key),
             ("Web server", self._server),
             ("Schedules", self._schedule_health),
@@ -139,6 +142,31 @@ class DoctorService:
             return Check("Database", WARN, f"schema at {current or 'nothing'}, code expects {head}",
                          "Run: jobradar db upgrade")  # fmt: skip
         return Check("Database", OK, f"reachable, schema at {current}")
+
+    def _isolation(self) -> Check:
+        """Row-level security (0013) binds only a role that owns nothing and may not
+        bypass it. SaaS needs that; the single-user edition does not."""
+        if not self._isolation_required:
+            return Check("Data isolation", SKIP, "single-user edition")
+        with self._sessions() as session:
+            row = session.execute(
+                text(
+                    "SELECT r.rolsuper, r.rolbypassrls, "
+                    "pg_has_role(current_user, c.relowner, 'USAGE') "
+                    "FROM pg_roles r, pg_class c "
+                    "WHERE r.rolname = current_user AND c.oid = 'public.application'::regclass"
+                )
+            ).one()
+        superuser, bypass, owner = row
+        if superuser or bypass or owner:
+            why = "a superuser" if superuser else "BYPASSRLS" if bypass else "the tables' owner"
+            return Check(
+                "Data isolation",
+                FAIL,
+                f"the app connects as {why}, so row-level security does not apply",
+                "Connect JR_DATABASE_URL as a role that owns no tables (DEPLOYMENT_RUNBOOK).",
+            )
+        return Check("Data isolation", OK, "row-level security applies to the app's role")
 
     def _key(self) -> Check:
         from_env = bool(os.environ.get("JR_DATA_KEY"))

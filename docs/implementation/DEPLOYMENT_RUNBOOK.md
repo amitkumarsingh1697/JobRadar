@@ -34,6 +34,7 @@ curl -s http://127.0.0.1:8765/readyz  # {"status":"ready",...}
 | M0 | Pull and restart only (no migration, no new setting needed; defaults keep `JR_MODE=self_hosted`). `jobradar doctor` gains a "Config" line, and `/readyz` now also checks the schema |
 | M1.1 | Pull and restart only. The next web sign-in rewrites the stored password hash with the stronger parameters (same password). Existing sessions stay valid |
 | M1.3 | **Migrations 0011 and 0012** (expand only). Take and verify a backup first (`backup create`, `backup verify`); `db upgrade` refuses otherwise. Then restart. Expected: `doctor` all OK with schema at 0012; sign-in with the same username and password. Roll back: previous commit, then `uv run alembic downgrade 0010` (restores the exact previous shape and data; tested) |
+| M1.4a | **Migration 0013** (constraints, per-user uniques, row-level security). Backup create + verify first (`db upgrade` refuses otherwise), then upgrade and restart. Expected: `doctor` all OK with schema at 0013 and "Data isolation" skipped (single-user edition); sign-in, Telegram and runs unchanged. Roll back: previous commit, then `uv run alembic downgrade 0012` (tested) |
 | M1.2 | Pull and restart only. No new setting is needed: without `JR_BRAND_*` the app is still "JobRadar". The web build is committed, so no `npm` step on the Mac |
 
 ## 2. SaaS — not deployable yet
