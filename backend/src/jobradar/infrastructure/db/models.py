@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    CHAR,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -22,13 +23,14 @@ from sqlalchemy import (
     LargeBinary,
     MetaData,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 NAMING = {
@@ -238,6 +240,7 @@ class CompanySnapshot(Base):
 
 class CompanyScore(Base):
     __tablename__ = "company_score"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
     scoring_version: Mapped[str] = mapped_column(String(20))
@@ -253,6 +256,7 @@ class CompanyScore(Base):
 
 class CompanyDecision(Base):
     __tablename__ = "company_decision"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("company.id", ondelete="CASCADE"))
     at: Mapped[datetime] = _ts(server_default=func.now())
@@ -607,6 +611,11 @@ class AuditEvent(Base):
     target_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
     target_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # v2 (0012): subject user, acting user, client IP prefix, request id.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    ip_prefix: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     __table_args__ = (
         Index("ix_audit_event_at", "at"),
         Index("ix_audit_event_target", "target_type", "target_id"),
@@ -615,6 +624,7 @@ class AuditEvent(Base):
 
 class PreferenceRevision(Base):
     __tablename__ = "preference_revision"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     revision: Mapped[int] = mapped_column(Integer, unique=True)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
@@ -668,6 +678,7 @@ class VerificationCheck(Base):
 
 class Application(Base):
     __tablename__ = "application"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     job_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
     )
@@ -688,6 +699,7 @@ class Application(Base):
 
 class ApplicationEvent(Base):
     __tablename__ = "application_event"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
     from_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -702,6 +714,7 @@ class ApplicationEvent(Base):
 
 class ExportRecord(Base):
     __tablename__ = "export"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("run.id", ondelete="SET NULL"), nullable=True
@@ -721,6 +734,7 @@ class ProfileRevision(Base):
     """One imported version of the owner's claim profile. Only an approved one is used."""
 
     __tablename__ = "profile_revision"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     revision: Mapped[int] = mapped_column(Integer, unique=True)
     status: Mapped[str] = mapped_column(String(20), default="draft")
@@ -742,6 +756,7 @@ class ProfileRevision(Base):
 
 class ClaimRow(Base):
     __tablename__ = "claim"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     profile_revision_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("profile_revision.id", ondelete="CASCADE"), primary_key=True
     )
@@ -765,6 +780,7 @@ class ClaimRow(Base):
 
 class Artifact(Base):
     __tablename__ = "artifact"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     kind: Mapped[str] = mapped_column(String(10))
     rel_path: Mapped[str] = mapped_column(Text, unique=True)  # server-generated, never user input
@@ -778,6 +794,7 @@ class Artifact(Base):
 
 class Material(Base):
     __tablename__ = "material"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(20))
@@ -812,6 +829,7 @@ class Material(Base):
 
 class MaterialClaimRef(Base):
     __tablename__ = "material_claim_ref"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     material_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("material.id", ondelete="CASCADE"), primary_key=True
     )
@@ -822,6 +840,7 @@ class MaterialClaimRef(Base):
 
 class LlmCall(Base):
     __tablename__ = "llm_call"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     task: Mapped[str] = mapped_column(String(40))
     provider: Mapped[str] = mapped_column(String(40))
@@ -880,6 +899,122 @@ class WebSession(Base):
     expires_at: Mapped[datetime] = _ts()
     revoked_at: Mapped[datetime | None] = _ts(nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # v2 (0011): the signed-in user. Nullable until 0013 enforces it.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), nullable=True
+    )
+    ip_prefix: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    __table_args__ = (Index("ix_web_session_user_id_expires_at", "user_id", "expires_at"),)
+
+
+# ------------------------------------------------------------------ v2: identity (0011)
+
+
+class AppUser(Base):
+    """A person with an account. Self-hosted has exactly one: the owner (role admin)."""
+
+    __tablename__ = "app_user"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(CITEXT())
+    email_verified_at: Mapped[datetime | None] = _ts(nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), server_default="active")
+    role: Mapped[str] = mapped_column(String(20), server_default="user")
+    locale: Mapped[str] = mapped_column(String(10), server_default="en")
+    timezone: Mapped[str] = mapped_column(String(64), server_default="UTC")
+    country_code: Mapped[str | None] = mapped_column(CHAR(2), nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    last_login_at: Mapped[datetime | None] = _ts(nullable=True)
+    deleted_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active','pending_verification','suspended','deletion_requested',"
+            "'deleted')",
+            name="status",
+        ),
+        CheckConstraint("role IN ('user','support','admin')", name="role"),
+        Index("ux_app_user_email", "email", unique=True),
+        Index("ix_app_user_status", "status"),
+    )
+
+
+class UserIdentity(Base):
+    """How a user signs in: a password (scrypt hash) or, later, an outside provider."""
+
+    __tablename__ = "user_identity"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(20))
+    subject: Mapped[str] = mapped_column(String(255))
+    password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    totp_secret_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    last_used_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint("provider IN ('password','google')", name="provider"),
+        UniqueConstraint("provider", "subject"),
+    )
+
+
+class EmailToken(Base):
+    """Single-use email link (verify, reset, change). Only the SHA-256 is stored."""
+
+    __tablename__ = "email_token"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), index=True
+    )
+    purpose: Mapped[str] = mapped_column(String(20))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    expires_at: Mapped[datetime] = _ts()
+    used_at: Mapped[datetime | None] = _ts(nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('verify_email','reset_password','change_email')", name="purpose"
+        ),
+    )
+
+
+class UserConsent(Base):
+    """Append-only consent log; the current state is the latest row per (user, kind)."""
+
+    __tablename__ = "user_consent"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(30))
+    version: Mapped[str] = mapped_column(String(20))
+    granted: Mapped[bool] = mapped_column(Boolean)
+    at: Mapped[datetime] = _ts(server_default=func.now())
+    ip_prefix: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('terms','privacy','ai_processing','telegram_alerts','email_alerts',"
+            "'marketing')",
+            name="kind",
+        ),
+        Index("ix_user_consent_latest", "user_id", "kind", "at"),
+    )
+
+
+class ApiIdempotency(Base):
+    """Stored response for an ``Idempotency-Key`` (API_CONVENTIONS §6); purged after 24 h."""
+
+    __tablename__ = "api_idempotency"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    method: Mapped[str] = mapped_column(String(8))
+    path: Mapped[str] = mapped_column(String(200))
+    body_sha256: Mapped[str] = mapped_column(String(64))
+    status_code: Mapped[int] = mapped_column(SmallInteger)
+    response: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    created_at: Mapped[datetime] = _ts(server_default=func.now(), index=True)
 
 
 # ------------------------------------------------------------------ Phase 4: scheduling
@@ -961,6 +1096,7 @@ class TelegramPairing(Base):
     """A single-use pairing code (only its SHA-256 is stored)."""
 
     __tablename__ = "telegram_pairing"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     code_sha256: Mapped[str] = mapped_column(String(64), unique=True)
     status: Mapped[str] = mapped_column(String(20), default="issued")
@@ -983,6 +1119,8 @@ class TelegramLink(Base):
     """The one authorized Telegram account (numeric user id; usernames are never trusted)."""
 
     __tablename__ = "telegram_link"
+    # Its user_id is the Telegram user id (bigint). The account owner column arrives with
+    # the rename to telegram_account (0014), which renames this one to telegram_user_id.
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     user_id: Mapped[int] = mapped_column(BigInteger)
     chat_id: Mapped[int] = mapped_column(BigInteger)
@@ -1006,6 +1144,7 @@ class Notification(Base):
     """Outbox for messages to the owner. ``dedupe_key`` makes every alert send once."""
 
     __tablename__ = "notification"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     kind: Mapped[str] = mapped_column(String(30))
     dedupe_key: Mapped[str] = mapped_column(String(200), unique=True)
@@ -1032,6 +1171,7 @@ class GmailAccount(Base):
     """
 
     __tablename__ = "gmail_account"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     client_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
@@ -1061,6 +1201,7 @@ class EmailMessage(Base):
     """One job-related email. Only a redacted excerpt is kept, and it is purged after 30 days."""
 
     __tablename__ = "email_message"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     provider_id: Mapped[str] = mapped_column(String(64), unique=True)
     thread_id: Mapped[str] = mapped_column(String(64))
@@ -1104,6 +1245,7 @@ class ApplyAssistRun(Base):
     """One apply-assist session (Phase 8): a form opened and filled, never submitted."""
 
     __tablename__ = "apply_assist_run"
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # v2: 0012
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
     resume_material_id: Mapped[uuid.UUID | None] = mapped_column(

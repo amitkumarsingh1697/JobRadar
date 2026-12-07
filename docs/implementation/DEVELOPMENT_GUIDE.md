@@ -22,6 +22,8 @@ uv run jobradar auth set-password     # web sign-in
 uv run jobradar api --no-telegram     # http://127.0.0.1:8765, /healthz, /readyz
 ```
 
+An existing database is only upgraded past migration 0011 when a backup from the last 24 hours has been verified (`backup create`, then `backup verify`). For a throwaway development database, `uv run jobradar db upgrade --i-have-a-backup` skips the check. A new, empty database never needs it.
+
 UI work: `cd frontend && npm ci && npm run dev` (Vite on 5173, API proxied to 8765). `npm run build` writes the committed build into the backend; CI fails if it is stale.
 
 ## 2. Checks (what CI runs)

@@ -1,7 +1,7 @@
 # Database Migrations — from head `0010` to the v2 schema
 
 > Framework: **Alembic 1.20** (already in the repo: `backend/alembic.ini`, `backend/migrations/`, revisions `0001`…`0010`, short numeric revision ids, `alembic check` in CI). No new framework is introduced. All examples follow the file layout of `20261202_0010_phase_8_apply_assist.py`.
-> Status: **Proposed**. None of these migrations exist yet.
+> Status: **0011 and 0012 implemented** (M1.3, see §9 for how the code differs from the plan below); 0013 onward **proposed**.
 
 ## 1. Principles
 
@@ -241,3 +241,17 @@ Application reshape uses the mapping in CANONICAL_DEFINITIONS §9; every old sta
 ## 9. Zero-downtime considerations (SaaS)
 
 SaaS starts on the v2 schema, so there is no legacy SaaS data. After launch, all migrations follow expand/contract with backwards-compatible code, `lock_timeout = '5s'` and `statement_timeout` set per migration, and no table rewrites on tables > 1M rows (use `ADD COLUMN … NULL` and backfill in batches outside the migration via a `maintenance` task).
+
+## 9. As implemented (M1.3)
+
+| Revision | Difference from the plan | Why |
+|---|---|---|
+| 0011 | The owner's `app_user.timezone` comes from the owner's first schedule (fallback `UTC`), not a fixed `Asia/Kolkata` | DEC-04: nothing hard-coded for one country; the schedules already record the owner's zone |
+| 0011 | `web_session` also gains `ip_prefix`, its FK to `app_user` (`ON DELETE CASCADE`) and index `(user_id, expires_at)` now; `user_id` stays nullable until 0013 | The FK is safe on an expand step (every value is backfilled or NULL) and saves a step in 0013 |
+| 0011 | `owner_account` stays the sign-in source of truth; the code mirrors every password change, hash upgrade and rename into `app_user` / `user_identity` in the same transaction | A release rollback to code that only knows `owner_account` loses nothing (§7). Sign-in reads `user_identity` from M1.5 |
+| 0011 | Status, role, provider, purpose and kind columns are `varchar(n)` + `CHECK` | Matches the existing column convention and `alembic check` |
+| 0012 | `telegram_link` gets no `user_id` here | Its `user_id` already holds the Telegram user id (bigint); it is renamed to `telegram_user_id` with the table rename in 0014, which adds the owner column |
+| 0012 | `company_decision.user_id` is set for decisions by a person (`web`, `cli`, `telegram`); system decisions stay NULL. `audit_event` gains `user_id`, `actor_user_id` (backfilled for person actors), `ip_prefix`, `request_id`. `llm_call.user_id` stays NULL for history | DATA_MODEL §7, §13: registry decisions and global work have no owner; past model calls cannot be told apart reliably |
+| both | `jobradar db upgrade` refuses to take an existing database past 0011 without a backup taken and verified within 24 h, unless `--i-have-a-backup` (§1.6, TC-MIG-06). A new, empty database is not affected | |
+
+0013 repeats the 0012 backfill before it sets `NOT NULL`, so rows written by code between the two releases are covered.

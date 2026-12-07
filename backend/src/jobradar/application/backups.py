@@ -24,7 +24,7 @@ import tarfile
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -240,6 +240,19 @@ class BackupService:
                      "ORDER BY at DESC LIMIT 1")
             ).first()  # fmt: skip
         return (str(row[0]), row[1]) if row else None
+
+    def fresh_verified(self, max_age: timedelta = timedelta(hours=24)) -> BackupInfo | None:
+        """The newest verified backup if it was taken within ``max_age``, else None.
+
+        ``jobradar db upgrade`` requires one before a v2 migration (DATABASE_MIGRATIONS §1.6).
+        """
+        last = self.last_verified()
+        if last is None:
+            return None
+        info = next((b for b in self.all() if b.name == last[0]), None)
+        if info is None or info.created_at < self._now() - max_age:
+            return None
+        return info
 
     # --------------------------------------------------------------- restore
 

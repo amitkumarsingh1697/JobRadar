@@ -8,4 +8,6 @@ Open issues found during implementation. Severity: Critical, High, Medium, Low. 
 | KI-2 | Baseline | Low | One 803 kB JavaScript bundle (warning limit raised to 900 kB) | Slower first load on phones | Code splitting in the M4 shell rebuild (EB-041) |
 | KI-3 | Baseline | Low | CLI module line coverage 59 %, launchd helper 39 % | Rarely used commands could regress unnoticed | Add tests when those commands change |
 | KI-4 | Baseline | Low | Starlette deprecation warning for `TestClient` over `httpx` | None today; a future Starlette release may remove it | Move to the replacement when FastAPI does |
+| KI-7 | M1.3 | Low | Sign-in still reads `owner_account`; `app_user` / `user_identity` are a mirror written in the same transaction | Two copies of the owner's hash until M1.5 | Intended (rollback safety, DATABASE_MIGRATIONS §9); M1.5 switches reads to `user_identity`, 0022 drops `owner_account` |
+| KI-8 | M1.3 | Low | Rows written between 0012 and 0013 have `user_id` NULL | None in self-hosted (one user) | 0013 repeats the backfill before `NOT NULL`; M1.4 makes every writer set `user_id` |
 | KI-6 | M1.1 | Low | The backend suite takes about 5 minutes instead of 4: every test sign-in now runs the stronger password hash | Slower CI | Acceptable; if it grows, give tests a cheaper hash through a test-only setting, never in production code paths |

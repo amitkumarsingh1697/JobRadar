@@ -2,6 +2,20 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M1.3 — Identity foundation (7 Dec 2026)
+
+### Database
+- Migration 0011: `app_user`, `user_identity`, `email_token`, `user_consent`, `api_idempotency`; `web_session` gains `user_id` and `ip_prefix`. The owner becomes user 1 with the same password hash; every existing session is attached to that user.
+- Migration 0012: nullable `user_id` on every existing user-owned table, backfilled with the owner; `audit_event` gains subject user, acting user, IP prefix and request id.
+- Both are expand-only and reversible: `alembic downgrade 0010` restores the exact previous data (tested).
+
+### Changed
+- `jobradar db upgrade` refuses to take an existing database past 0011 without a backup made and verified in the last 24 hours (`--i-have-a-backup` overrides).
+- Signing in, changing the password and the hash upgrade keep the owner's user and identity in step; sessions now record the user, and `/auth/me` includes `session.user_id`.
+
+### Unchanged
+- Sign-in uses the same username and password. Self-hosted behaviour is otherwise the same.
+
 ## M1.2 — Brand settings and capability-based navigation (6 Dec 2026)
 
 ### Added

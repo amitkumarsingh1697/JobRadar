@@ -110,12 +110,65 @@ def config_check() -> None:
 # ---------------------------------------------------------------- db
 
 
-@db_app.command("upgrade")
-def db_upgrade() -> None:
-    """Apply database migrations, then sync the source registry."""
+# The first v2 revision. Upgrading an existing database past it needs a fresh, verified
+# backup (DATABASE_MIGRATIONS §1.6, TC-MIG-06).
+FIRST_V2_REVISION = "0011"
+
+
+def _alembic_config() -> Config:
     ini = Path(__file__).resolve().parents[4] / "alembic.ini"
     cfg = Config(str(ini))
     cfg.attributes["database_url"] = get_settings().database_url.get_secret_value()
+    return cfg
+
+
+def pending_revisions(cfg: Config) -> tuple[str | None, list[str]]:
+    """The database's current revision and the revisions ``upgrade head`` would apply."""
+    from alembic.runtime.migration import MigrationContext  # noqa: PLC0415
+    from alembic.script import ScriptDirectory  # noqa: PLC0415
+    from sqlalchemy import create_engine  # noqa: PLC0415
+
+    script = ScriptDirectory.from_config(cfg)
+    engine = create_engine(cfg.attributes["database_url"])
+    try:
+        with engine.connect() as conn:
+            current = MigrationContext.configure(conn).get_current_revision()
+    finally:
+        engine.dispose()
+    pending = [r.revision for r in script.iterate_revisions("head", current)]
+    return current, sorted(pending)
+
+
+@db_app.command("upgrade")
+def db_upgrade(
+    i_have_a_backup: Annotated[
+        bool,
+        typer.Option(
+            "--i-have-a-backup",
+            help="Skip the backup check (you took and checked a backup another way).",
+        ),
+    ] = False,
+) -> None:
+    """Apply database migrations, then sync the source registry.
+
+    An existing database is only taken past the first v2 migration when a backup taken in
+    the last 24 hours has been verified (`jobradar backup create` then `backup verify`).
+    """
+    cfg = _alembic_config()
+    current, pending = pending_revisions(cfg)
+    if current is not None and any(r >= FIRST_V2_REVISION for r in pending) and not i_have_a_backup:
+        fresh = services().backups.fresh_verified()
+        if fresh is None:
+            typer.secho(
+                f"Not upgrading: migrations {', '.join(pending)} change the database layout "
+                "and need a backup from the last 24 hours that has been verified.\n"
+                "Run `uv run jobradar backup create` and `uv run jobradar backup verify`, "
+                "then try again.",
+                fg=typer.colors.RED,
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        typer.echo(f"Verified backup {fresh.name} found; upgrading {current} -> {pending[-1]}.")
     command.upgrade(cfg, "head")
     services().sources.sync_registry()
     typer.echo("Database is at the latest migration; sources synced.")

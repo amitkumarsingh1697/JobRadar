@@ -13,7 +13,9 @@ cd ~/JobRadar && git fetch origin && git checkout main && git pull --ff-only
 cd backend && uv sync --locked
 uv run jobradar config check          # must print "Configuration is valid."
 uv run jobradar backup create         # only when the release has a migration
-uv run jobradar db upgrade            # no-op when there is no migration
+uv run jobradar backup verify         # restores it into a throwaway database
+uv run jobradar db upgrade            # no-op when there is no migration; from 0011 on it
+                                      # refuses without a backup verified in the last 24 h
 launchctl kickstart -k gui/$(id -u)/com.jobradar.server
 uv run jobradar doctor                # all OK (a Gmail sign-in WARN is known)
 curl -s http://127.0.0.1:8765/readyz  # {"status":"ready",...}
@@ -31,6 +33,7 @@ curl -s http://127.0.0.1:8765/readyz  # {"status":"ready",...}
 |---|---|
 | M0 | Pull and restart only (no migration, no new setting needed; defaults keep `JR_MODE=self_hosted`). `jobradar doctor` gains a "Config" line, and `/readyz` now also checks the schema |
 | M1.1 | Pull and restart only. The next web sign-in rewrites the stored password hash with the stronger parameters (same password). Existing sessions stay valid |
+| M1.3 | **Migrations 0011 and 0012** (expand only). Take and verify a backup first (`backup create`, `backup verify`); `db upgrade` refuses otherwise. Then restart. Expected: `doctor` all OK with schema at 0012; sign-in with the same username and password. Roll back: previous commit, then `uv run alembic downgrade 0010` (restores the exact previous shape and data; tested) |
 | M1.2 | Pull and restart only. No new setting is needed: without `JR_BRAND_*` the app is still "JobRadar". The web build is committed, so no `npm` step on the Mac |
 
 ## 2. SaaS — not deployable yet

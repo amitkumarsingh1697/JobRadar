@@ -116,7 +116,8 @@ database comes back after a restart.
 ### 3. Create the database and your sign-in
 
 ```bash
-uv run jobradar db upgrade          # tables and the source registry
+uv run jobradar db upgrade          # tables and the source registry (later upgrades of a
+                                    # database with data need a verified backup first)
 uv run jobradar secrets init        # the key that encrypts stored secrets (data/secrets/data_key)
 uv run jobradar auth set-password   # web sign-in: a username and a password of 12+ characters
 ```
