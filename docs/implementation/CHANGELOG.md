@@ -2,6 +2,16 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M2.3a — Durable task queue (8 Dec 2026)
+
+### Database
+- Migration 0016c: a task queue and a shared per-host request clock. New tables only. Reversible.
+
+### Changed
+- Generating a document, discovering companies and syncing Gmail from the web page or Telegram are saved as tasks. A request survives a server restart and finishes afterwards; one that crashes no longer holds up the next.
+- Requests to a job board are spaced per host across every JobRadar process, not just within one.
+- Finished background tasks are purged after 7 days, failed ones after 30.
+
 ## Fix — Gmail reconnect without the client file (7 Dec 2026)
 
 ### Fixed

@@ -138,10 +138,16 @@ def validate_url(url: str) -> tuple[str, str, int]:
 
 @dataclass
 class HostRateLimiter:
-    """Minimum spacing between requests to the same host, within this process."""
+    """Minimum spacing between requests to the same host.
+
+    With ``shared`` (``host_rate.reserve``), the slot is booked in the database, so
+    every process and worker spaces its requests to a host together; if the database
+    cannot be reached, spacing falls back to this process alone.
+    """
 
     min_interval_s: float = 1.0
     per_host: dict[str, float] = field(default_factory=dict)
+    shared: Callable[[str, float], float] | None = None
     _last: dict[str, float] = field(default_factory=dict)
     _locks: dict[str, asyncio.Lock] = field(default_factory=dict)
 
@@ -149,6 +155,16 @@ class HostRateLimiter:
         lock = self._locks.setdefault(host, asyncio.Lock())
         async with lock:
             interval = self.per_host.get(host, self.min_interval_s)
+            if self.shared is not None:
+                try:
+                    delay = await asyncio.to_thread(self.shared, host, interval)
+                except Exception:  # spacing must never stop a fetch
+                    delay = None
+                if delay is not None:
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                    self._last[host] = time.monotonic()
+                    return
             now = time.monotonic()
             delay = self._last.get(host, 0.0) + interval - now
             if delay > 0:

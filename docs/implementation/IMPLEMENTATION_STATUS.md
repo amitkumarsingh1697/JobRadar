@@ -10,7 +10,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
-| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11) and M2.2b (§12) complete; plan §9 |
+| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12) and M2.3a (§13) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
@@ -297,7 +297,8 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 | M2.1 | Done (§10): source governance, every current source flagged for SaaS legal review, personal edition unchanged (EB-020, EB-021) | 0015 (expand) |
 | M2.2a | Done (§11): `application` keyed per user, per-user idempotency keys (closes the KI-10 tracking collision) | 0016a (expand) |
 | M2.2b | Done (§12): job lifecycle with events and reopen counts, the J-1/J-2 state machine, and the per-user `job_match` (backfilled, dual-written). `application` stage/outcome and moving reads to `job_match` follow with the SPA and API v2 work (M4) | 0016b (expand) |
-| M2.3 | Durable PostgreSQL task queue, worker pool, lease reclaim and per-host spacing, replacing the in-process worker loop; `source_run` per employer source and `source_health_event` (EB-022, AT-29, AT-30) | 0015b (`task`, `host_rate`, `source_run`, `source_health_event`) |
+| M2.3a | Done (§13): durable PostgreSQL task queue with leases, retries and reclaim; owner requests moved onto it; per-host spacing shared through the database (EB-022, AT-29, AT-30) | 0016c (`task`, `host_rate`) |
+| M2.3b | Collection as tasks: `source_run` per employer source with fetch outcomes, J-2 suspect-empty detection, `source_health_event`, lifecycle written through `domain/lifecycle.transition` | 0016d (`source_run`, `source_health_event`) |
 | M2.4 | Location, remote scope and compensation parsing with FX (EB-024) | 0017 |
 | M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
 
@@ -377,3 +378,28 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | `job_match` is user-owned with RLS; dual-write uses the transaction's user only and writes nothing without one |
 | D Documentation | Pass | Status, traceability, test report, changelog, runbook, KNOWN_ISSUES |
 | E Operational | Pass | No visible change; the Mac upgrade 0014a → 0016b waits for Amit's go |
+
+## 13. M2.3a — Durable task queue (migration 0016c)
+
+| | |
+|---|---|
+| Objective | Background work survives a restart or a crash, is never run twice at once, and retries sensibly; request spacing per host holds across processes (ADR-V2-004, TDD §18) |
+| Backlog items | EB-022 (In Progress: collection moves onto the queue in M2.3b) |
+| Implemented | Migration 0016c: `task` (queue, kind, user, payload, idempotency key unique among unfinished tasks, status, priority, attempts, `run_after`, lease, last error, result) and `host_rate`. `application/tasks.py` `TaskQueue`: idempotent enqueue; claim with `FOR UPDATE SKIP LOCKED` by priority and due time; a 2-minute lease renewed every worker tick; an expired lease makes the task claimable again, and `reap` marks a task dead once its last attempt's process died; retry backoff 30 s doubling to 1 h; failures the owner must fix (`AppError`) fail at once. The worker's owner requests (generation, company discovery, Gmail sync now) are queue tasks: each lane claims its own queue (`user`, `collect`, `maintenance`), the task runs as the user who asked, task ids keep the 32-hex API format, and the web page and Telegram see the same four states. `infrastructure/db/host_rate.reserve` books the next slot per host in one statement; `HostRateLimiter` uses it (falls back to in-process spacing if the database is unreachable). Retention purges finished tasks after 7 days and failed ones after 30 |
+| Deviations | (1) Planned as 0015b; it is 0016c because 0015–0016b merged first, and `source_run`/`source_health_event` move to M2.3b (0016d) with the collection code that writes them. (2) `task.result` is added (not in DATA_MODEL) for the summary the web page and Telegram show. (3) Scheduled pipeline runs keep their `run` rows (already durable) and lanes; they move to `collect` tasks in M2.3b. (4) The `on_done` callback (Telegram sends the generated file) stays in memory: after a restart the task still completes and shows in the app, but the Telegram message is not sent; the notify queue (M5) replaces it |
+| Files changed | `migrations/versions/20261208_0016c_task_queue.py`, `application/{tasks,worker,retention}.py`, `infrastructure/db/{models,host_rate}.py`, `infrastructure/net/safe_fetch.py`, `bootstrap.py`; tests `integration/test_task_queue.py` (13), `test_migrations_v2.py` |
+| Database changes | 0016c (expand, reversible; new tables only) |
+| API changes | None (`GET /tasks/{id}` reads the queue; ids and states unchanged; tasks now outlive a restart) |
+| Tests | Self-hosted 1,424 passed; SaaS 1,423 passed, 1 skipped |
+| Rehearsal | 20k synthetic instance: 0016b → 0016c in 1.3 s; down and up; `alembic check` clean |
+| Remaining | M2.3b: collection per employer source as tasks with `source_run`, J-2, health events and lifecycle transitions; worker pool size per queue for SaaS |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | AT-29 (restart: a request queued by one process runs in the next), AT-30 (lease reclaim, reap), concurrent claims (4 threads × 20 tasks, each once), retry/backoff/dead, idempotency, cancel, retention, shared host slots |
+| B Quality | Pass | ruff, mypy strict, import contracts, `alembic check`; both suites |
+| C Security | Pass | Payloads hold ids only (size-capped); tasks run in the requesting user's scope; errors are redacted before they are stored |
+| D Documentation | Pass | Status, traceability, test report, changelog, runbook |
+| E Operational | Pass | Same lanes and behaviour for the owner; the Mac needs migration 0016c (new tables only) |

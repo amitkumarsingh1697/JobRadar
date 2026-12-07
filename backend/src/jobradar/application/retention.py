@@ -13,6 +13,7 @@ profile, preferences, exports, the audit trail) are kept until the owner deletes
 | Telegram pairing codes            | 7 days                          |
 | Schedule events                   | 90 days                         |
 | Expired web sessions              | removed once expired            |
+| Finished background tasks         | 7 days; failed ones 30 days     |
 | Encrypted backups                 | 7 daily, 4 weekly, 6 monthly    |
 """
 
@@ -21,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Executable, delete, update
+from sqlalchemy import Executable, and_, delete, or_, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.infrastructure.db.models import (
@@ -30,6 +31,7 @@ from jobradar.infrastructure.db.models import (
     Notification,
     RawPayloadRow,
     ScheduleEvent,
+    Task,
     TelegramPairing,
     WebSession,
 )
@@ -40,6 +42,8 @@ PAIRINGS = timedelta(days=7)
 SCHEDULE_EVENTS = timedelta(days=90)
 EXCERPTS = timedelta(days=30)
 DONE = ("sent", "failed", "expired")
+TASKS_DONE = timedelta(days=7)
+TASKS_FAILED = timedelta(days=30)
 
 
 class RetentionService:
@@ -79,6 +83,18 @@ class RetentionService:
                 delete(ScheduleEvent).where(ScheduleEvent.at < now - SCHEDULE_EVENTS),
             ),
             ("web sessions", delete(WebSession).where(WebSession.expires_at < now)),
+            (
+                "background tasks",
+                delete(Task).where(
+                    or_(
+                        and_(Task.status == "succeeded", Task.finished_at < now - TASKS_DONE),
+                        and_(
+                            Task.status.in_(("failed", "dead", "cancelled")),
+                            Task.finished_at < now - TASKS_FAILED,
+                        ),
+                    )
+                ),
+            ),
         ]
         out: dict[str, int] = {}
         with transaction(self._sessions) as session:
