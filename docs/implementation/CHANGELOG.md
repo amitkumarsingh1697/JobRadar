@@ -2,6 +2,17 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M2.1 — Source governance (8 Dec 2026)
+
+### Database
+- Migration 0015: every source records whether it may be collected and why. Every existing provider is flagged for legal review before any SaaS use, with a record. Reversible.
+
+### Added
+- `jobradar sources review` and `sources reviews` record and show permission decisions; `sources list` and the sources API show each provider's permission.
+
+### Unchanged
+- The personal edition collects exactly the same sources and boards as before.
+
 ## M1.5c — Sign-up and account screens (7 Dec 2026)
 
 ### Added

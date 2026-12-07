@@ -212,3 +212,14 @@ All three were rerun in both modes: 43 passed each.
 | New: `integration/test_cross_tenant.py`, self-hosted leg | 2 passed, 1 xfailed | API as a non-owner `NOBYPASSRLS` role, two SaaS users; the xfail is KI-10 (strict) |
 | Same, SaaS leg | 2 passed, 1 xfailed | |
 
+## M2.1 — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,343 passed**, 1 xfailed, 1 failed → fixed | The failure was a test calling the board-selection helper with its old signature; the helper takes the permissions as optional now. `test_discovery.py` 30 passed after the fix |
+| pytest, `JR_MODE=saas` | **1,343 passed**, 1 skipped, 1 xfailed | |
+| New: `unit/test_source_policy.py` | 36 tests | Every permission and status per edition |
+| New: `integration/test_source_governance.py` | 14 tests | Backfill with no invented permission, downgrade, trigger, `verify-v2` Sources, personal edition unchanged, SaaS blocked until both levels are permitted, prohibited stops both editions, review validation, new providers flagged once, fixture runs exempt |
+| Rehearsal on the 20k synthetic instance | Pass | 0014 → 0015 in 0.95 s; down and up |
+

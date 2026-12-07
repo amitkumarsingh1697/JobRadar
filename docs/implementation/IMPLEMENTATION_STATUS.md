@@ -10,7 +10,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
-| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: plan §9 |
+| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 complete (§10); plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
@@ -294,11 +294,36 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 
 | Step | Scope | Database |
 |---|---|---|
-| M2.1 | Source governance: providers, employer sources and permission reviews, with every current source flagged for SaaS legal review and self-hosted use unchanged (EB-020, EB-021); `source_run` completeness | 0015 (expand) |
+| M2.1 | Done (§10): source governance, every current source flagged for SaaS legal review, personal edition unchanged (EB-020, EB-021) | 0015 (expand) |
 | M2.2 | Global `job` and per-user `job_match` split, with `application` keyed per user (closes KI-10); lifecycle state machine with invariants J-1/J-2 (EB-023) | 0016 |
-| M2.3 | Durable PostgreSQL task queue, worker pool, lease reclaim and per-host spacing, replacing the in-process worker loop (EB-022, AT-29, AT-30) | 0015b (`task`, `host_rate`) |
+| M2.3 | Durable PostgreSQL task queue, worker pool, lease reclaim and per-host spacing, replacing the in-process worker loop; `source_run` per employer source and `source_health_event` (EB-022, AT-29, AT-30) | 0015b (`task`, `host_rate`, `source_run`, `source_health_event`) |
 | M2.4 | Location, remote scope and compensation parsing with FX (EB-024) | 0017 |
 | M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
 
 Every migration step needs Amit's go before it runs on the Mac (decision card), as in M1.
+
+## 10. M2.1 — Source governance (migration 0015)
+
+| | |
+|---|---|
+| Objective | Record whether each source may be collected, and enforce it per edition, without changing what the personal edition collects (SOURCE_GOVERNANCE, CANONICAL §4) |
+| Backlog items | EB-020, EB-021 (Tests Passing) |
+| Implemented | Migration 0015: `source_provider.permission_status` and terms fields; `employer_source.status`, `permission_status`, `refresh_minutes`, `next_due_at` and a due index; `source_permission_review`. Every existing provider is flagged `needs_legal_review` with a review record that quotes its v1 feasibility verdict; manual intake is `manual_only`. Board status comes from v1 verification (verified → active, unverified → proposed, failed → paused, unsupported → rejected), and a trigger keeps it in step while v1 code still writes `verification_status`. `domain/source_policy.py`: personal edition collects unless `prohibited` or `manual_only`; SaaS needs a positive permission at the provider and the board. Collection skips a disallowed source with the reason; fixture runs are exempt (they fetch nothing). New providers start flagged, with a record. `jobradar sources review KEY --decision … --note … [--evidence https://…]` and `sources reviews KEY`; `sources list` and `GET /sources` show the permission and whether SaaS may collect. `db verify-v2` gains the Sources check |
+| Deviations | (1) Existing providers are flagged `needs_legal_review`, not `documented_public_api` as the DATABASE_MIGRATIONS §4 example suggested, because EB-021 says none is SaaS-approved without counsel. (2) `failed` boards become `paused`, not `degraded`, so no board starts being collected that was not before. (3) `source_run`, `source_health_event`, `task` and `host_rate` move to 0015b with the queue (M2.3), where they are first used. (4) A trigger, not application code, derives board status until M2.3, because v1 code and tests update `verification_status` with Core statements that skip ORM events |
+| Files changed | `migrations/versions/20261208_0015_source_governance.py`, `domain/source_policy.py` (new), `infrastructure/db/models.py`, `application/{runs,sources,intake,dto,upgrade_checks}.py`, `bootstrap.py`, `interfaces/cli/main.py`; tests `unit/test_source_policy.py`, `integration/test_source_governance.py` |
+| Database changes | 0015 (expand, reversible; downgrade tested) |
+| API changes | Additive: `GET /sources` items gain `permission_status` and `saas_collectable` |
+| Tests | Self-hosted 1,343 passed + 1 xfailed (KI-10) after the fix below; SaaS 1,343 passed, 1 skipped, 1 xfailed |
+| Rehearsal | 20k synthetic instance: 0014 → 0015 in 0.95 s; 400 verified boards → 400 active; 9 providers flagged with 10 review records (incl. manual); `verify-v2` Sources pass; down to 0014a and up again |
+| Remaining | Employer-source reviews for SaaS (admin API in M2.5); review expiry alerts (`permission_expiring`, M2.3 health events) |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | TC-SRC-01..03: backfill, trigger, policy per edition, reviews validated and recorded |
+| B Quality | Pass | ruff, mypy strict, import contracts, `alembic check`; both suites |
+| C Security | Pass | No permission invented; SaaS fails closed; review notes and https-only evidence |
+| D Documentation | Pass | Status, traceability, test report, changelog, runbook, KNOWN_ISSUES |
+| E Operational | Pass | Personal edition collects the same boards (test and rehearsal); the Mac needs migration 0015, which waits for Amit's go |
 

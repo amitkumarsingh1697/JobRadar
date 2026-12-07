@@ -42,6 +42,12 @@ from jobradar.application.evaluation import EvaluationService
 from jobradar.domain.dedupe import JobFingerprint, similarity
 from jobradar.domain.jobs import NormalizedJob, RejectedRecord
 from jobradar.domain.postings import posting_place
+from jobradar.domain.source_policy import (
+    ALLOWED,
+    COLLECTABLE_STATUSES,
+    provider_verdict,
+    source_verdict,
+)
 from jobradar.domain.text import normalize_company_name, normalize_title
 from jobradar.domain.urls import canonical_url, detect_ats, url_hash
 from jobradar.domain.verification import (
@@ -132,8 +138,10 @@ class RunService:
         raw_ttl_days: int = 30,
         evaluation: EvaluationService | None = None,
         export_hook: RunHook | None = None,
+        saas: bool = False,
     ) -> None:
         self._sessions = sessions
+        self._saas = saas  # source permissions (SourcePolicy) are stricter in SaaS
         self._evaluation = evaluation
         self._export_hook = export_hook
         self._adapters = adapters
@@ -264,7 +272,8 @@ class RunService:
         self._set_stage(rid, "fetch", "running")
         with self._sessions() as session:
             enabled = {s.key: s for s in session.scalars(select(Source))}
-            boards = self._verified_boards(session)
+            permissions = {k: s.permission_status for k, s in enabled.items()}
+            boards = self._verified_boards(session, permissions)
             plans: list[tuple[SourceAdapter, list[BoardRef]]] = []
             outcomes: list[_SourceOutcome] = []
             for key, adapter in self._adapters.items():
@@ -272,8 +281,18 @@ class RunService:
                     continue
                 outcome = _SourceOutcome(key, adapter.version, kind=adapter.kind.value)
                 row = enabled.get(key)
+                verdict = (
+                    provider_verdict(row.permission_status, saas=self._saas)
+                    if row is not None and fixture_loader is None
+                    else ALLOWED  # fixtures fetch nothing, so permissions do not apply
+                )
                 if row is None or not row.enabled:
                     outcome.status, outcome.skip_reason = "skipped", "source disabled"
+                elif not verdict.allowed:
+                    outcome.status, outcome.skip_reason = (
+                        "skipped",
+                        f"not permitted: {verdict.reason}",
+                    )
                 elif adapter.kind == SourceKind.ATS and not boards.get(key) and not fixture_loader:
                     outcome.status = "skipped"
                     outcome.skip_reason = "no verified company boards in the catalog"
@@ -600,19 +619,33 @@ class RunService:
             )
         return self.get_run(str(rid))
 
-    def _verified_boards(self, session: Session) -> dict[str, list[BoardRef]]:
+    def _verified_boards(
+        self, session: Session, permissions: dict[str, str] | None = None
+    ) -> dict[str, list[BoardRef]]:
+        """Boards to collect: an operational source (SourcePolicy) of a followed company."""
+        if permissions is None:
+            permissions = dict(session.execute(select(Source.key, Source.permission_status)).all())
         rows = session.execute(
-            select(CompanyBoard.ats, CompanyBoard.board_token, Company.id, Company.name)
+            select(
+                CompanyBoard.ats,
+                CompanyBoard.board_token,
+                Company.id,
+                Company.name,
+                CompanyBoard.status,
+                CompanyBoard.permission_status,
+            )
             .join(Company, Company.id == CompanyBoard.company_id)
             .where(
-                CompanyBoard.verification_status == "verified",
+                CompanyBoard.status.in_(COLLECTABLE_STATUSES),
                 Company.status.in_(("approved", "priority", "watch")),
             )
             .order_by(Company.name)
         )
         boards: dict[str, list[BoardRef]] = {}
-        for ats, token, company_id, name in rows:
-            boards.setdefault(ats, []).append(BoardRef(str(company_id), name, token))
+        for ats, token, company_id, name, status, permission in rows:
+            provider = permissions.get(ats, "unknown")
+            if source_verdict(provider, status, permission, saas=self._saas).allowed:
+                boards.setdefault(ats, []).append(BoardRef(str(company_id), name, token))
         return boards
 
     def _quota_block(self, session: Session, adapter: SourceAdapter) -> str | None:

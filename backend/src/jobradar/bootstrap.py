@@ -130,6 +130,7 @@ def build_services(settings: Settings | None = None) -> Services:
         raw_ttl_days=settings.raw_payload_ttl_days,
         evaluation=evaluation,
         export_hook=(lambda rid: exports.export_run(system, rid)) if settings.auto_export else None,
+        saas=not self_hosted,
     )
     discovery = DiscoveryService(
         sessions,

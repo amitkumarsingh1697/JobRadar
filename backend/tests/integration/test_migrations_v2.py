@@ -32,7 +32,7 @@ from jobradar.interfaces.cli import main as cli_main
 
 pytestmark = pytest.mark.integration
 CLI = Actor.cli()
-HEAD = "0014a"
+HEAD = "0015"
 PASSWORD = "correct horse battery"
 USER_OWNED = (  # at head (0014 names)
     "preference_revision", "profile_revision", "claim", "material", "material_claim_ref",

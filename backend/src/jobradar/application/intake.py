@@ -146,6 +146,7 @@ def ensure_manual_source(session: Session) -> None:
             display_name="Manual intake",
             enabled=True,
             feasibility="manual",
+            permission_status="manual_only",
             adapter_version="1",
             capability={},
             rate_policy={},

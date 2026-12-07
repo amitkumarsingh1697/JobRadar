@@ -163,6 +163,8 @@ def upgrade() -> None:
     """)
 ```
 
+> **As built (M2.1):** existing providers are flagged `needs_legal_review` rather than `documented_public_api` (EB-021: nothing is SaaS-approved without counsel), `failed` boards become `paused`, and `source_run`, `source_health_event`, `task` and `host_rate` arrive with 0015b. See [IMPLEMENTATION_STATUS §10](../../implementation/IMPLEMENTATION_STATUS.md#10-m21--source-governance-migration-0015).
+
 Effective permission = provider permission when the employer-level value is `unknown` **and** the deployment is `self_hosted` (personal use, same as today); in `saas` an employer-level review is required before collection (SOURCE_GOVERNANCE §3). This rule lives in code (`SourcePolicy.collectable()`), not in data, so no permission is fabricated in the database.
 
 ## 5. Example: 0016 job split backfill
