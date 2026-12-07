@@ -9,6 +9,10 @@ Redis (PHASE4_REPORT.md explains the change). It keeps the same guarantees:
   server or a CLI process can never fire the same schedule twice.
 * Long work runs on worker threads, never on the request thread. The web page and
   Telegram get an id at once and poll for the result.
+* Owner requests (generation, company discovery, a Gmail sync) are durable tasks
+  (:mod:`jobradar.application.tasks`, migration 0016c): a request survives a restart,
+  each lane claims its queue's next task with a lease it renews every tick, and a task
+  whose process died is picked up again once its lease runs out.
 """
 
 from __future__ import annotations
@@ -17,8 +21,8 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -35,12 +39,19 @@ from jobradar.application.materials import MaterialsService
 from jobradar.application.retention import RetentionService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import DueSchedule, ScheduleService
+from jobradar.application.tasks import ClaimedTask, TaskQueue, TaskState, worker_identity
+from jobradar.infrastructure.db.scope import current_user_id, user_scope
 from jobradar.observability.logging import redact
 
 log = structlog.get_logger(__name__)
 SCHEDULER_LOCK = 0x4A0B_5241  # "JRAR": pg advisory lock key for the single scheduler
 SCHEDULER = Actor(ActorKind.SCHEDULER, "scheduler")
-MAX_TASKS_KEPT = 200
+MAX_CALLBACKS = 200
+# The web page and Telegram know four states; the queue has seven.
+_VIEW_STATUS = {
+    "queued": "queued", "retrying": "queued", "running": "running", "succeeded": "succeeded",
+    "failed": "failed", "dead": "failed", "cancelled": "failed",
+}  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +63,21 @@ class TaskView:
     finished_at: datetime | None = None
     result: dict[str, Any] | None = None
     error: str | None = None
+
+
+def _view(state: TaskState) -> TaskView:
+    return TaskView(
+        state.id.hex, state.kind, _VIEW_STATUS.get(state.status, state.status),
+        state.created_at, state.finished_at, state.result, state.last_error,
+    )  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class _Handler:
+    queue: str
+    lane: str
+    max_attempts: int
+    run: Callable[[Actor, dict[str, Any]], dict[str, Any]]
 
 
 class Worker:
@@ -90,7 +116,19 @@ class Worker:
         self._generate = ThreadPoolExecutor(1, thread_name_prefix="jr-materials")
         self._mail = ThreadPoolExecutor(1, thread_name_prefix="jr-upkeep")
         self._lock = threading.Lock()
-        self._tasks: dict[str, TaskView] = {}
+        self._queue = TaskQueue(sessions)
+        self._identity = worker_identity()
+        self._lanes: dict[str, tuple[ThreadPoolExecutor, tuple[str, ...]]] = {
+            "discovery": (self._company, ("collect",)),
+            "materials": (self._generate, ("user",)),
+            "upkeep": (self._mail, ("maintenance",)),
+        }
+        self._busy: dict[str, uuid.UUID] = {}  # lane → task it runs
+        self._callbacks: dict[uuid.UUID, Callable[[TaskView], object]] = {}
+        self._handlers: dict[str, _Handler] = {
+            "company_discovery": _Handler("collect", "discovery", 1, self._run_discovery),
+            "gmail_sync": _Handler("maintenance", "upkeep", 1, self._run_mail_sync),
+        }
         self._inflight: set[str] = set()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -107,6 +145,7 @@ class Worker:
             log.warning("worker.recovered_stale_runs", count=recovered)
         self._thread = threading.Thread(target=self._loop, name="jr-scheduler", daemon=True)
         self._thread.start()
+        self._dispatch_all()  # requests left by a previous process
 
     def stop(self, wait: bool = False) -> None:
         self._stop.set()
@@ -132,9 +171,10 @@ class Worker:
 
     def tick(self) -> int:
         """One scheduler pass. Returns how many pieces of work were started."""
+        self._renew_leases()
+        started = self._dispatch_all()
         if not self._acquire_leader():
-            return 0
-        started = 0
+            return started
         for due in self._schedules.claim_due():
             started += self._fire(due)
         queued = self._runs.next_queued()
@@ -252,17 +292,17 @@ class Worker:
     def sync_mail_now(self, actor: Actor, max_messages: int = 200) -> TaskView:
         if self._gmail is None:
             raise NotFoundError("Gmail is not available in this process")
-        gmail = self._gmail
+        return self._submit("gmail_sync", actor, {"max_messages": max_messages})
 
-        def work() -> dict[str, Any]:
-            result = gmail.sync(actor, max_messages=max_messages)
-            self._mail_synced(result)
-            return {
-                "stored": result.stored, "to_review": result.to_review,
-                "listed": result.listed, "by_kind": result.by_kind,
-            }  # fmt: skip
-
-        return self._submit("gmail_sync", work, self._mail)
+    def _run_mail_sync(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._gmail is None:
+            raise NotFoundError("Gmail is not available in this process")
+        result = self._gmail.sync(actor, max_messages=int(payload.get("max_messages", 200)))
+        self._mail_synced(result)
+        return {
+            "stored": result.stored, "to_review": result.to_review,
+            "listed": result.listed, "by_kind": result.by_kind,
+        }  # fmt: skip
 
     def _execute_run(self, run_id: str) -> None:
         try:
@@ -299,12 +339,12 @@ class Worker:
         return run_id
 
     def discover_now(self, actor: Actor) -> TaskView:
-        def work() -> dict[str, Any]:
-            view = self._discovery.run(actor)
-            self._finished(view.id)
-            return {"run_id": view.id, "status": view.status}
+        return self._submit("company_discovery", actor, {})
 
-        return self._submit("company_discovery", work, self._company)
+    def _run_discovery(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        view = self._discovery.run(actor)
+        self._finished(view.id)
+        return {"run_id": view.id, "status": view.status}
 
     def generate(
         self,
@@ -317,65 +357,121 @@ class Worker:
     ) -> TaskView:
         self._runs.get_job(job_id)  # 404 at once for an unknown job
         self._materials.approved_profile()  # and a clear error if no profile is approved
+        payload = {"job_id": job_id, "kind": kind, "force": force}
+        return self._submit(f"materials.{kind}", actor, payload, on_done)
 
-        def work() -> dict[str, Any]:
-            view = self._materials.generate(actor, job_id, kind, force=force)
-            return {
-                "material_id": view.id,
-                "status": view.status,
-                "cached": view.cached,
-                "job_id": job_id,
-                "kind": kind,
-            }
-
-        return self._submit(f"materials.{kind}", work, self._generate, on_done)
+    def _run_generate(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        job_id, kind = str(payload["job_id"]), str(payload["kind"])
+        view = self._materials.generate(actor, job_id, kind, force=bool(payload.get("force")))
+        return {
+            "material_id": view.id,
+            "status": view.status,
+            "cached": view.cached,
+            "job_id": job_id,
+            "kind": kind,
+        }
 
     def task(self, task_id: str) -> TaskView:
-        with self._lock:
-            view = self._tasks.get(task_id)
-        if view is None:
-            raise NotFoundError("task not found (tasks are kept until the server restarts)")
-        return view
+        return _view(self._queue.get(task_id))
+
+    # ------------------------------------------------------------ task queue
+
+    def _handler(self, kind: str) -> _Handler | None:
+        if kind.startswith("materials."):
+            return _Handler("user", "materials", 1, self._run_generate)
+        return self._handlers.get(kind)
 
     def _submit(
         self,
         kind: str,
-        work: Callable[[], dict[str, Any]],
-        pool: ThreadPoolExecutor,
+        actor: Actor,
+        payload: dict[str, Any],
         on_done: Callable[[TaskView], object] | None = None,
     ) -> TaskView:
-        view = TaskView(uuid.uuid4().hex, kind, "queued", datetime.now(UTC))
-        with self._lock:
-            self._tasks[view.id] = view
-            while len(self._tasks) > MAX_TASKS_KEPT:
-                self._tasks.pop(next(iter(self._tasks)))
-
-        def run() -> None:
-            self._update(view.id, status="running")
-            try:
-                result = work()
-            except Exception as exc:
-                self._update(
-                    view.id, status="failed", error=_safe(exc), finished_at=datetime.now(UTC)
-                )
-            else:
-                self._update(
-                    view.id, status="succeeded", result=result, finished_at=datetime.now(UTC)
-                )
-            if on_done is not None:
-                try:
-                    on_done(self.task(view.id))
-                except Exception as exc:
-                    log.warning("worker.on_done_failed", task=view.kind, error=_safe(exc))
-
-        future: Future[None] = pool.submit(run)
-        del future
+        handler = self._handler(kind)
+        if handler is None:
+            raise NotFoundError(f"no worker handles {kind}")
+        body = {**payload, "actor": {"kind": actor.kind.value, "ref": actor.ref}}
+        task_id = self._queue.enqueue(
+            handler.queue, kind, body, user_id=current_user_id(),
+            max_attempts=handler.max_attempts,
+        )  # fmt: skip
+        if on_done is not None:
+            with self._lock:  # in memory: a restart loses the callback, not the task
+                self._callbacks[task_id] = on_done
+                while len(self._callbacks) > MAX_CALLBACKS:
+                    self._callbacks.pop(next(iter(self._callbacks)))
+        view = self.task(task_id.hex)
+        self._dispatch(handler.lane)
         return view
 
-    def _update(self, task_id: str, **changes: Any) -> None:
+    def _dispatch_all(self) -> int:
+        return sum(self._dispatch(lane) for lane in self._lanes)
+
+    def _dispatch(self, lane: str) -> int:
+        """Start the lane's next task when the lane is idle. Returns 1 if one started."""
+        pool, queues = self._lanes[lane]
         with self._lock:
-            if task_id in self._tasks:
-                self._tasks[task_id] = replace(self._tasks[task_id], **changes)
+            if lane in self._busy or self._stop.is_set():
+                return 0
+            claimed = self._queue.claim(queues, self._identity)
+            if claimed is None:
+                return 0
+            self._busy[lane] = claimed.id
+        try:
+            pool.submit(self._run_task, lane, claimed)
+        except RuntimeError:  # the pool is shut down: the lease lapses and it runs later
+            with self._lock:
+                self._busy.pop(lane, None)
+            return 0
+        return 1
+
+    def _run_task(self, lane: str, task: ClaimedTask) -> None:
+        handler = self._handler(task.kind)
+        try:
+            if handler is None:
+                self._queue.fail(task.id, self._identity, f"unknown task {task.kind}",
+                                 retryable=False)  # fmt: skip
+            else:
+                raw = task.payload.get("actor") or {}
+                actor = Actor(ActorKind(raw.get("kind", "system")), raw.get("ref"))
+                try:
+                    with user_scope(task.user_id):
+                        result = handler.run(actor, task.payload)
+                except AppError as exc:  # the owner's input or state: retrying won't help
+                    self._queue.fail(task.id, self._identity, _safe(exc), retryable=False)
+                except Exception as exc:
+                    log.warning("worker.task_failed", kind=task.kind, error=_safe(exc))
+                    self._queue.fail(task.id, self._identity, _safe(exc), retryable=True)
+                else:
+                    self._queue.complete(task.id, self._identity, result)
+            with self._lock:
+                callback = self._callbacks.pop(task.id, None)
+            if callback is not None:
+                try:
+                    view = self.task(task.id.hex)
+                    if view.status in ("succeeded", "failed"):
+                        callback(view)
+                    else:  # retrying: call back on the final attempt
+                        with self._lock:
+                            self._callbacks[task.id] = callback
+                except Exception as exc:
+                    log.warning("worker.on_done_failed", task=task.kind, error=_safe(exc))
+        except Exception as exc:  # the queue itself failed: the lease lapses, it runs again
+            log.error("worker.task_bookkeeping_failed", kind=task.kind, error=_safe(exc))
+        finally:
+            with self._lock:
+                self._busy.pop(lane, None)
+        self._dispatch(lane)
+
+    def _renew_leases(self) -> None:
+        with self._lock:
+            held = list(self._busy.values())
+        try:
+            self._queue.heartbeat(held, self._identity)
+            self._queue.reap()
+        except Exception as exc:
+            log.warning("worker.lease_renewal_failed", error=_safe(exc))
 
     # ----------------------------------------------------------------- leader
 

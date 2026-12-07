@@ -244,3 +244,14 @@ All three were rerun in both modes: 43 passed each.
 | New: `unit/test_lifecycle.py` | 56 tests | Transitions, refusals, J-1 for every non-successful outcome, J-2 thresholds, reopen, v1 mapping equal to the trigger's, bands, eligibility mapping |
 | New: `integration/test_job_match_lifecycle.py` | 5 tests | Lifecycle follows v1 verification with events and reopen count; unrelated updates record nothing; an explicit lifecycle wins; evaluation writes each user's own match; skip/unskip and re-evaluation keep user state; backfill mapping, `verify-v2` checks (pass, then drift caught), downgrade |
 | Rehearsal on the 20k synthetic instance | Pass | 0016a → 0016b in 3.6 s; all checks pass; down and up |
+
+## M2.3a — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,424 passed** | |
+| pytest, `JR_MODE=saas` | **1,423 passed**, 1 skipped | |
+| New: `integration/test_task_queue.py` | 13 tests | Claim/complete/read, priority and due time, 4 concurrent claimers over 20 tasks (each claimed once), retry backoff then dead, non-retryable failure, lease renewal, expiry, reclaim and reap, idempotent enqueue, cancel and validation, retention, a request surviving a restart, 32-hex ids and callbacks, a crashing task not blocking its lane, shared host slots |
+| Existing `test_scheduler.py` worker tests | Pass unchanged | Generation, failure redaction and discovery now go through the queue |
+| Rehearsal on the 20k synthetic instance | Pass | 0016b → 0016c in 1.3 s; down and up |

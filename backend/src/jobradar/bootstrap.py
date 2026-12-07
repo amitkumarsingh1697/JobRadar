@@ -47,6 +47,7 @@ from jobradar.config.validation import check_settings
 from jobradar.domain.intake import MANUAL_SOURCE
 from jobradar.infrastructure.browser.apply_browser import PlaywrightApplyBrowser
 from jobradar.infrastructure.crypto import DataKey, load_data_key
+from jobradar.infrastructure.db import host_rate
 from jobradar.infrastructure.db.scope import configure_scope
 from jobradar.infrastructure.db.session import session_factory
 from jobradar.infrastructure.gmail.client import GmailApi
@@ -104,7 +105,11 @@ def build_services(settings: Settings | None = None) -> Services:
             user_agent=settings.user_agent,
             timeout_s=settings.fetch_timeout_s,
             max_bytes=settings.fetch_max_bytes,
-            rate_limiter=HostRateLimiter(min_interval_s=1.0, per_host=adapters_per_host),
+            rate_limiter=HostRateLimiter(
+                min_interval_s=1.0,
+                per_host=adapters_per_host,
+                shared=lambda host, interval: host_rate.reserve(sessions, host, interval),
+            ),
         )
 
     kinds = {key: a.kind.value for key, a in adapters.items()} | {MANUAL_SOURCE: "manual"}
