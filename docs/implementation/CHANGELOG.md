@@ -2,6 +2,17 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M1.5a — SaaS sign-in hardening (7 Dec 2026)
+
+### Security (SaaS edition only)
+- Failed sign-ins are counted in the database per account and network, shared by every process, with no global lockout (migration 0014a).
+- The client address is read from `X-Forwarded-For` only behind configured proxies (`JR_TRUSTED_PROXIES`).
+- New passwords are checked against a bundled list of leaked passwords (no network call).
+- Cookies are `__Host-` prefixed and always Secure.
+
+### Unchanged
+- Self-hosted sign-in, cookie names and limits.
+
 ## M1.4b — Target vocabulary and upgrade check (7 Dec 2026)
 
 ### Database

@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from html import escape
 from pathlib import Path as FsPath
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import structlog
 from fastapi import Depends, FastAPI, Path, Query, Request, Response
@@ -40,11 +40,16 @@ from jobradar.application.runs import JobFilters
 from jobradar.application.schedules import PRESETS
 from jobradar.bootstrap import Services
 from jobradar.config.brand import brand_from
+from jobradar.config.settings import Mode
 from jobradar.infrastructure.db.scope import set_request_scope
+from jobradar.infrastructure.security.client import client_ip, parse_networks
 
 API = "/api/v1"
 SESSION_COOKIE = "jr_session"
 CSRF_COOKIE = "jr_csrf"
+# SaaS prefixes both with __Host- (AUTH review F-7): the browser then accepts them only
+# Secure, for this host, on path "/", so a sibling subdomain cannot plant one.
+HOST_PREFIX = "__Host-"
 CSRF_HEADER = "x-csrf-token"
 STATIC_DIR = FsPath(__file__).parent / "static"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -187,7 +192,9 @@ async def current_session(request: Request) -> SessionView:
     """
     identity: IdentityProvider = request.app.state.identity
     try:
-        view = await run_in_threadpool(identity.authenticate, request.cookies.get(SESSION_COOKIE))
+        view = await run_in_threadpool(
+            identity.authenticate, request.cookies.get(request.app.state.session_cookie)
+        )
     except NotAuthenticatedError as exc:
         raise ApiError(401, "not_authenticated", str(exc)) from exc
     set_request_scope(view.user_id)
@@ -202,14 +209,32 @@ def create_app(services: Services) -> FastAPI:
     settings = services.settings
     mode = settings.mode
     port = settings.api_port
-    origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", f"http://[::1]:{port}"}
+    origins = {
+        f"{scheme}://{host}:{port}"
+        for scheme in ("http", "https")
+        for host in ("127.0.0.1", "localhost", "[::1]")
+    }
     if settings.api_public_origin:
         origins.add(settings.api_public_origin.rstrip("/"))
-    secure_cookie = (
+    saas = mode is Mode.SAAS
+    secure_cookie = saas or (
         settings.cookie_secure
         if settings.cookie_secure is not None
         else settings.api_host not in ("127.0.0.1", "localhost", "::1")
     )
+    session_cookie = f"{HOST_PREFIX}{SESSION_COOKIE}" if saas else SESSION_COOKIE
+    csrf_cookie = f"{HOST_PREFIX}{CSRF_COOKIE}" if saas else CSRF_COOKIE
+    # SaaS: Lax, so a link in an email opens signed in; CSRF tokens still guard writes.
+    session_samesite: Literal["lax", "strict"] = "lax" if saas else "strict"
+    trusted_proxies = parse_networks(settings.trusted_proxies)
+
+    def client_of(request: Request) -> str:
+        """The client's IP; X-Forwarded-For counts only from trusted proxies (F-5)."""
+        return client_ip(
+            request.client.host if request.client else None,
+            request.headers.get("x-forwarded-for"),
+            trusted_proxies,
+        )
 
     brand = brand_from(settings)
     app = FastAPI(
@@ -221,6 +246,7 @@ def create_app(services: Services) -> FastAPI:
     )
     app.state.auth = auth
     app.state.identity = services.identity
+    app.state.session_cookie = session_cookie
 
     # ------------------------------------------------------------ middleware
 
@@ -238,7 +264,7 @@ def create_app(services: Services) -> FastAPI:
             )
         elif request.method not in SAFE_METHODS and request.url.path.startswith(API):
             origin = request.headers.get("origin")
-            cookie = request.cookies.get(CSRF_COOKIE, "")
+            cookie = request.cookies.get(csrf_cookie, "")
             header = request.headers.get(CSRF_HEADER, "")
             if origin not in origins:
                 response = _error(403, "csrf_failed", "Origin not allowed.", request_id)
@@ -325,36 +351,39 @@ def create_app(services: Services) -> FastAPI:
 
     @app.get(f"{API}/auth/csrf")
     def csrf(request: Request) -> JSONResponse:
-        token = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
-        response = JSONResponse({"csrf_token": token, "owner_configured": auth.has_owner()})
+        token = request.cookies.get(csrf_cookie) or secrets.token_urlsafe(32)
+        body: dict[str, Any] = {"csrf_token": token}
+        if not saas:  # first-run hint for the owner; SaaS does not reveal it (F-8)
+            body["owner_configured"] = auth.has_owner()
+        response = JSONResponse(body)
         response.set_cookie(
-            CSRF_COOKIE, token, httponly=False, secure=secure_cookie, samesite="strict", path="/"
+            csrf_cookie, token, httponly=False, secure=secure_cookie, samesite="strict", path="/"
         )
         return response
 
     @app.post(f"{API}/auth/session")
     def login(body: LoginIn, request: Request) -> JSONResponse:
-        client = request.client.host if request.client else "unknown"
+        client = client_of(request)
         result = auth.login(
             body.username,
             body.password,
             client_key=client,
             user_agent=request.headers.get("user-agent"),
-            previous_token=request.cookies.get(SESSION_COOKIE),
+            previous_token=request.cookies.get(session_cookie),
         )
         response = JSONResponse({"session": jsonable_encoder(result.session)})
         response.set_cookie(
-            SESSION_COOKIE,
+            session_cookie,
             result.token,
             httponly=True,
             secure=secure_cookie,
-            samesite="strict",
+            samesite=session_samesite,
             path="/",
             max_age=30 * 24 * 3600,
         )
         # A new CSRF token for the new session.
         response.set_cookie(
-            CSRF_COOKIE,
+            csrf_cookie,
             secrets.token_urlsafe(32),
             httponly=False,
             secure=secure_cookie,
@@ -365,12 +394,12 @@ def create_app(services: Services) -> FastAPI:
 
     @app.delete(f"{API}/auth/session")
     def logout(request: Request) -> JSONResponse:
-        auth.logout(request.cookies.get(SESSION_COOKIE))
+        auth.logout(request.cookies.get(session_cookie))
         response = JSONResponse({"signed_out": True})
-        response.delete_cookie(SESSION_COOKIE, path="/")
+        response.delete_cookie(session_cookie, path="/", secure=secure_cookie)
         # A fresh CSRF token, so the signed-out page shares nothing with the old session.
         response.set_cookie(
-            CSRF_COOKIE,
+            csrf_cookie,
             secrets.token_urlsafe(32),
             httponly=False,
             secure=secure_cookie,
@@ -723,7 +752,7 @@ def create_app(services: Services) -> FastAPI:
     # --------------------------------------------------- Telegram integration
 
     def recheck(request: Request, password: str) -> None:
-        client = request.client.host if request.client else "unknown"
+        client = client_of(request)
         try:
             auth.verify_owner_password(password, client_key=f"recheck:{client}")
         except NotAuthenticatedError as exc:

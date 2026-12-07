@@ -159,3 +159,20 @@ All three were rerun in both modes: 43 passed each.
 | Failure | Root cause | Fix |
 |---|---|---|
 | 8 tests after the rename | Raw SQL in tests and the synthetic builder named old tables; backup manifests counted `company`; `USER_OWNED` still listed `company_score`; a seed row missed a NOT NULL default | Tests use the new names; backups count `employer` (and `company` on older schemas); constant fixed |
+
+## M1.5a — 7 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check`, frontend build + vitest | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,263 passed**, 0 failed | 200 s |
+| pytest, `JR_MODE=saas` | **1,263 passed**, 0 failed | 236 s; API tests now talk https with `__Host-` cookie names |
+| New: `unit/test_auth_hardening.py` | 15 tests | Trusted-proxy parsing (untrusted peer, spoofed left hops, malformed hop, IPv6), prefixes, bad setting, breached list, password policy per mode |
+| New: `integration/test_auth_saas.py` | 6 tests | RL-AUTH windows per account and prefix, prefix-wide hourly limit, reset and purge, two limiter instances share counts, SaaS cookie names and attributes |
+
+### Failures and fixes during M1.5a
+
+| Failure | Root cause | Fix |
+|---|---|---|
+| SaaS leg: API tests got `csrf_failed` | Secure `__Host-` cookies are not sent over plain http, and tests used the self-hosted cookie names | The SaaS leg uses an https loopback origin (now accepted) and mode-aware cookie names; personal-edition tests read either name |
+| Retry-after asserted ≤ 900 s, got 901 | The limiter rounds up by one second | Assertion allows the rounding |

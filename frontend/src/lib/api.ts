@@ -1,5 +1,5 @@
 // Thin client for the JobRadar API (/api/v1). Same-origin cookies; every write sends the
-// CSRF token from the jr_csrf cookie, as the server requires.
+// CSRF token from the jr_csrf cookie (__Host-jr_csrf in SaaS), as the server requires.
 
 const BASE = "/api/v1";
 
@@ -16,7 +16,7 @@ export class ApiError extends Error {
 }
 
 function csrfToken(): string {
-  const match = document.cookie.match(/(?:^|;\s*)jr_csrf=([^;]+)/);
+  const match = document.cookie.match(/(?:^|;\s*)(?:__Host-)?jr_csrf=([^;]+)/);
   return match?.[1] ? decodeURIComponent(match[1]) : "";
 }
 

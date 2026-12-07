@@ -46,7 +46,7 @@ Every arrow crossing a boundary is authenticated or treats incoming data as untr
 |---|---|
 | Hashing | scrypt (`application/auth.py`): N=2^17, r=8, p=1, ~128 MiB, the OWASP minimum (raised from N=2^16 by the [auth security review](AUTH_SECURITY_REVIEW.md) F-1). Parameters are recorded in the hash format; older hashes verify and are rehashed at the next sign-in. The self-hosted owner's hash migrates unchanged (TC-MIG-*) |
 | Password policy | 12–128 characters (today 12–256; tightened only for new SaaS passwords), checked against a bundled breached-password list (k-anonymity range file, no network call); no composition rules |
-| Sessions | Server-side `user_session` rows; opaque 256-bit token, stored hashed (SHA-256). Today's cookie is `jr_session`, HttpOnly, SameSite=Strict. SaaS keeps the name `jr_session`, adds Secure, and uses SameSite=Lax (so links in digest emails open signed in), with CSRF tokens still required on every unsafe method |
+| Sessions | Server-side `user_session` rows; opaque 256-bit token, stored hashed (SHA-256). Self-hosted cookie: `jr_session`, HttpOnly, SameSite=Strict. SaaS: `__Host-jr_session` (AUTH review F-7), HttpOnly, always Secure, SameSite=Lax (so links in digest emails open signed in), with CSRF tokens (`__Host-jr_csrf`) still required on every unsafe method |
 | Lifetimes | Idle 7 days, absolute 30 days; rotation on sign-in, privilege change and every 24 h |
 | Revocation | Password reset/change revokes all other sessions; user can revoke any session (PRD-AUTH-007) |
 | CSRF | Double-submit token header `X-CSRF-Token` + `Origin`/`Sec-Fetch-Site` check on every unsafe method (existing pattern kept) |

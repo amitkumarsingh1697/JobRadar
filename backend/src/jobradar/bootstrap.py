@@ -17,7 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.apply_assist import ApplyAssistService
-from jobradar.application.auth import AuthService, ensure_owner
+from jobradar.application.auth import AuthService, DbFailureLimiter, ensure_owner
 from jobradar.application.backups import BackupService
 from jobradar.application.catalog import CatalogService
 from jobradar.application.discovery import DiscoveryService
@@ -149,7 +149,12 @@ def build_services(settings: Settings | None = None) -> Services:
         return load_data_key(settings.data_dir, raw or None)
 
     tracker = TrackerService(sessions)
-    auth = AuthService(sessions)
+    # Self-hosted: one process, in-memory limiter. SaaS: shared, per account and IP prefix.
+    auth = AuthService(
+        sessions,
+        limiter=None if self_hosted else DbFailureLimiter(sessions),
+        saas=not self_hosted,
+    )
     # One owner in both modes for now: SaaS accounts (MultiUserIdentity) arrive in V2-1
     # and SaaS mode is refused at start-up until then (config/validation.py).
     identity: IdentityProvider = OwnerIdentity(auth)

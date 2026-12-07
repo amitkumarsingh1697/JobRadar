@@ -86,6 +86,11 @@ class Settings(BaseSettings):
         default="",
         description="Extra browser origin allowed for writes (e.g. a Tailscale https URL).",
     )
+    trusted_proxies: str = Field(
+        default="",
+        description="Reverse proxies (IPs or CIDRs, comma-separated) whose X-Forwarded-For "
+        "is trusted for the client address. Empty: trust none.",
+    )
     cookie_secure: bool | None = Field(
         default=None,
         description="Secure cookies. Default: on, except plain http on this machine.",
