@@ -143,3 +143,19 @@ All three were rerun in both modes: 43 passed each.
 | Backup tests: `pg_dump` refused (`query would be affected by row-level security policy`) | Forced RLS binds the tables' owner, and `pg_dump` turns row security off for it | RLS enabled, not forced; SaaS connects as a non-owner role (DATABASE_MIGRATIONS §9, M1.4a) |
 | 349 errors after `test_migration_round_trip` | The scope cached "`app_user` exists" per pooled connection; after a downgrade to base the fallback query failed | Checked on every unscoped transaction (one catalog lookup) |
 | Retention and migration tests | Seeded a `web_session` without a user; asserted head `0012` | Seed the owner; assert the current head |
+
+## M1.4b — 7 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff (`src tests migrations`), format, mypy strict, import-linter, `alembic check` | Pass | Plus a script comparing every constraint and index name in the database with the models: identical |
+| pytest, `JR_MODE=self_hosted` | **1,242 passed**, 0 failed | 252 s |
+| pytest, `JR_MODE=saas` | **1,242 passed**, 0 failed | 233 s, run after the first leg |
+| New in `test_migrations_v2.py` | 2 tests (+ Telegram ownership in the upgrade test) | 0010 seed with a linked Telegram chat → real backup → upgrade: `db verify-v2` all pass; a deleted schedule and a changed hash are caught; no baseline backup fails |
+| Rehearsal, 20k synthetic database, Mac path | Pass | At 0012: `backup create`, `backup verify` (restore test passed), `db upgrade` 0012 → 0014 in 1.7 s, `db verify-v2` "Upgrade verified." (10 tables, none smaller), `doctor` schema 0014; downgrade to 0012 0.8 s, re-upgrade 0.9 s |
+
+### Failures and fixes during M1.4b
+
+| Failure | Root cause | Fix |
+|---|---|---|
+| 8 tests after the rename | Raw SQL in tests and the synthetic builder named old tables; backup manifests counted `company`; `USER_OWNED` still listed `company_score`; a seed row missed a NOT NULL default | Tests use the new names; backups count `employer` (and `company` on older schemas); constant fixed |

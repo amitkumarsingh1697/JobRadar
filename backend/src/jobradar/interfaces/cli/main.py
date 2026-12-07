@@ -22,6 +22,7 @@ from jobradar.application.dto import RunView
 from jobradar.application.errors import AppError
 from jobradar.application.exports import ExportFilters
 from jobradar.application.probe import write_report
+from jobradar.application.upgrade_checks import FAIL, PASS
 from jobradar.bootstrap import Services, services
 from jobradar.config.brand import brand_from
 from jobradar.config.settings import get_settings
@@ -172,6 +173,22 @@ def db_upgrade(
     command.upgrade(cfg, "head")
     services().sources.sync_registry()
     typer.echo("Database is at the latest migration; sources synced.")
+
+
+@db_app.command("verify-v2")
+def db_verify_v2() -> None:
+    """Check that the v2 upgrade lost nothing (DATABASE_MIGRATIONS §6). Read-only.
+
+    Compares row counts with the newest backup taken before the upgrade, and checks
+    ownership, the Telegram link and the owner's sign-in.
+    """
+    checks = services().upgrade_checks.run()
+    for check in checks:
+        colour = {PASS: typer.colors.GREEN, FAIL: typer.colors.RED}.get(check.result)
+        typer.secho(f"{check.name:<17} {check.result:<19} {check.detail}", fg=colour)
+    if any(c.result == FAIL for c in checks):
+        raise typer.Exit(code=1)
+    typer.echo("Upgrade verified.")
 
 
 # ---------------------------------------------------------------- sources

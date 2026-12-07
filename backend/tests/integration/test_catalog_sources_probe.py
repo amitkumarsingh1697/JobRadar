@@ -58,7 +58,7 @@ def test_sql_metacharacters_in_names_are_stored_as_data(sessions: sessionmaker[S
     catalog.add_company(ACTOR, name)
     with sessions() as s:
         assert s.scalar(select(Company.name).where(Company.name == name)) == name
-        assert s.scalar(text("SELECT to_regclass('public.company') IS NOT NULL")) is True
+        assert s.scalar(text("SELECT to_regclass('public.employer') IS NOT NULL")) is True
 
 
 def test_board_cannot_be_claimed_by_two_companies(sessions: sessionmaker[Session]) -> None:
@@ -151,7 +151,7 @@ def test_migration_round_trip(alembic_config, sessions: sessionmaker[Session]) -
     command.upgrade(alembic_config, "head")
     with sessions() as s:
         assert (
-            s.scalar(text("SELECT status FROM company WHERE normalized_name='cloudsufi'"))
+            s.scalar(text("SELECT status FROM employer WHERE normalized_name='cloudsufi'"))
             == "blocked"
         )
         defaults = s.execute(text("SELECT name, kind, cron, enabled FROM schedule ORDER BY name"))

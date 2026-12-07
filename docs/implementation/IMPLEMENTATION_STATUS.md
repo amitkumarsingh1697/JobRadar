@@ -9,7 +9,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | Milestone | Phase | Objective | Status |
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
-| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1, M1.2, M1.3 and M1.4a complete (§4–§6, §6a); M1.4b and M1.5 planned (§7) |
+| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1–M1.4 complete (§4–§6b); M1.5 planned (§7) |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | Not started |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
@@ -165,11 +165,36 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | D Documentation | Pass | DATABASE_MIGRATIONS §9, runbook M1.4a row, status, traceability, test report, known issues KI-9/KI-10, changelog |
 | E Operational | Pass | Mac connects as the container superuser, so RLS is inert there and the edition behaves as before; backup guard applies; rollback = previous commit + `alembic downgrade 0012` |
 
+## 6b. M1.4b — Target vocabulary (migration 0014) and `db verify-v2`
+
+| | |
+|---|---|
+| Objective | Rename tables to the target vocabulary once (ADR-V2-019), give the Telegram account an owner, and give the operator one command that proves an upgrade lost nothing (DATABASE_MIGRATIONS §6) |
+| Backlog items | EB-015 (Done: 0011–0014 and `db verify-v2`), EB-018 (In Progress: Mac upgrade) |
+| Implemented | 0014 renames 15 tables (`company*` → `employer*`, `company_board` → `employer_source`, `source` → `source_provider`, `source_observation` → `job_source_record`, `source_job_identity` → `job_source_identity`, `telegram_link` → `telegram_account`, `telegram_pairing` → `telegram_link_token`, `web_session` → `user_session`) and every constraint, index and sequence named after them. `telegram_account.user_id` (the Telegram id) becomes `telegram_user_id`; a new `user_id` names the owner (backfilled, required, FK, index, RLS); one active link per user and per Telegram account. `jobradar db verify-v2`: schema at head, row conservation against the newest backup from before the upgrade (counts may grow, never shrink), ownership, Telegram link kept and owned, owner hash identical; checks for 0015/0016 report "not yet applicable". Backup manifests count `employer` (and `company` on older schemas) |
+| Deviations | Python class and column names keep the old words for now (`Company`, `company_id`): only table, constraint and index names changed. Renaming identifiers across ~100 files is a mechanical risk with no user value; classes and columns move to the new vocabulary as M2/M3 rewrite each module. Public API, CLI, bot and UI wording unchanged |
+| Files changed | `migrations/versions/20261207_0014_target_vocabulary.py` (new); `infrastructure/db/models.py`; `application/upgrade_checks.py` (new), `backups.py`, `telegram.py`; `bootstrap.py`; `interfaces/cli/main.py` (`db verify-v2`); tests (renamed tables in raw SQL, `test_migrations_v2.py` +2 tests and Telegram ownership), synthetic builder |
+| Database changes | 0014: renames only (metadata), plus the Telegram owner column. Reversible (tested) |
+| API changes | None |
+| Tests | 1,242 passed in each mode |
+| Rehearsal | 20k synthetic database taken back to 0012 (the Mac's schema), then exactly the Mac's steps: `backup create`, `backup verify` (restore test passed), `db upgrade` 0012 → 0014 in 1.7 s including the source sync, `db verify-v2` all pass ("10 tables, none smaller"), `doctor`: schema 0014, Data isolation skipped. Downgrade 0014 → 0012 in 0.8 s, re-upgrade 0.9 s, verify-v2 passes again |
+| Remaining | Mac upgrade 0012 → 0014 with a verified backup and `db verify-v2` (needs Amit's go), then 48 h observation |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | TC-MIG-01/03/04 extended to 0014 (renamed tables identical, linked chat kept and owned); `db verify-v2` passes and catches a lost row and a changed hash |
+| B Quality | Pass | Lint, format, mypy strict, import contracts; `alembic check` clean; every constraint and index name in the database equals the model's |
+| C Security | Pass | `telegram_account` is user-owned with RLS; one Telegram account links to one user at a time |
+| D Documentation | Pass | DATABASE_MIGRATIONS §9, runbook M1.4 row, status, traceability, test report, changelog |
+| E Operational | Pass | Same upgrade path as the Mac rehearsed end to end; rollback = previous commit + `alembic downgrade 0012` (tested) or the pre-upgrade backup |
+
 ## 7. Plan for the rest of M1 (V2-1)
 
 | Step | Scope | Database |
 |---|---|---|
 | M1.3 | Identity foundation: `app_user`, identities, sessions moved to users, consents, audit extension; the owner becomes user 1 (EB-015) | 0011, 0012 (expand) |
 | M1.4a | Done (§6a): scope plumbing, required `user_id`, per-user uniques, RLS (EB-015, EB-016, EB-018) | 0013 |
-| M1.4b | ADR-V2-019 renames, `db verify-v2`; rehearsal on the synthetic 20k database; Mac upgrade with a verified backup and 48 h observation | 0014 |
+| M1.4b | Done (§6b): ADR-V2-019 renames, Telegram account owner, `db verify-v2`. Mac upgrade 0012 → 0014 with a verified backup and 48 h observation waits for Amit's go | 0014 |
 | M1.5 | SaaS registration, verification, reset and sessions behind `JR_MODE=saas`, after closing review findings F-4..F-7 (EB-017) | Within 0011 tables |

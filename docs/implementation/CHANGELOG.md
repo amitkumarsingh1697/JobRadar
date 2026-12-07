@@ -2,6 +2,17 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M1.4b — Target vocabulary and upgrade check (7 Dec 2026)
+
+### Database
+- Migration 0014 renames tables to the target vocabulary (employers, sources, Telegram account, user sessions) with their constraints and indexes. The linked Telegram account now names its owner. Reversible.
+
+### Added
+- `jobradar db verify-v2`: after an upgrade, proves no rows were lost (against the pre-upgrade backup), every personal row has an owner, the Telegram link is kept and the owner's password is unchanged.
+
+### Unchanged
+- Every screen, command, bot reply and API response.
+
 ## M1.4a — Per-user isolation (7 Dec 2026)
 
 ### Database

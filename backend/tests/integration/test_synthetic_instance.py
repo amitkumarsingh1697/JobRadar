@@ -20,7 +20,7 @@ def test_builds_live_looking_synthetic_data(sessions: sessionmaker[Session], mig
     assert c["dedupe_candidate"] > 0 and c["preference_revision"] >= 2
     with sessions() as s:
         assert s.scalar(text("SELECT count(*) FROM job WHERE is_fixture")) == 0
-        names = set(s.scalars(text("SELECT name FROM company WHERE name <> 'CLOUDSUFI'")))
+        names = set(s.scalars(text("SELECT name FROM employer WHERE name <> 'CLOUDSUFI'")))
         urls = set(
             s.scalars(
                 text(

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import shutil
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,18 +24,25 @@ from jobradar import bootstrap
 from jobradar.application.actor import Actor
 from jobradar.application.auth import AuthService, hash_password, owner_user_id
 from jobradar.application.backups import BackupInfo, BackupService
+from jobradar.application.upgrade_checks import UpgradeChecks
 from jobradar.config.settings import Settings
+from jobradar.infrastructure.crypto import DataKey
+from jobradar.infrastructure.pgtools import PgTools
 from jobradar.interfaces.cli import main as cli_main
 
 pytestmark = pytest.mark.integration
 CLI = Actor.cli()
-HEAD = "0013"
+HEAD = "0014"
 PASSWORD = "correct horse battery"
-USER_OWNED = (
+USER_OWNED = (  # at head (0014 names)
     "preference_revision", "profile_revision", "claim", "material", "material_claim_ref",
-    "artifact", "export", "company_score", "application", "application_event",
-    "notification", "telegram_pairing", "gmail_account", "email_message", "apply_assist_run",
+    "artifact", "export", "employer_score", "application", "application_event",
+    "notification", "telegram_link_token", "telegram_account", "gmail_account",
+    "email_message", "apply_assist_run",
 )  # fmt: skip
+# ADR-V2-019 renames (0014) of the checked tables.
+AT_HEAD = {"web_session": "user_session", "company": "employer",
+           "company_decision": "employer_decision", "source": "source_provider"}  # fmt: skip
 # Tables that exist at 0010 and whose content must survive an upgrade and a downgrade.
 CHECKED = ("owner_account", "web_session", "company", "company_decision", "audit_event",
            "schedule", "source")  # fmt: skip
@@ -87,12 +95,20 @@ def _seed_0010(sessions: sessionmaker[Session], hashed: str) -> None:
                 ),
                 {"k": kind},
             )
+        s.execute(
+            text(
+                "INSERT INTO telegram_link (id, user_id, chat_id, name, delivery) "
+                "VALUES (gen_random_uuid(), 7770001, 7770002, 'Amit', 'ok')"
+            )
+        )
 
 
-def _checksums(sessions: sessionmaker[Session], columns_at_0010: bool = True) -> dict[str, str]:
+def _checksums(sessions: sessionmaker[Session], *, at_head: bool = False) -> dict[str, str]:
+    """Content hashes of the checked tables, keyed by their 0010 names."""
     out = {}
     with sessions() as s:
-        for table in CHECKED:
+        for name in CHECKED:
+            table = AT_HEAD.get(name, name) if at_head else name
             cols = s.scalars(
                 text(
                     "SELECT column_name FROM information_schema.columns WHERE table_name = :t "
@@ -104,7 +120,7 @@ def _checksums(sessions: sessionmaker[Session], columns_at_0010: bool = True) ->
             select_list = ", ".join(f'"{c}"' for c in cols)
             query = f'SELECT {select_list} FROM "{table}" ORDER BY {select_list}'  # noqa: S608
             rows = s.execute(text(query)).all()
-            out[table] = hashlib.sha256(repr([tuple(r) for r in rows]).encode()).hexdigest()
+            out[name] = hashlib.sha256(repr([tuple(r) for r in rows]).encode()).hexdigest()
     return out
 
 
@@ -132,9 +148,14 @@ def test_upgrade_makes_the_owner_user_one_and_keeps_everything(
         ).one()
         assert identity == ("password", "amit@localhost", hashed)  # TC-MIG-02: same hash
         assert (
-            s.scalar(text("SELECT count(*) FROM web_session WHERE user_id = :u"), {"u": uid}) == 3
+            s.scalar(text("SELECT count(*) FROM user_session WHERE user_id = :u"), {"u": uid}) == 3
         )
-        decisions = dict(s.execute(text("SELECT actor_kind, user_id FROM company_decision")).all())
+        decisions = dict(s.execute(text("SELECT actor_kind, user_id FROM employer_decision")).all())
+        # The linked chat before the upgrade is still the linked chat, now owned by the user.
+        link = s.execute(
+            text("SELECT telegram_user_id, chat_id, user_id, unlinked_at FROM telegram_account")
+        ).one()
+        assert link == (7770001, 7770002, uid, None)
         assert decisions == {"web": uid, "system": None}
         audit = dict(s.execute(text("SELECT actor_kind, actor_user_id FROM audit_event")).all())
         assert audit["cli"] == uid and audit["system"] is None
@@ -142,7 +163,7 @@ def test_upgrade_makes_the_owner_user_one_and_keeps_everything(
             query = f'SELECT count(*) FROM "{table}" WHERE user_id IS NULL'  # noqa: S608
             missing = s.scalar(text(query))
             assert missing == 0, table
-    assert _checksums(sessions) == before  # TC-MIG-01: nothing existing changed
+    assert _checksums(sessions, at_head=True) == before  # TC-MIG-01: nothing existing changed
 
     # TC-MIG-03: down to 0010 restores shape and data exactly, and up again works.
     command.downgrade(at_0010, "0010")
@@ -150,7 +171,7 @@ def test_upgrade_makes_the_owner_user_one_and_keeps_everything(
         assert s.scalar(text("SELECT to_regclass('public.app_user')")) is None
     assert _checksums(sessions) == before
     command.upgrade(at_0010, "head")
-    assert _checksums(sessions) == before
+    assert _checksums(sessions, at_head=True) == before
 
 
 def test_owner_signs_in_as_before_and_sessions_carry_the_user(
@@ -289,3 +310,43 @@ def test_backup_audit_works_on_the_previous_schema(
         audit.record_any_schema(s, CLI, "backup.verified", "backup", "b1", problems=0)
     with sessions() as s:
         assert s.scalar(text("SELECT target_id FROM audit_event WHERE action='backup.verified'"))
+
+
+@pytest.mark.skipif(shutil.which("pg_dump") is None, reason="pg_dump not installed")
+def test_verify_v2_passes_after_the_upgrade_and_catches_lost_rows(
+    at_0010: Config, sessions: sessionmaker[Session], migrated: str, tmp_path: Path
+) -> None:  # TC-MIG-04: DATABASE_MIGRATIONS §6
+    hashed = hash_password(PASSWORD)
+    _seed_0010(sessions, hashed)
+    backups = BackupService(sessions, migrated, tmp_path, lambda: DataKey(b"v" * 32), PgTools())
+    before = backups.create(CLI)  # the backup the upgrade insists on, at 0010
+    assert before.tables["company"] >= 1
+    command.upgrade(at_0010, "head")
+
+    checks = UpgradeChecks(
+        sessions, expected_head=lambda: HEAD, baseline=lambda: backups.counts_before(HEAD)
+    )
+    results = {c.name: c for c in checks.run()}
+    failed = [c for c in results.values() if c.result == "fail"]
+    assert failed == []
+    assert results["Row conservation"].result == "pass"
+    assert before.name in results["Row conservation"].detail
+    assert "owned by the owner" in results["Telegram"].detail
+    assert results["Sign-in"].detail == "owner password hash identical"
+    assert results["Job and match"].result == "not yet applicable"
+
+    with sessions.begin() as s:  # a lost row and a changed hash are caught
+        s.execute(text("DELETE FROM schedule"))
+        s.execute(text("UPDATE user_identity SET password_hash = 'x'"))
+    results = {c.name: c for c in checks.run()}
+    assert results["Row conservation"].result == "fail"
+    assert "schedule" in results["Row conservation"].detail
+    assert results["Sign-in"].result == "fail"
+
+
+def test_verify_v2_without_a_baseline_backup_fails(sessions: sessionmaker[Session]) -> None:
+    checks = UpgradeChecks(sessions, expected_head=lambda: HEAD, baseline=lambda: None)
+    rows = {c.name: c for c in checks.run()}
+    assert rows["Row conservation"].result == "fail"
+    assert rows["Schema"].result == "pass"
+    assert rows["Ownership"].result == "pass"

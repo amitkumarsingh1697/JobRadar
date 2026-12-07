@@ -313,7 +313,7 @@ def build(url: str, *, jobs: int, seed: int = 20261206, migrate: bool = True) ->
         summary.applications += 1
 
     with sessions() as s:
-        for table in ("company", "job", "source_job_identity", "source_observation", "job_score",
+        for table in ("employer", "job", "job_source_identity", "job_source_record", "job_score",
                       "verification_check", "application", "application_event", "run",
                       "raw_payload", "preference_revision", "audit_event", "dedupe_candidate"):  # fmt: skip
             summary.counts[table] = int(s.scalar(text(f'SELECT count(*) FROM "{table}"')) or 0)  # noqa: S608 (fixed names)
