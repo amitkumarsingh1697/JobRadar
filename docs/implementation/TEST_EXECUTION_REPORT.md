@@ -245,6 +245,17 @@ All three were rerun in both modes: 43 passed each.
 | New: `integration/test_job_match_lifecycle.py` | 5 tests | Lifecycle follows v1 verification with events and reopen count; unrelated updates record nothing; an explicit lifecycle wins; evaluation writes each user's own match; skip/unskip and re-evaluation keep user state; backfill mapping, `verify-v2` checks (pass, then drift caught), downgrade |
 | Rehearsal on the 20k synthetic instance | Pass | 0016a → 0016b in 3.6 s; all checks pass; down and up |
 
+## M2.3b — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,447 passed** | |
+| pytest, `JR_MODE=saas` | **1,446 passed**, 1 skipped | |
+| New: `unit/test_source_runs.py` | 16 tests | Error classes (§13), succeeded/partial/suspect_empty (J-2), health ladder and events |
+| New: `integration/test_source_runs.py` | 7 tests | Succeeded run and board health (TC-SRC-03); 10 → 1 is suspect and records no absence (TC-SRC-04); 10 → 7 counts 3 absent; 404 ×3 → failing, 429 → rate_limited, success → recovered (TC-SRC-05); overlap skip; aborted run closes its source runs; retention keeps the last good run |
+| Rehearsal on the 20k synthetic instance | Pass | 0016c → 0016d in 0.8 s; down and up |
+
 ## M2.3a — 8 Dec 2026
 
 | Test | Result | Notes |

@@ -10,7 +10,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
-| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12) and M2.3a (§13) complete; plan §9 |
+| M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13) and M2.3b (§14) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
@@ -298,7 +298,8 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 | M2.2a | Done (§11): `application` keyed per user, per-user idempotency keys (closes the KI-10 tracking collision) | 0016a (expand) |
 | M2.2b | Done (§12): job lifecycle with events and reopen counts, the J-1/J-2 state machine, and the per-user `job_match` (backfilled, dual-written). `application` stage/outcome and moving reads to `job_match` follow with the SPA and API v2 work (M4) | 0016b (expand) |
 | M2.3a | Done (§13): durable PostgreSQL task queue with leases, retries and reclaim; owner requests moved onto it; per-host spacing shared through the database (EB-022, AT-29, AT-30) | 0016c (`task`, `host_rate`) |
-| M2.3b | Collection as tasks: `source_run` per employer source with fetch outcomes, J-2 suspect-empty detection, `source_health_event`, lifecycle written through `domain/lifecycle.transition` | 0016d (`source_run`, `source_health_event`) |
+| M2.3b | Done (§14): a `source_run` per company board per collection with the CANONICAL §12 outcome and §13 error class, J-2 suspect-empty detection guarding absence evidence, board health and `source_health_event` | 0016d (`source_run`, `source_health_event`) |
+| M2.3c | Collection as `collect` tasks per employer source (due by `next_due_at`), processing as `process` tasks, lifecycle written through `domain/lifecycle.transition` instead of the 0016b trigger | None planned |
 | M2.4 | Location, remote scope and compensation parsing with FX (EB-024) | 0017 |
 | M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
 
@@ -403,3 +404,28 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | Payloads hold ids only (size-capped); tasks run in the requesting user's scope; errors are redacted before they are stored |
 | D Documentation | Pass | Status, traceability, test report, changelog, runbook |
 | E Operational | Pass | Same lanes and behaviour for the owner; the Mac needs migration 0016c (new tables only) |
+
+## 14. M2.3b — Source runs and board health (migration 0016d)
+
+| | |
+|---|---|
+| Objective | Know, per company board, whether each collection was complete; never treat a suspicious or partial fetch as proof that jobs closed (CANONICAL §12/§13, J-1, J-2) |
+| Backlog items | EB-023 (In Progress), EB-022 (In Progress: collection onto the queue is M2.3c) |
+| Implemented | Migration 0016d: `source_run` (status, counts, previous count, last HTTP status, error class, adapter version, duration; `ux_source_run_active` allows one open run per board), `source_health_event`, and on `employer_source` the last attempt, last success, last complete success, consecutive failures, health, parser version and last good run. `domain/source_runs.py`: `fetch_failure` (429 → rate_limited, 401/403 → blocked, 404 → `http_404_board`, 5xx, timeouts...), `settle` (parse errors or > 20 % rejects → partial; J-2 collapse → suspect_empty), `next_health` (degraded on the first bad run, failing after 3, recovered on success; one event per change, one per suspect or partial run). The pipeline opens a `source_run` per catalog board before fetching (a board another run holds is skipped), records pages, requests and per-board record counts, settles each after parsing, and runs absence checks only for boards whose run `succeeded`; `absent_jobs` is counted per board. A failed or cancelled run closes its open source runs, and so does stale-run recovery. Retention: source runs 180 days (a board's last good run is kept), health events 1 year |
+| Deviations | (1) `source_run.run_id` (not in DATA_MODEL) links the v1 pipeline run, because collection still runs inside it until M2.3c; `task_id` stays empty until then. (2) `previous_count` (not in DATA_MODEL) stores the J-2 baseline used. (3) The J-2 baseline is the last succeeded run's record count, falling back to the board's `last_job_count` from discovery. (4) `new_jobs`, `updated_jobs`, `unchanged_jobs` stay 0: persistence does not know the board yet; M2.3c fills them. (5) Lifecycle still comes from the 0016b trigger; a suspect or partial run now simply records no absence. (6) Aggregator feeds (RemoteOK etc.) have no employer source, so they keep only `run_source` |
+| Files changed | `migrations/versions/20261208_0016d_source_runs.py`, `domain/source_runs.py`, `application/{runs,retention}.py`, `infrastructure/db/models.py`, `infrastructure/sources/base.py` (`BoardRef.source_id`); tests `unit/test_source_runs.py` (16), `integration/test_source_runs.py` (7), `test_migrations_v2.py` |
+| Database changes | 0016d (expand, reversible; new tables and nullable or defaulted columns) |
+| API changes | None |
+| Tests | Self-hosted 1,447 passed; SaaS 1,446 passed, 1 skipped |
+| Rehearsal | 20k synthetic instance: 0016c → 0016d in 0.8 s; down and up; `alembic check` clean |
+| Remaining | M2.3c: collection and processing as queue tasks, scheduler from `next_due_at`, lifecycle transitions in code; admin views of runs and events in M2.5 |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | TC-SRC-03..05, J-1 (a plausible drop counts absences), J-2 (a collapse records none), overlap skip, abort closes source runs, retention keeps the last good run |
+| B Quality | Pass | ruff, mypy strict, import contracts, `alembic check`; both suites |
+| C Security | Pass | Error details are redacted and capped at 500 characters; platform tables hold no user data |
+| D Documentation | Pass | Status, traceability, test report, changelog, runbook |
+| E Operational | Pass | Same boards collected; fewer false closures when a board misbehaves. The Mac needs 0016c + 0016d (new tables and columns only) |

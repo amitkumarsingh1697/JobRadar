@@ -58,6 +58,7 @@ class BoardRef:
     company_id: str
     company_name: str
     board_token: str
+    source_id: str | None = None  # employer_source.id, when collected from the catalog
 
 
 @dataclass(frozen=True, slots=True)

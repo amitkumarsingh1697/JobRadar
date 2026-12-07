@@ -2,6 +2,17 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M2.3b — Source runs and board health (8 Dec 2026)
+
+### Database
+- Migration 0016d: a record of every company-board collection, source health events, and health columns on each board. New tables and columns only. Reversible.
+
+### Changed
+- Each run records, per company board, whether the fetch was complete, how many jobs it held and why it failed (rate limited, blocked, board gone, server error, timeout).
+- A board whose job count suddenly collapses (for example 10 → 1, or 5 or more → 0) is marked "suspect empty", and its missing jobs are not counted as closed. Partial or unparseable fetches never close jobs either.
+- Boards carry a health (ok, degraded, failing) with an event when it changes.
+- Source runs are purged after 180 days (each board's last good one is kept), health events after a year.
+
 ## M2.3a — Durable task queue (8 Dec 2026)
 
 ### Database

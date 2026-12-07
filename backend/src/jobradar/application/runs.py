@@ -58,6 +58,7 @@ from jobradar.domain.source_policy import (
     provider_verdict,
     source_verdict,
 )
+from jobradar.domain.source_runs import RunStatus, fetch_failure, next_health, settle
 from jobradar.domain.text import normalize_company_name, normalize_title
 from jobradar.domain.urls import canonical_url, detect_ats, url_hash
 from jobradar.domain.verification import (
@@ -79,8 +80,10 @@ from jobradar.infrastructure.db.models import (
     RunSource,
     RunStage,
     Source,
+    SourceHealthEvent,
     SourceJobIdentity,
     SourceObservation,
+    SourceRun,
     VerificationCheck,
 )
 from jobradar.infrastructure.db.scope import mine as owned_by_scope
@@ -114,6 +117,26 @@ FixtureLoader = Callable[[str], list[RawPayload]]
 
 
 @dataclass(slots=True)
+class _BoardFetch:
+    """One board's collection inside a run; becomes its ``source_run`` row."""
+
+    source_run_id: uuid.UUID
+    ok: bool = False
+    pages: int = 0
+    requests: int = 0
+    http_status: int | None = None
+    status: RunStatus = RunStatus.RUNNING
+    error_kind: str | None = None
+    error_detail: str | None = None
+    duration_ms: int = 0
+    records: int = 0
+    valid: int = 0
+    rejected: int = 0
+    parse_errors: int = 0
+    absent: int = 0
+
+
+@dataclass(slots=True)
 class _SourceOutcome:
     key: str
     adapter_version: str
@@ -132,6 +155,7 @@ class _SourceOutcome:
     kind: str = "board"
     job_ids: list[uuid.UUID] = field(default_factory=list)
     ok_boards: list[BoardRef] = field(default_factory=list)
+    boards: dict[BoardRef, _BoardFetch] = field(default_factory=dict)
 
 
 def _now() -> datetime:
@@ -249,6 +273,7 @@ class RunService:
                 return self._finish(rid, outcomes, started, cancelled=True)
             self._stage_raw_store(rid, outcomes)
             self._stage_normalize(rid, outcomes)
+            self._settle_source_runs(outcomes)
             self._stage_dedupe_persist(rid, outcomes, is_fixture=fixture_loader is not None)
             self._stage_verify(rid, outcomes)
             self._stage_evaluate(rid, outcomes)
@@ -273,6 +298,7 @@ class RunService:
                     .where(RunStage.run_id == rid, RunStage.status.in_(("pending", "running")))
                     .values(status="failed", error="run aborted")
                 )
+                _close_open_source_runs(session, rid, RunStatus.FAILED, "run aborted")
             raise
 
     # ------------------------------------------------------------------ stages
@@ -323,6 +349,7 @@ class RunService:
                 out = by_key[adapter.key]
                 out.payloads = fixture_loader(adapter.key)
         else:
+            plans = self._open_source_runs(rid, plans, by_key)
             asyncio.run(self._fetch_all(plans, by_key))
         self._heartbeat(rid)
         counts = {o.key: o.status if o.status != "attempted" else len(o.payloads) for o in outcomes}
@@ -344,17 +371,31 @@ class RunService:
                         [[b] for b in boards] if adapter.kind == SourceKind.ATS else [[]]
                     )
                     for target in targets:
+                        board = out.boards.get(target[0]) if target else None
+                        b0 = time.monotonic()
                         try:
-                            out.payloads.extend(await adapter.fetch(fetcher, target))
+                            pages = await adapter.fetch(fetcher, target)
+                            out.payloads.extend(pages)
                             out.requests += 1
                             out.ok_boards.extend(target)
+                            if board is not None:
+                                board.ok, board.pages, board.http_status = True, len(pages), 200
                         except FetchError as exc:
                             out.requests += 1
-                            if isinstance(exc, HTTPStatusError) and exc.status == 429:
+                            status = exc.status if isinstance(exc, HTTPStatusError) else None
+                            if status == 429:
                                 out.rate_limited = True
                             label = target[0].board_token if target else adapter.key
                             errors.append(f"{label}: {exc.kind}: {redact(str(exc))}")
                             out.error_kind = exc.kind
+                            if board is not None:
+                                failure = fetch_failure(exc.kind, status)
+                                board.status, board.error_kind = failure.status, failure.error_kind
+                                board.http_status = status
+                                board.error_detail = redact(str(exc))[:500]
+                        if board is not None:
+                            board.requests += 1
+                            board.duration_ms = int((time.monotonic() - b0) * 1000)
                     out.duration_ms = int((time.monotonic() - t0) * 1000)
                     if errors:
                         out.error_detail = "; ".join(errors)[:2000]
@@ -397,6 +438,7 @@ class RunService:
         for out in outcomes:
             adapter = self._adapters[out.key]
             for payload in out.payloads:
+                board = out.boards.get(payload.board) if payload.board else None
                 try:
                     parsed = adapter.parse(payload)
                 except Exception as exc:  # a bad payload must not abort the run
@@ -404,9 +446,15 @@ class RunService:
                         RejectedRecord(out.key, None, f"parse error: {type(exc).__name__}")
                     )
                     out.error_kind = out.error_kind or "parse_error"
+                    if board is not None:
+                        board.parse_errors += 1
                     continue
                 out.jobs.extend(parsed.jobs)
                 out.rejected.extend(parsed.rejected)
+                if board is not None:
+                    board.valid += len(parsed.jobs)
+                    board.rejected += len(parsed.rejected)
+                    board.records += len(parsed.jobs) + len(parsed.rejected)
             if out.status == "attempted":
                 out.status = "succeeded" if out.jobs else ("failed" if out.error_kind else "empty")
         counts = {o.key: {"normalized": len(o.jobs), "rejected": len(o.rejected)} for o in outcomes}
@@ -477,6 +525,9 @@ class RunService:
             if out.kind != SourceKind.ATS.value or out.error_kind == "parse_error":
                 continue  # a parse problem could make open jobs look absent
             for board in out.ok_boards:
+                fetch = out.boards.get(board)
+                if fetch is not None and fetch.status != RunStatus.SUCCEEDED:
+                    continue  # J-1/J-2: only a complete, plausible fetch is absence evidence
                 with transaction(self._sessions) as session:
                     missing = session.scalars(
                         select(Job)
@@ -489,6 +540,13 @@ class RunService:
                         )
                         .with_for_update()
                     ).all()
+                    if fetch is not None and missing:
+                        fetch.absent = len(missing)
+                        session.execute(
+                            update(SourceRun)
+                            .where(SourceRun.id == fetch.source_run_id)
+                            .values(absent_jobs=len(missing))
+                        )
                     for job in missing:
                         absent += 1
                         since = job.last_listed_at or job.first_seen_at
@@ -599,6 +657,7 @@ class RunService:
             degraded = [o for o in attempted if o.status != "failed" and o.error_detail]
             if cancelled or run.cancel_requested:
                 run.status = "cancelled"
+                _close_open_source_runs(session, rid, RunStatus.CANCELLED, None)
             elif attempted and len(failed) == len(attempted):
                 run.status = "failed"
             elif failed or degraded:
@@ -630,6 +689,127 @@ class RunService:
             )
         return self.get_run(str(rid))
 
+    # ------------------------------------------------------------ source runs
+
+    def _open_source_runs(
+        self,
+        rid: uuid.UUID,
+        plans: list[tuple[SourceAdapter, list[BoardRef]]],
+        by_key: dict[str, _SourceOutcome],
+    ) -> list[tuple[SourceAdapter, list[BoardRef]]]:
+        """Start a ``source_run`` per catalog board; skip a board another run is collecting."""
+        kept: list[tuple[SourceAdapter, list[BoardRef]]] = []
+        with transaction(self._sessions) as session:
+            for adapter, boards in plans:
+                out = by_key[adapter.key]
+                mine: list[BoardRef] = []
+                for board in boards:
+                    if board.source_id is None:
+                        mine.append(board)
+                        continue
+                    row_id = session.scalar(
+                        pg_insert(SourceRun)
+                        .values(
+                            employer_source_id=uuid.UUID(board.source_id),
+                            run_id=rid,
+                            status=RunStatus.RUNNING.value,
+                            adapter_version=adapter.version[:20],
+                        )
+                        .on_conflict_do_nothing(
+                            index_elements=["employer_source_id"],
+                            index_where=SourceRun.status.in_(("queued", "running")),
+                        )
+                        .returning(SourceRun.id)
+                    )
+                    if row_id is None:  # ux_source_run_active: already being collected
+                        continue
+                    out.boards[board] = _BoardFetch(row_id)
+                    mine.append(board)
+                if mine or not boards:
+                    kept.append((adapter, mine))
+                elif adapter.kind == SourceKind.ATS:
+                    out.status = "skipped"
+                    out.skip_reason = "every board is already being collected by another run"
+        return kept
+
+    def _settle_source_runs(self, outcomes: list[_SourceOutcome]) -> None:
+        """Close each board's ``source_run`` (J-1/J-2) and move the board's health."""
+        now = _now()
+        with transaction(self._sessions) as session:
+            for out in outcomes:
+                for ref, fetch in out.boards.items():
+                    board = session.get(CompanyBoard, uuid.UUID(ref.source_id or ""))
+                    if board is None:
+                        continue
+                    previous = self._previous_count(session, board)
+                    if fetch.ok:
+                        verdict = settle(
+                            records=fetch.records,
+                            rejected=fetch.rejected,
+                            parse_errors=fetch.parse_errors,
+                            previous=previous,
+                        )
+                        fetch.status, fetch.error_kind = verdict.status, verdict.error_kind
+                    session.execute(
+                        update(SourceRun)
+                        .where(SourceRun.id == fetch.source_run_id)
+                        .values(
+                            status=fetch.status.value,
+                            finished_at=now,
+                            pages_fetched=fetch.pages,
+                            requests=fetch.requests,
+                            fetched=fetch.records,
+                            valid=fetch.valid,
+                            rejected=fetch.rejected,
+                            previous_count=previous,
+                            http_status_last=fetch.http_status,
+                            error_kind=fetch.error_kind,
+                            error_detail=fetch.error_detail,
+                            duration_ms=fetch.duration_ms,
+                        )
+                    )
+                    board.last_attempt_at = now
+                    if fetch.status in (RunStatus.SUCCEEDED, RunStatus.PARTIAL):
+                        board.last_success_at = now
+                        board.parser_version = out.adapter_version[:20]
+                    if fetch.status == RunStatus.SUCCEEDED:
+                        board.last_complete_success_at = now
+                        board.last_good_run_id = fetch.source_run_id
+                        board.last_job_count = fetch.records
+                    change = next_health(board.health, board.consecutive_failures, fetch.status)
+                    board.health = change.health.value
+                    board.consecutive_failures = change.consecutive_failures
+                    if change.event is not None:
+                        session.add(
+                            SourceHealthEvent(
+                                employer_source_id=board.id,
+                                provider_key=board.ats,
+                                kind=change.event,
+                                source_run_id=fetch.source_run_id,
+                                detail={
+                                    "status": fetch.status.value,
+                                    "error_kind": fetch.error_kind,
+                                    "jobs": fetch.records,
+                                    "previous": previous,
+                                    "consecutive_failures": change.consecutive_failures,
+                                },
+                            )
+                        )
+
+    @staticmethod
+    def _previous_count(session: Session, board: CompanyBoard) -> int | None:
+        """J-2 baseline: the last complete fetch, else the count discovery recorded."""
+        last = session.scalar(
+            select(SourceRun.fetched)
+            .where(
+                SourceRun.employer_source_id == board.id,
+                SourceRun.status == RunStatus.SUCCEEDED.value,
+            )
+            .order_by(SourceRun.started_at.desc())
+            .limit(1)
+        )
+        return last if last is not None else board.last_job_count
+
     def _verified_boards(
         self, session: Session, permissions: dict[str, str] | None = None
     ) -> dict[str, list[BoardRef]]:
@@ -638,6 +818,7 @@ class RunService:
             permissions = dict(session.execute(select(Source.key, Source.permission_status)).all())
         rows = session.execute(
             select(
+                CompanyBoard.id,
                 CompanyBoard.ats,
                 CompanyBoard.board_token,
                 Company.id,
@@ -653,10 +834,12 @@ class RunService:
             .order_by(Company.name)
         )
         boards: dict[str, list[BoardRef]] = {}
-        for ats, token, company_id, name, status, permission in rows:
+        for source_id, ats, token, company_id, name, status, permission in rows:
             provider = permissions.get(ats, "unknown")
             if source_verdict(provider, status, permission, saas=self._saas).allowed:
-                boards.setdefault(ats, []).append(BoardRef(str(company_id), name, token))
+                boards.setdefault(ats, []).append(
+                    BoardRef(str(company_id), name, token, str(source_id))
+                )
         return boards
 
     def _quota_block(self, session: Session, adapter: SourceAdapter) -> str | None:
@@ -782,6 +965,7 @@ class RunService:
                 run.status = "failed"
                 run.finished_at = _now()
                 run.error_summary = "interrupted: the server stopped while this run was active"
+                _close_open_source_runs(session, run.id, RunStatus.FAILED, "run interrupted")
                 session.execute(
                     update(RunStage)
                     .where(RunStage.run_id == run.id, RunStage.status.in_(("pending", "running")))
@@ -1308,6 +1492,16 @@ def _record_check(
             result_state=verdict.state.value,
             evidence=verdict.evidence[:1000],
         )
+    )
+
+
+def _close_open_source_runs(
+    session: Session, rid: uuid.UUID, status: RunStatus, detail: str | None
+) -> None:
+    session.execute(
+        update(SourceRun)
+        .where(SourceRun.run_id == rid, SourceRun.status.in_(("queued", "running")))
+        .values(status=status.value, finished_at=_now(), error_detail=detail)
     )
 
 

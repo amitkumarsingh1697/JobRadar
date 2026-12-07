@@ -14,6 +14,8 @@ profile, preferences, exports, the audit trail) are kept until the owner deletes
 | Schedule events                   | 90 days                         |
 | Expired web sessions              | removed once expired            |
 | Finished background tasks         | 7 days; failed ones 30 days     |
+| Source runs                       | 180 days (a board's last good kept) |
+| Source health events              | 1 year                          |
 | Encrypted backups                 | 7 daily, 4 weekly, 6 monthly    |
 """
 
@@ -22,15 +24,18 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Executable, and_, delete, or_, update
+from sqlalchemy import Executable, and_, delete, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.infrastructure.db.models import (
+    CompanyBoard,
     EmailMessage,
     LlmCache,
     Notification,
     RawPayloadRow,
     ScheduleEvent,
+    SourceHealthEvent,
+    SourceRun,
     Task,
     TelegramPairing,
     WebSession,
@@ -39,6 +44,8 @@ from jobradar.infrastructure.db.session import transaction
 
 NOTIFICATIONS = timedelta(days=30)
 PAIRINGS = timedelta(days=7)
+SOURCE_RUNS = timedelta(days=180)
+HEALTH_EVENTS = timedelta(days=365)
 SCHEDULE_EVENTS = timedelta(days=90)
 EXCERPTS = timedelta(days=30)
 DONE = ("sent", "failed", "expired")
@@ -93,6 +100,22 @@ class RetentionService:
                             Task.finished_at < now - TASKS_FAILED,
                         ),
                     )
+                ),
+            ),
+            (
+                "source health events",
+                delete(SourceHealthEvent).where(SourceHealthEvent.at < now - HEALTH_EVENTS),
+            ),
+            (
+                "source runs",
+                delete(SourceRun).where(
+                    SourceRun.started_at < now - SOURCE_RUNS,
+                    SourceRun.status.not_in(("queued", "running")),
+                    SourceRun.id.not_in(
+                        select(CompanyBoard.last_good_run_id).where(
+                            CompanyBoard.last_good_run_id.is_not(None)
+                        )
+                    ),
                 ),
             ),
         ]
