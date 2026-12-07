@@ -222,6 +222,11 @@ class AuthService:
         self._now = now
         self._saas = saas
 
+    @property
+    def limiter(self) -> Limiter:
+        """The sign-in failure limiter, shared with SaaS account sign-in."""
+        return self._limiter
+
     def ping(self) -> bool:
         """True when the database answers (readiness check)."""
         try:
@@ -308,7 +313,6 @@ class AuthService:
             self._limiter.fail(client_key, username)
             raise NotAuthenticatedError("Sign-in failed. Check the username and password.")
         self._limiter.reset(client_key, username)
-        token = secrets.token_urlsafe(32)
         now = self._now()
         with transaction(self._sessions) as session:
             if needs_rehash(stored):
@@ -318,32 +322,9 @@ class AuthService:
                 )
             user = _sync_owner_user(session, owner_name, stored, now)
             user.last_login_at = now
-            if previous_token and len(previous_token) <= 100:
-                session.execute(
-                    update(WebSession)
-                    .where(
-                        WebSession.token_sha256 == _sha(previous_token),
-                        WebSession.revoked_at.is_(None),
-                    )
-                    .values(revoked_at=now)
-                )
-            row = WebSession(
-                token_sha256=_sha(token),
-                created_at=now,
-                last_seen_at=now,
-                expires_at=now + ABSOLUTE_TIMEOUT,
-                user_agent=(user_agent or "")[:200] or None,
-                user_id=user.id,
+            return issue_session(
+                session, user.id, now, user_agent=user_agent, previous_token=previous_token
             )
-            session.add(row)
-            session.flush()
-            audit(session, Actor(ActorKind.WEB, str(row.id)), "auth.login", "session", str(row.id))
-            view = SessionView(str(row.id), now, row.expires_at, str(user.id))
-            # Old sessions are kept 30 days after they end, then removed.
-            session.execute(
-                delete(WebSession).where(WebSession.expires_at < now - ABSOLUTE_TIMEOUT)
-            )
-        return LoginResult(token, view)
 
     def authenticate(self, token: str | None) -> SessionView:
         """The live session for a cookie value, or NotAuthenticatedError."""
@@ -393,6 +374,44 @@ def owner_user_id(session: Session) -> uuid.UUID | None:
     return session.scalar(
         select(AppUser.id).where(AppUser.role == "admin").order_by(AppUser.created_at).limit(1)
     )
+
+
+def issue_session(
+    session: Session,
+    user_id: uuid.UUID,
+    now: datetime,
+    *,
+    user_agent: str | None = None,
+    previous_token: str | None = None,
+    ip_prefix: str | None = None,
+) -> LoginResult:
+    """A new session for a user who just proved who they are (sign-in, reset).
+
+    The session the browser still held (``previous_token``) is revoked, so a sign-in
+    always leaves exactly one live session for that browser (AUTH review F-2).
+    """
+    token = secrets.token_urlsafe(32)
+    if previous_token and len(previous_token) <= 100:
+        session.execute(
+            update(WebSession)
+            .where(WebSession.token_sha256 == _sha(previous_token), WebSession.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+    row = WebSession(
+        token_sha256=_sha(token),
+        created_at=now,
+        last_seen_at=now,
+        expires_at=now + ABSOLUTE_TIMEOUT,
+        user_agent=(user_agent or "")[:200] or None,
+        user_id=user_id,
+        ip_prefix=ip_prefix,
+    )
+    session.add(row)
+    session.flush()
+    audit(session, Actor(ActorKind.WEB, str(row.id)), "auth.login", "session", str(row.id))
+    # Old sessions are kept 30 days after they end, then removed.
+    session.execute(delete(WebSession).where(WebSession.expires_at < now - ABSOLUTE_TIMEOUT))
+    return LoginResult(token, SessionView(str(row.id), now, row.expires_at, str(user_id)))
 
 
 PLACEHOLDER_OWNER_EMAIL = "owner@localhost"

@@ -9,7 +9,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | Milestone | Phase | Objective | Status |
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
-| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1–M1.4 and M1.5a complete (§4–§6c); M1.5b planned (§7) |
+| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1–M1.4, M1.5a and M1.5b complete (§4–§6d); M1.5c planned (§7). Mac at 0014a since 7 Dec 2026 |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | Not started |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
@@ -215,12 +215,38 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | D Documentation | Pass | AUTH_SECURITY_REVIEW, SECURITY_ARCHITECTURE §3.1, DATABASE_MIGRATIONS §9, `.env.example`, status, test report, changelog |
 | E Operational | Pass | Self-hosted unchanged (same cookie names, same limiter); 0014a is additive and goes with the next Mac upgrade |
 
+## 6d. M1.5b — SaaS accounts (EB-017)
+
+| | |
+|---|---|
+| Objective | Self-service accounts for the SaaS edition: sign-up, email verification, sign-in by email, password reset and change, session list and revoke, profile (PRD-AUTH-001..008) |
+| Backlog items | EB-017 (Done for the API; the SPA screens follow in M1.5c) |
+| Implemented | `application/accounts.py` `AccountService`: registration that never reveals whether an email exists (same 202, same hash work; a known address gets a "someone tried to register" mail), consents recorded per version, 256-bit single-use email tokens stored as SHA-256 (verify 24 h, reset 1 h; a new link replaces the older one), sign-in by email through the shared limiter with one failure message, reset revokes every session, change keeps the current session and ends the others, security mails, session list and revoke (F-9), profile validation (IANA timezone, ISO country, locale). Limits: 5 sign-ups an hour per network, 3 resends an hour per account, 5 reset requests an hour per network. `application/mail.py`: `Mailer` port and `OutboxMailer` (0600 JSON files in `<data>/mail_outbox`). `MultiUserIdentity`: a session counts only while its user is active or awaiting verification, so a suspended account is signed out at once. `issue_session` is shared by both sign-ins |
+| Deviations | No email provider: one needs Amit's approval (cost, and it would receive addresses). Until then SaaS staging and production refuse to start (`config check` error `mail`). Self-hosted keeps `owner_account` sign-in, so `/auth/password/change` is SaaS only for now (the owner changes the password with `jobradar auth set-password`) |
+| Files changed | `application/accounts.py`, `application/mail.py` (new), `application/auth.py` (`issue_session`, `limiter`), `application/identity.py`, `application/capabilities.py` (`account`, `accounts`), `bootstrap.py`, `config/validation.py`, `interfaces/api/app.py`; tests `integration/test_accounts.py` (new) and sign-in helpers in the API tests |
+| Database changes | None (0011 tables) |
+| API changes | Additive. SaaS only: `POST /auth/register`, `/auth/verify-email`, `/auth/verify-email/resend`, `/auth/password/forgot`, `/auth/password/reset`, `/auth/password/change`. Both editions: `GET`/`PATCH /me`, `GET /me/sessions`, `DELETE /me/sessions/{id}`. `POST /auth/session` accepts `email` as well as `username`; SaaS signs in by email. New error `410 token_expired` |
+| Tests | 1,291 passed (self-hosted); 1,290 passed and 1 skipped (SaaS; the skip is the personal-edition 404 check) |
+| Security | Enumeration-safe answers, hashed single-use tokens, links carry the token after `#` (never sent to servers or logs), rate limits, session revocation on reset/change, suspended accounts lose sessions |
+| Remaining | M1.5c: SPA sign-up, verify, reset and account screens. An approved email provider before any SaaS deployment. Unverified users must be kept from alerts, Telegram linking and reports once those exist in SaaS (PRD-AUTH-002) |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | TC-AUTH-01..09 in `test_accounts.py` (service and API) |
+| B Quality | Pass | Lint, format, mypy strict, import contracts; both suites |
+| C Security | Pass | No enumeration, token expiry/reuse/replacement, limits, revocation; F-9 closed |
+| D Documentation | Pass | Status, traceability, test report, changelog, known issues, AUTH_SECURITY_REVIEW F-9 |
+| E Operational | Pass | No migration; self-hosted sign-in, cookies and routes unchanged apart from the new `/me` routes |
+
 ## 7. Plan for the rest of M1 (V2-1)
 
 | Step | Scope | Database |
 |---|---|---|
 | M1.3 | Identity foundation: `app_user`, identities, sessions moved to users, consents, audit extension; the owner becomes user 1 (EB-015) | 0011, 0012 (expand) |
 | M1.4a | Done (§6a): scope plumbing, required `user_id`, per-user uniques, RLS (EB-015, EB-016, EB-018) | 0013 |
-| M1.4b | Done (§6b): ADR-V2-019 renames, Telegram account owner, `db verify-v2`. Mac upgrade 0012 → 0014 with a verified backup and 48 h observation waits for Amit's go | 0014 |
+| M1.4b | Done (§6b): ADR-V2-019 renames, Telegram account owner, `db verify-v2`. Mac upgraded 0012 → 0014a on 7 Dec 2026 (verified backup, `verify-v2` passed); 48 h observation | 0014 |
 | M1.5a | Done (§6c): review findings F-4..F-8 closed | 0014a |
-| M1.5b | SaaS registration, verification, reset and session management behind `JR_MODE=saas` (EB-017); email through a port with a local outbox until a provider is approved | Within 0011 tables |
+| M1.5b | Done (§6d): SaaS registration, verification, reset and session management (EB-017); local outbox until a provider is approved | None |
+| M1.5c | SPA screens: sign up, verify email, forgot/reset password, account and sessions (SaaS); Settings → Account copy per edition | None |

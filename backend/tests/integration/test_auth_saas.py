@@ -119,7 +119,7 @@ def test_saas_login_sets_cookie_attributes(saas: TestClient, api_svc: Services) 
     token = saas.get("/api/v1/auth/csrf").json()["csrf_token"]
     r = saas.post(
         "/api/v1/auth/session",
-        json={"username": "owner", "password": PHRASE},
+        json={"email": "owner@localhost", "password": PHRASE},
         headers={"Origin": SAAS_ORIGIN, "X-CSRF-Token": token},
     )
     assert r.status_code == 200

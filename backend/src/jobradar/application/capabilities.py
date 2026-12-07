@@ -28,6 +28,7 @@ from jobradar.config.settings import Mode
 API_PREFIX = "/api/v1"
 BOTH = frozenset({Mode.SELF_HOSTED, Mode.SAAS})
 PERSONAL = frozenset({Mode.SELF_HOSTED})
+SAAS_ONLY = frozenset({Mode.SAAS})
 
 
 class Layer(StrEnum):
@@ -97,6 +98,15 @@ CAPABILITIES: tuple[Capability, ...] = (
         api=("/apply-assist", "/apply-assist/{assist_id}", "/apply-assist/{assist_id}/stop",
              "/apply-assist/{assist_id}/screenshot", "/jobs/{job_id}/apply-assist"),
         telegram=("assist",),
+    ),
+    Capability(
+        "account", "Your account, profile and signed-in devices", Layer.EVERYDAY, BOTH,
+        api=("/me", "/me/sessions", "/me/sessions/{session_id}"),
+    ),
+    Capability(
+        "accounts", "Sign up, verify email and reset password", Layer.EVERYDAY, SAAS_ONLY,
+        api=("/auth/register", "/auth/verify-email", "/auth/verify-email/resend",
+             "/auth/password/forgot", "/auth/password/reset", "/auth/password/change"),
     ),
     # ---------------------------------------------------------------- operations
     Capability(
