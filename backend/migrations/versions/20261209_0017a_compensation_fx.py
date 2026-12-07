@@ -53,7 +53,10 @@ def upgrade() -> None:
         sa.Column("as_of", sa.Date(), nullable=False),
         sa.Column("source", sa.String(10), nullable=False),
         sa.Column(
-            "fetched_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "fetched_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
         sa.CheckConstraint("rate > 0", name=op.f("ck_fx_rate_rate")),
         sa.CheckConstraint(f"source IN {FX_SOURCES}", name=op.f("ck_fx_rate_source")),
@@ -87,9 +90,14 @@ def upgrade() -> None:
         sa.Column("source_text", sa.String(300), nullable=True),
         sa.Column("source_record_id", sa.UUID(), nullable=True),
         sa.Column(
-            "created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
         ),
-        sa.CheckConstraint(f"component IN {COMPONENTS}", name=op.f("ck_job_compensation_component")),
+        sa.CheckConstraint(
+            f"component IN {COMPONENTS}", name=op.f("ck_job_compensation_component")
+        ),
         sa.CheckConstraint(
             f"disclosure_type IN {DISCLOSURES}", name=op.f("ck_job_compensation_disclosure_type")
         ),
