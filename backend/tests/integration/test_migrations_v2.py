@@ -28,6 +28,7 @@ from jobradar.interfaces.cli import main as cli_main
 
 pytestmark = pytest.mark.integration
 CLI = Actor.cli()
+HEAD = "0013"
 PASSWORD = "correct horse battery"
 USER_OWNED = (
     "preference_revision", "profile_revision", "claim", "material", "material_claim_ref",
@@ -243,7 +244,7 @@ def test_upgrade_proceeds_with_a_fresh_verified_backup(
     assert result.exit_code == 0, result.output
     assert "Verified backup jobradar-20261207T000000Z.jrbak found" in result.output
     with sessions() as s:
-        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
+        assert s.scalar(text("SELECT version_num FROM alembic_version")) == HEAD
 
 
 def test_upgrade_can_be_forced_by_the_operator(
@@ -252,7 +253,7 @@ def test_upgrade_can_be_forced_by_the_operator(
     result = runner.invoke(cli_main.app, ["db", "upgrade", "--i-have-a-backup"])
     assert result.exit_code == 0, result.output
     with sessions() as s:
-        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
+        assert s.scalar(text("SELECT version_num FROM alembic_version")) == HEAD
 
 
 def test_fresh_verified_checks_age_and_verification(

@@ -2,6 +2,18 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+## M1.4a — Per-user isolation (7 Dec 2026)
+
+### Database
+- Migration 0013: every user-owned row must name its user (required, foreign key, index); revision numbers, the current preferences, the approved profile and company scores are per user; row-level security on the 15 user-owned tables. Reversible.
+
+### Added
+- Every database transaction knows its user: the signed-in user for web requests, otherwise the owner (self-hosted). New rows are stamped with it.
+- `jobradar doctor` reports "Data isolation" (skipped in the single-user edition).
+
+### Unchanged
+- Self-hosted behaviour. The Mac connects as the database superuser, where row-level security does not apply.
+
 ## M1.3 — Identity foundation (7 Dec 2026)
 
 ### Database

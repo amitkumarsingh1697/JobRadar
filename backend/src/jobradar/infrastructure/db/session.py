@@ -9,10 +9,14 @@ from functools import lru_cache
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from jobradar.infrastructure.db.scope import install_scope
+
 
 @lru_cache(maxsize=4)
 def get_engine(url: str) -> Engine:
-    return create_engine(url, pool_pre_ping=True, future=True)
+    engine = create_engine(url, pool_pre_ping=True, future=True)
+    install_scope(engine)  # every transaction carries the user scope (ADR-V2-008)
+    return engine
 
 
 def session_factory(url: str) -> sessionmaker[Session]:

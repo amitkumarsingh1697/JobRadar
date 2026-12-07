@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.actor import Actor, ActorKind
@@ -308,6 +308,39 @@ def owner_user_id(session: Session) -> uuid.UUID | None:
     return session.scalar(
         select(AppUser.id).where(AppUser.role == "admin").order_by(AppUser.created_at).limit(1)
     )
+
+
+PLACEHOLDER_OWNER_EMAIL = "owner@localhost"
+
+
+def ensure_owner(sessions: sessionmaker[Session]) -> uuid.UUID | None:
+    """Self-hosted: make sure the owner's ``app_user`` exists, so every user-owned row
+    has someone to belong to even before a web password is set. Setting the password
+    later adopts this placeholder (``_sync_owner_user``). Does nothing on a schema that
+    predates ``app_user`` (0011) or when an owner exists."""
+    with transaction(sessions) as session:
+        if session.scalar(text("SELECT to_regclass('public.app_user')")) is None:
+            return None
+        uid = owner_user_id(session)
+        if uid is not None:
+            return uid
+        owner = session.get(OwnerAccount, 1)
+        now = datetime.now(UTC)
+        if owner is not None:
+            return _sync_owner_user(session, owner.username, owner.password_hash, now).id
+        user = AppUser(
+            email=PLACEHOLDER_OWNER_EMAIL,
+            display_name="Owner",
+            status="active",
+            role="admin",
+            timezone=session.scalar(
+                select(Schedule.timezone).order_by(Schedule.created_at).limit(1)
+            )
+            or "UTC",
+        )
+        session.add(user)
+        session.flush()
+        return user.id
 
 
 def _sync_owner_user(session: Session, username: str, hashed: str, now: datetime) -> AppUser:

@@ -121,5 +121,25 @@ All three were rerun in both modes: 43 passed each.
 | 0012 failed: `column "user_id" of relation "telegram_link" already exists` | That table's `user_id` is the Telegram user id | The owner column for it moves to 0014 with the rename to `telegram_account` (DATABASE_MIGRATIONS §9) |
 | Owner timezone test expected `Asia/Kolkata` but got `UTC` | The test database had no schedules | The test seeds a schedule with another zone, proving the value is read, never assumed |
 | Checksum test unstable on `audit_event` | Rows with equal first columns came back in varying order | Rows are ordered by every column |
+| CI lint failed on the PR (`S608`, SQL built from strings in the migrations) | Locally ruff ran on `src tests` only; CI lints `migrations` too | Migrations use SQLAlchemy table constructs; run `ruff check src tests migrations` locally (DEVELOPMENT_GUIDE) |
 | Rehearsal: `backup create` with the new code on the 0010 schema crashed (`audit_event.user_id` does not exist) | The ORM insert names the new audit columns; the backup must be taken *before* the upgrade | Backup commands write audit rows with an insert that names only columns every schema has; regression test on the 0010 schema |
 
+
+## M1.4a — 7 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff (`src tests migrations`), format, mypy strict, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,240 passed**, 0 failed | 237 s |
+| pytest, `JR_MODE=saas` | **1,240 passed**, 0 failed | 232 s, run after the first leg |
+| New: `test_isolation.py` | 8 tests | As a role that owns nothing: a user sees and changes only their rows (TC-ISO-01/02); a row for another user is refused by RLS (TC-ISO-03); revision numbers per user (TC-ISO-04); unscoped work with two users sees nothing under `sole_user` and `none`, the owner under `owner` (TC-ISO-05); stamping; rows without a user refused; every user-owned table has exactly one policy; placeholder owner adopted by `set-password` |
+| New in `test_doctor.py` | 1 test | "Data isolation" fails in SaaS when the app connects as the tables' owner (TC-ISO-06) |
+| Rehearsal, 20k synthetic database | Pass | 0012 → 0013 in 0.8 s; row counts identical; 0 user-owned rows without `user_id`; downgrade 0.7 s; re-upgrade 0.8 s |
+
+### Failures and fixes during M1.4a
+
+| Failure | Root cause | Fix |
+|---|---|---|
+| Backup tests: `pg_dump` refused (`query would be affected by row-level security policy`) | Forced RLS binds the tables' owner, and `pg_dump` turns row security off for it | RLS enabled, not forced; SaaS connects as a non-owner role (DATABASE_MIGRATIONS §9, M1.4a) |
+| 349 errors after `test_migration_round_trip` | The scope cached "`app_user` exists" per pooled connection; after a downgrade to base the fallback query failed | Checked on every unscoped transaction (one catalog lookup) |
+| Retention and migration tests | Seeded a `web_session` without a user; asserted head `0012` | Seed the owner; assert the current head |

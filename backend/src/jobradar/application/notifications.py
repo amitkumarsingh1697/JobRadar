@@ -21,6 +21,7 @@ from jobradar.application.exports import ExportFilters, ExportService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.runs import RunService
 from jobradar.infrastructure.db.models import Company, EmailMessage, Job, Notification
+from jobradar.infrastructure.db.scope import scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 
 MAX_ATTEMPTS = 3
@@ -67,6 +68,7 @@ class NotificationService:
                 pg_insert(Notification)
                 .values(
                     id=uuid.uuid4(),
+                    user_id=scoped_user_id(session),
                     kind=kind[:30],
                     dedupe_key=key[:200],
                     payload=payload,

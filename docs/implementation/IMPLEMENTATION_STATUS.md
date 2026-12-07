@@ -9,7 +9,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | Milestone | Phase | Objective | Status |
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
-| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1, M1.2 and M1.3 complete (§4, §5, §6); M1.4–M1.5 planned (§7) |
+| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1, M1.2, M1.3 and M1.4a complete (§4–§6, §6a); M1.4b and M1.5 planned (§7) |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | Not started |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
@@ -139,10 +139,37 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | D Documentation | Pass | DATABASE_MIGRATIONS §9, runbook M1.3 row and upgrade steps, development guide, README, status, traceability, test report, known issues KI-7/KI-8, changelog |
 | E Operational | Pass | Backup guard; rollback = previous commit + `alembic downgrade 0010` (tested on 20k) |
 
+## 6a. M1.4a — Per-user isolation (migration 0013)
+
+| | |
+|---|---|
+| Objective | Every user-owned row belongs to exactly one user, and the database itself refuses to show or accept another user's rows (ADR-V2-008, DATABASE_MIGRATIONS 0013) |
+| Backlog items | EB-015 (0013 done; 0014 and `db verify-v2` in M1.4b), EB-016 (In Progress: scope plumbing and RLS; explicit `UserScope` repositories come with the M2/M3 rewrites), EB-018 (In Progress) |
+| Implemented | `infrastructure/db/scope.py`: every transaction on an app engine, ORM or Core, sets `app.user_id` (transaction-local) to the request's user, or to the fallback: the owner (self-hosted) or the only user (SaaS until M1.5; with two or more users unscoped work sees nothing). New ORM rows of user-owned tables are stamped with that user; the four Core inserts pass it explicitly. The API scopes each request from the signed-in session. Self-hosted bootstrap makes sure an owner exists (a placeholder that setting the password adopts). 0013: backfill again (placeholder owner if data exists without one), `user_id NOT NULL` + FK (cascade) + index on the 15 user-owned tables and `web_session`; FK (set null) + index on `company_decision`, `llm_call`; preference/profile revision numbers, current preference, approved profile and company scores unique per user; RLS policy `user_isolation` on the 15 tables. `jobradar doctor` gains "Data isolation": skipped in the single-user edition, FAIL in SaaS when the app's role would bypass RLS |
+| Deviations | (1) RLS is **enabled, not forced**, and no `jobradar_app` role is created by the migration: table owners, superusers and `BYPASSRLS` roles bypass it, so migrations and `pg_dump` backups keep working (forcing broke `pg_dump` for non-superuser owners, found by the backup tests). SaaS instead connects as a role that owns nothing; the doctor check enforces that. (2) Isolation is enforced by the scope plumbing plus RLS rather than by rewriting every repository to take a `UserScope` now; repositories adopt it as M2/M3 rewrite them. (3) Identity tables have no RLS: sign-in must look a user up before any scope exists |
+| Files changed | `infrastructure/db/scope.py` (new), `session.py`, `models.py` (`USER_OWNED`, FKs, uniques); `bootstrap.py`; `application/auth.py` (`ensure_owner`), `doctor.py`, `discovery.py`, `gmail.py`, `notifications.py`; `interfaces/api/app.py` (request scope); `migrations/versions/20261207_0013_user_scope_enforce.py` (new); tests `integration/test_isolation.py` (new), conftest, doctor, retention, migrations |
+| Database changes | 0013: constraints, indexes, policies; no data changes except the repeated backfill. Reversible (downgrade tested; only safe while one user owns data) |
+| API changes | None |
+| Tests | 1,240 passed in each mode (self-hosted and SaaS legs run one after the other) |
+| Rehearsal | 20k synthetic database at 0012: upgrade to 0013 in 0.8 s, row counts identical, 0 rows without `user_id`; downgrade to 0012 in 0.7 s; re-upgrade 0.8 s |
+| Security | Fails closed: no user means user-owned tables look empty and writes are refused. Policies tested as a role that owns nothing (TC-ISO-01..05) |
+| Remaining | M1.4b: 0014 renames (incl. `telegram_link` → `telegram_account` with its owner column), `db verify-v2`; Mac upgrade to 0013/0014 with a verified backup and 48 h observation |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | TC-ISO-01..06 in `test_isolation.py` and `test_doctor.py`; whole suite unchanged in behaviour |
+| B Quality | Pass | Lint (`ruff check src tests migrations`), format, mypy strict, `alembic check` clean; both suites |
+| C Security | Pass | RLS on every user-owned table (test lists them against `USER_OWNED`); cross-user write refused by the database; unscoped multi-user work sees nothing |
+| D Documentation | Pass | DATABASE_MIGRATIONS §9, runbook M1.4a row, status, traceability, test report, known issues KI-9/KI-10, changelog |
+| E Operational | Pass | Mac connects as the container superuser, so RLS is inert there and the edition behaves as before; backup guard applies; rollback = previous commit + `alembic downgrade 0012` |
+
 ## 7. Plan for the rest of M1 (V2-1)
 
 | Step | Scope | Database |
 |---|---|---|
 | M1.3 | Identity foundation: `app_user`, identities, sessions moved to users, consents, audit extension; the owner becomes user 1 (EB-015) | 0011, 0012 (expand) |
-| M1.4 | `UserScope` repositories, RLS and DB roles, ADR-V2-019 renames, `db verify-v2`; rehearsal on the synthetic 20k database; Mac upgrade with a verified backup and 48 h observation (EB-015, EB-016, EB-018) | 0013, 0014 |
+| M1.4a | Done (§6a): scope plumbing, required `user_id`, per-user uniques, RLS (EB-015, EB-016, EB-018) | 0013 |
+| M1.4b | ADR-V2-019 renames, `db verify-v2`; rehearsal on the synthetic 20k database; Mac upgrade with a verified backup and 48 h observation | 0014 |
 | M1.5 | SaaS registration, verification, reset and sessions behind `JR_MODE=saas`, after closing review findings F-4..F-7 (EB-017) | Within 0011 tables |
