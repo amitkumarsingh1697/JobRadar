@@ -6,7 +6,7 @@ import { Monogram } from "@/components/ui/monogram";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import type { Tone } from "@/lib/vocab";
-import { useBrand } from "@/lib/queries";
+import { useBrand, useCapabilities } from "@/lib/queries";
 import { SETTINGS_NAV, useNav, type NavItem } from "./nav";
 import { useShellCounts } from "./useShellCounts";
 
@@ -93,6 +93,7 @@ export function Sidebar({
   const counts = useShellCounts();
   const navigate = useNavigate();
   const brand = useBrand();
+  const saas = useCapabilities().has("accounts");
   const { primary } = useNav();
   const countFor = (to: string): { count?: number; tone?: Tone } => {
     if (to === "/jobs") return { count: counts.newJobs };
@@ -173,7 +174,7 @@ export function Sidebar({
                 <>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-fg">{ownerName}</span>
-                    <span className="block text-xs text-faint">Owner · this Mac</span>
+                    <span className="block text-xs text-faint">{saas ? "Your account" : "Owner · this Mac"}</span>
                   </span>
                   <ChevronsUpDown className="size-4 text-faint" aria-hidden />
                 </>

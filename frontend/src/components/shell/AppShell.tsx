@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { readLocal, writeLocal } from "@/lib/local";
-import { useProfile, useSession } from "@/lib/queries";
+import { useAccount, useProfile, useSession } from "@/lib/queries";
 import { CommandPalette } from "./CommandPalette";
 import { Header } from "./Header";
 import { MobileNav } from "./MobileNav";
@@ -28,6 +28,7 @@ function SplashScreen() {
 export function AppShell() {
   const session = useSession();
   const profile = useProfile();
+  const account = useAccount();
   const location = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -70,7 +71,8 @@ export function AppShell() {
   if (session.isError) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
 
   const approved = profile.data?.find((p) => p.status === "approved") ?? profile.data?.[0];
-  const ownerName = approved?.name?.trim() || session.data?.username || "Owner";
+  // Personal edition: the approved profile's name. SaaS: the account's display name or email.
+  const ownerName = approved?.name?.trim() || account.data?.display_name?.trim() || session.data?.username || "Owner";
 
   const signOut = async () => {
     await api.del("/auth/session").catch(() => undefined);

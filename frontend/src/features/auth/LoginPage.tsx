@@ -1,44 +1,42 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router";
-import { BrandMark } from "@/components/shell/Sidebar";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
-import { keys, useBrand, useSession } from "@/lib/queries";
+import { keys, useBrand, usePublicAuth, useSession } from "@/lib/queries";
+import { AuthFrame, FormError } from "./AuthFrame";
 
 export function LoginPage() {
   const session = useSession();
   const brand = useBrand();
+  const auth = usePublicAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const csrf = useQuery({
-    queryKey: ["csrf"],
-    queryFn: () => api.get<{ csrf_token: string; owner_configured: boolean }>("/auth/csrf"),
-    staleTime: Infinity,
-  });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (session.isSuccess) return <Navigate to="/" replace />;
 
+  const saas = auth.data?.mode === "saas";
   const from = (location.state as { from?: string } | null)?.from ?? "/";
+  const notice = (location.state as { notice?: string } | null)?.notice;
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const username = String(form.get("username") ?? "").trim();
+    const name = String(form.get("name") ?? "").trim();
     const password = String(form.get("password") ?? "");
-    if (!username || !password) {
-      setError("Enter your username and password.");
+    if (!name || !password) {
+      setError(saas ? "Enter your email and password." : "Enter your username and password.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await csrf.refetch();
-      await api.post("/auth/session", { username, password });
+      await auth.refetch();
+      await api.post("/auth/session", saas ? { email: name, password } : { username: name, password });
       await qc.invalidateQueries({ queryKey: keys.session });
       navigate(from.startsWith("/login") ? "/" : from, { replace: true });
     } catch (err) {
@@ -49,42 +47,53 @@ export function LoginPage() {
   };
 
   return (
-    <div className="grid min-h-full place-items-center px-4 py-12">
-      <div className="w-full max-w-[360px]">
-        <div className="mb-8 flex items-center gap-2.5">
-          <BrandMark className="size-7" />
-          <span className="text-lg font-semibold tracking-tight">{brand.name}</span>
-        </div>
-        <h1 className="text-xl font-semibold">Sign in</h1>
-        <p className="mt-1 text-sm text-muted">Private to the owner of this machine.</p>
-
-        {csrf.data && !csrf.data.owner_configured && (
-          <div className="mt-5 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-fg">
-            No password is set yet. On this Mac, run
-            <code className="mt-1.5 block rounded-sm bg-surface-2 px-2 py-1 font-mono text-xs">uv run jobradar auth set-password</code>
-          </div>
-        )}
-
-        <form onSubmit={submit} noValidate className="mt-6 space-y-4">
-          <div>
-            <Label htmlFor="username">Username</Label>
-            <Input id="username" name="username" autoComplete="username" maxLength={64} autoFocus required />
-          </div>
-          <div>
-            <Label htmlFor="password">Password</Label>
-            <Input id="password" name="password" type="password" autoComplete="current-password" maxLength={256} required />
-          </div>
-          {error && (
-            <p className="text-sm text-danger" role="alert">
-              {error}
+    <AuthFrame
+      title="Sign in"
+      subtitle={saas ? `Welcome back to ${brand.name}.` : "Private to the owner of this machine."}
+      footer={
+        saas ? (
+          <>
+            <p>
+              New here? <Link to="/signup" className="text-accent hover:underline">Create an account</Link>
             </p>
-          )}
-          <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy}>
-            Sign in
-          </Button>
-        </form>
-        <p className="mt-8 text-xs text-faint">{brand.name} never applies for you. Every status change is yours.</p>
-      </div>
-    </div>
+            <p>
+              <Link to="/forgot-password" className="text-accent hover:underline">Forgot your password?</Link>
+            </p>
+          </>
+        ) : (
+          <p className="text-xs text-faint">{brand.name} never applies for you. Every status change is yours.</p>
+        )
+      }
+    >
+      {notice && <div className="mb-5 rounded-md border border-border bg-surface-2 p-3 text-sm text-fg" role="status">{notice}</div>}
+      {auth.data && !saas && auth.data.owner_configured === false && (
+        <div className="mb-5 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-fg">
+          No password is set yet. On this Mac, run
+          <code className="mt-1.5 block rounded-sm bg-surface-2 px-2 py-1 font-mono text-xs">uv run jobradar auth set-password</code>
+        </div>
+      )}
+      <form onSubmit={submit} noValidate className="space-y-4">
+        <div>
+          <Label htmlFor="name">{saas ? "Email" : "Username"}</Label>
+          <Input
+            id="name"
+            name="name"
+            type={saas ? "email" : "text"}
+            autoComplete={saas ? "email" : "username"}
+            maxLength={saas ? 254 : 64}
+            autoFocus
+            required
+          />
+        </div>
+        <div>
+          <Label htmlFor="password">Password</Label>
+          <Input id="password" name="password" type="password" autoComplete="current-password" maxLength={256} required />
+        </div>
+        <FormError>{error}</FormError>
+        <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy}>
+          Sign in
+        </Button>
+      </form>
+    </AuthFrame>
   );
 }

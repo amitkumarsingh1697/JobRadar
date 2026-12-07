@@ -522,3 +522,14 @@ def test_personal_edition_has_no_sign_up(api_svc: Services) -> None:  # noqa: F8
             headers={"Origin": ORIGIN, "X-CSRF-Token": token},
         )
     assert r.status_code == 404 and r.json()["error"]["code"] == "not_available_in_mode"
+
+
+def test_public_csrf_answer_names_the_edition(web: TestClient, api_svc: Services) -> None:  # noqa: F811
+    saas = web.get("/api/v1/auth/csrf").json()
+    assert saas["mode"] == "saas" and "owner_configured" not in saas  # F-8
+    assert (saas["terms_version"], saas["privacy_version"]) == (TERMS_VERSION, PRIVACY_VERSION)
+    if api_svc.settings.mode is Mode.SELF_HOSTED:
+        with TestClient(create_app(api_svc), base_url=ORIGIN) as client:
+            own = client.get("/api/v1/auth/csrf").json()
+        assert own["mode"] == "self_hosted" and "owner_configured" in own
+        assert "terms_version" not in own

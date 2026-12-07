@@ -605,7 +605,7 @@ def _text_verify(origin: str, token: str) -> str:
 def _text_existing(origin: str) -> str:
     return (
         "Someone tried to create an account with this email address, which already has "
-        f"one. If it was you, sign in or reset your password at {origin}/sign-in. "
+        f"one. If it was you, sign in or reset your password at {origin}/login. "
         "Otherwise you can ignore this email; nothing was changed."
     )
 

@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from jobradar.application import capabilities
-from jobradar.application.accounts import Consents, Profile
+from jobradar.application.accounts import PRIVACY_VERSION, TERMS_VERSION, Consents, Profile
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.auth import (
     LoginResult,
@@ -421,8 +421,12 @@ def create_app(services: Services) -> FastAPI:
     @app.get(f"{API}/auth/csrf")
     def csrf(request: Request) -> JSONResponse:
         token = request.cookies.get(csrf_cookie) or secrets.token_urlsafe(32)
-        body: dict[str, Any] = {"csrf_token": token}
-        if not saas:  # first-run hint for the owner; SaaS does not reveal it (F-8)
+        # Public: the sign-in page needs the edition (username or email, sign-up links)
+        # and, in SaaS, the Terms and Privacy versions a new account must accept.
+        body: dict[str, Any] = {"csrf_token": token, "mode": mode.value}
+        if saas:
+            body["terms_version"], body["privacy_version"] = TERMS_VERSION, PRIVACY_VERSION
+        else:  # first-run hint for the owner; SaaS does not reveal it (F-8)
             body["owner_configured"] = auth.has_owner()
         response = JSONResponse(body)
         response.set_cookie(

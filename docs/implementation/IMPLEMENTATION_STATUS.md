@@ -9,7 +9,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | Milestone | Phase | Objective | Status |
 |---|---|---|---|
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
-| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1–M1.4, M1.5a and M1.5b complete (§4–§6d); M1.5c planned (§7). Mac at 0014a since 7 Dec 2026 |
+| M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | In progress: M1.1–M1.5c complete (§4–§6e); the M1 exit review is next (§7). Mac at 0014a since 7 Dec 2026 |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | Not started |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
@@ -240,6 +240,30 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | D Documentation | Pass | Status, traceability, test report, changelog, known issues, AUTH_SECURITY_REVIEW F-9 |
 | E Operational | Pass | No migration; self-hosted sign-in, cookies and routes unchanged apart from the new `/me` routes |
 
+## 6e. M1.5c — Sign-up and account screens
+
+| | |
+|---|---|
+| Objective | The web app side of EB-017: SaaS visitors can sign up, confirm the email, sign in by email and reset a password; every user can manage the account |
+| Backlog items | EB-017 (Done) |
+| Implemented | Pages `/signup`, `/verify-email`, `/forgot-password`, `/reset-password` (`features/auth/`); the sign-in page asks for email in SaaS and links to sign-up and reset. Email-link tokens are read from the URL fragment and removed from the address bar and history at once; the verify call runs once even under StrictMode. Settings → Account (`features/settings/Account.tsx`): email and confirmation status with "send a new link" (SaaS), profile (name, timezone, country, language), password change (SaaS), signed-in devices with sign-out per device (both editions; device names from the browser, no fingerprinting), and the Mac terminal commands only in the personal edition. The account menu says "Your account" in SaaS. `/auth/csrf` now names the edition and, in SaaS, the Terms and Privacy versions |
+| Deviations | Terms and Privacy texts do not exist yet (counsel in V2-3), so the check box names the draft version only |
+| Files changed | `frontend/src/features/auth/*`, `features/settings/Account.tsx` (+ test), `SettingsPage.tsx`, `components/shell/{AppShell,Sidebar}.tsx`, `lib/{queries,types}.ts`, `router.tsx`, rebuilt bundle; backend `interfaces/api/app.py` (`/auth/csrf`), `application/accounts.py` (mail link) |
+| Database changes | None |
+| API changes | Additive: `/auth/csrf` returns `mode` and, in SaaS, `terms_version` and `privacy_version` |
+| Tests | vitest 22 passed; targeted backend suites in both modes; browser walk-through in both editions (below) |
+| Remaining | None for M1.5. Before SaaS goes live: an approved email provider (KI-11) and the legal texts |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Playwright over https in SaaS: sign up (weak password refused), verify link from the outbox, sign in, edit profile, devices list, reset in a second browser, then the first browser is signed out. Self-hosted over http: username sign-in, no sign-up link, `/signup` redirects, terminal panel shown, no password panel |
+| B Quality | Pass | tsc, eslint, vitest, build; ruff, mypy; backend suites in both modes |
+| C Security | Pass | Tokens never stay in the URL or history; no console errors; no new data exposed before sign-in beyond the edition and legal versions |
+| D Documentation | Pass | Status, changelog, test report, runbook |
+| E Operational | Pass | Mac deploy is pull and restart; nothing changes for the owner apart from the devices list |
+
 ## 7. Plan for the rest of M1 (V2-1)
 
 | Step | Scope | Database |
@@ -249,4 +273,4 @@ Large phases are delivered as several gated sub-milestones (M1.1, M1.2, …), ea
 | M1.4b | Done (§6b): ADR-V2-019 renames, Telegram account owner, `db verify-v2`. Mac upgraded 0012 → 0014a on 7 Dec 2026 (verified backup, `verify-v2` passed); 48 h observation | 0014 |
 | M1.5a | Done (§6c): review findings F-4..F-8 closed | 0014a |
 | M1.5b | Done (§6d): SaaS registration, verification, reset and session management (EB-017); local outbox until a provider is approved | None |
-| M1.5c | SPA screens: sign up, verify email, forgot/reset password, account and sessions (SaaS); Settings → Account copy per edition | None |
+| M1.5c | Done (§6e): sign-up, verify, reset and account screens | None |
