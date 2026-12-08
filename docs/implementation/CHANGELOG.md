@@ -5,6 +5,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+
+## M2.5c — Shadow comparison of open jobs (8 Dec 2026)
+
+### Added
+- `jobradar db shadow-compare` checks that the old and new job states agree on which jobs are open, with examples of any that don't. The server records one comparison a day (`--history` lists them) for the week before the Gate 2 review.
+
 ## M2.5b — Source health in the app, lifecycle badge, daily FX (8 Dec 2026)
 
 ### Added

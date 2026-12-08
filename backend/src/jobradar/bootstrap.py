@@ -40,6 +40,7 @@ from jobradar.application.probe import ProbeService
 from jobradar.application.retention import RetentionService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import ScheduleService
+from jobradar.application.shadow import ShadowService
 from jobradar.application.source_admin import SourceAdminService
 from jobradar.application.sources import SourceService
 from jobradar.application.telegram import TelegramService
@@ -84,6 +85,7 @@ class Services:
     accounts: AccountService  # SaaS sign-up, verification, reset and sessions
     schedules: ScheduleService
     source_admin: SourceAdminService
+    shadow: ShadowService
     worker: Worker  # started only by the server process (`jobradar api`)
     telegram: TelegramService
     notifications: NotificationService
@@ -247,6 +249,7 @@ def build_services(settings: Settings | None = None) -> Services:
             ensure_owner(sessions)
 
     compensation = CompensationService(sessions)
+    shadow = ShadowService(sessions, settings.data_dir)
     fx_daily = settings.fx_daily if settings.fx_daily is not None else not self_hosted
     fx = FxService(sessions, fetch_ecb=lambda: _fetch_text(fetcher, ECB_DAILY_URL))
     ingestion = IngestionService(
@@ -258,6 +261,7 @@ def build_services(settings: Settings | None = None) -> Services:
         settings=settings,
         sources=SourceService(sessions, adapters),
         source_admin=SourceAdminService(sessions),
+        shadow=shadow,
         catalog=CatalogService(sessions),
         runs=runs,
         probe=ProbeService(sessions, adapters, fetcher),
@@ -288,6 +292,7 @@ def build_services(settings: Settings | None = None) -> Services:
             collect_due=not self_hosted,
             fx=fx if fx_daily else None,
             compensation=compensation,
+            shadow=shadow,
         ),
         telegram=telegram,
         notifications=notifications,
