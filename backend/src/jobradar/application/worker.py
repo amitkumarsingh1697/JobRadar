@@ -41,6 +41,7 @@ from jobradar.application.materials import MaterialsService
 from jobradar.application.retention import RetentionService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import DueSchedule, ScheduleService
+from jobradar.application.shadow import ShadowService
 from jobradar.application.tasks import ClaimedTask, TaskQueue, TaskState, worker_identity
 from jobradar.infrastructure.db.scope import current_user_id, user_scope
 from jobradar.observability.logging import redact
@@ -51,6 +52,8 @@ SCHEDULER = Actor(ActorKind.SCHEDULER, "scheduler")
 MAX_CALLBACKS = 200
 FX_TASK = "maintenance.fx_fetch"
 FX_AFTER_UTC = (15, 30)  # ECB reference rates appear around 16:00 CET
+SHADOW_TASK = "maintenance.shadow_compare"
+SHADOW_AFTER_UTC = 3  # after the 02:30 IST (21:00 UTC) backup and the night's runs
 # The web page and Telegram know four states; the queue has seven.
 _VIEW_STATUS = {
     "queued": "queued", "retrying": "queued", "running": "running", "succeeded": "succeeded",
@@ -104,7 +107,11 @@ class Worker:
         collect_due: bool = False,
         fx: FxService | None = None,
         compensation: CompensationService | None = None,
+        shadow: ShadowService | None = None,
     ) -> None:
+        # M2.5c: one v1/v2 open-set comparison a day, appended for the week-long watch.
+        self._shadow = shadow
+        self._shadow_day: str | None = None
         # WF-FX: a daily ECB fetch after publication (SaaS default; JR_FX_DAILY).
         self._fx = fx
         self._compensation = compensation
@@ -155,6 +162,7 @@ class Worker:
             COLLECT: _Handler("collect", "collect", 3, self._run_collect),
             PROCESS: _Handler("process", "process", 1, self._run_process),
             FX_TASK: _Handler("maintenance", "upkeep", 3, self._run_fx),
+            SHADOW_TASK: _Handler("maintenance", "upkeep", 1, self._run_shadow),
         }
         self._inflight: set[str] = set()
         self._stop = threading.Event()
@@ -207,6 +215,7 @@ class Worker:
             return started
         started += self._dispatch("collect")  # operator refreshes queued since the last tick
         started += self._queue_fx(datetime.now(UTC))
+        started += self._queue_shadow(datetime.now(UTC))
         for due in self._schedules.claim_due():
             started += self._fire(due)
         if self._ingestion is not None and self._collect_due:
@@ -358,6 +367,30 @@ class Worker:
             log.warning("worker.fx_schedule_failed", error=_safe(exc))
             return 0
         return self._dispatch("upkeep")
+
+    def _queue_shadow(self, now: datetime) -> int:
+        """Queue today's v1/v2 comparison once (after the nightly backup window)."""
+        if self._shadow is None or now.hour < SHADOW_AFTER_UTC:
+            return 0
+        day = now.date().isoformat()
+        if self._shadow_day == day:
+            return 0
+        key = f"shadow:{day}"
+        try:
+            if not self._queue.seen(key):
+                self._queue.enqueue("maintenance", SHADOW_TASK, {}, idempotency_key=key,
+                                    max_attempts=1)  # fmt: skip
+            self._shadow_day = day
+        except Exception as exc:
+            log.warning("worker.shadow_schedule_failed", error=_safe(exc))
+            return 0
+        return self._dispatch("upkeep")
+
+    def _run_shadow(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._shadow is None:
+            raise NotFoundError("the shadow comparison is not available in this process")
+        report = self._shadow.compare(record=True)
+        return {"jobs": report.jobs, "disagreements": report.disagreements}
 
     def _run_fx(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
         if self._fx is None:

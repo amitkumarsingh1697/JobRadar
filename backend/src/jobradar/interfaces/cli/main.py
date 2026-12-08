@@ -198,6 +198,40 @@ def db_verify_v2() -> None:
     typer.echo("Upgrade verified.")
 
 
+@db_app.command("shadow-compare")
+def db_shadow_compare(
+    record: Annotated[
+        bool, typer.Option(help="Append the result to data/shadow/compare.jsonl")
+    ] = False,
+    history: Annotated[bool, typer.Option(help="Show the recorded daily comparisons")] = False,
+) -> None:
+    """Compare the v1 and v2 open-job sets (M2.5c). Read-only unless --record.
+
+    The server records one comparison a day; Gate 2 needs a week with no disagreement.
+    """
+    svc = services().shadow
+    if history:
+        rows = svc.history()
+        if not rows:
+            typer.echo("No comparisons recorded yet.")
+        for row in rows:
+            typer.echo(f"{row['at'][:16]}  jobs={row['jobs']:<6} open={row['both_open']:<6} "
+                       f"disagreements={row['disagreements']}")  # fmt: skip
+        return
+    report = svc.compare(record=record)
+    typer.echo(f"Jobs {report.jobs}: open in both {report.both_open}, closed in both "
+               f"{report.both_closed}, open only in v1 {report.open_only_in_v1}, "
+               f"open only in v2 {report.open_only_in_v2}")  # fmt: skip
+    for pair, n in sorted(report.pairs.items(), key=lambda p: -p[1]):
+        mark = "  ≠" if pair in report.samples else "   "
+        typer.echo(f"{mark} {pair:<45} {n}")
+    for pair, ids in report.samples.items():
+        typer.echo(f"Examples of {pair}: {', '.join(ids)}")
+    if report.disagreements:
+        raise typer.Exit(code=1)
+    typer.echo("The v1 and v2 open-job sets agree.")
+
+
 # ---------------------------------------------------------------- sources
 
 

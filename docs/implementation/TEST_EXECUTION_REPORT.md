@@ -4,6 +4,17 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+
+## M2.5c — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,564 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,564 passed**, 1 skipped | |
+| New: `integration/test_shadow.py` | 4 tests | Agreement after collection; stale and removed count as agreement; a disagreement is counted, sampled and recorded; the worker queues one comparison a day after 03:00 UTC |
+| Rehearsal on the 20k synthetic instance | Pass | 20,605 jobs, no disagreement, about 5 s |
+
 ## M2.5b — 8 Dec 2026
 
 | Test | Result | Notes |

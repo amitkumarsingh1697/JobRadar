@@ -305,7 +305,7 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 | M2.4b | Done (§17): 249 countries and named regions, every posting location parsed, remote scope with evidence (G-1, G-2, restriction beats worldwide), visa and relocation, backfill and `verify-v2` check | 0017b |
 | M2.5a | Done (§19): admin APIs for employer sources, source runs and source health; refresh now, pause/resume/retire, refresh interval; SaaS operations admin-only | None |
 | M2.5b | Done (§20): Sources tab (health, freshness, refresh now, pause/resume), job lifecycle badge, daily FX fetch with stale-rate events | None |
-| M2.5c | Shadow comparison of v1 and v2 open-job sets on the Mac for one week, then the Gate 2 review | None |
+| M2.5c | Tool done (§21): `jobradar db shadow-compare` and a daily recorded comparison. The week-long watch on the Mac runs from the deploy; then the Gate 2 review | None |
 
 Every migration step needs Amit's go before it runs on the Mac (decision card), as in M1.
 
@@ -580,4 +580,29 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | ECB is the existing free public source through SafeFetcher; Sources tab uses the admin-guarded API |
 | D Documentation | Pass | Status, changelog, test report, traceability |
 | E Operational | Pass | No migration; personal edition unchanged except the Sources tab and the badge; the daily FX stays off on the Mac unless `JR_FX_DAILY=true` |
+
+## 21. M2.5c — Shadow comparison of v1 and v2 open jobs (no migration)
+
+| | |
+|---|---|
+| Objective | Before Gate 2, show for a week that the v2 lifecycle and the v1 verification state agree on which jobs are open (KI-13 watch, DATABASE_MIGRATIONS §6) |
+| Backlog items | EB-023 (lifecycle invariants) |
+| Implemented | `application/shadow.py`: counts jobs open in both, closed in both, open only in v1 or only in v2, the full (v1 → v2) pair table, and up to five job ids per disagreeing pair. `stale` counts as open (v2's "open, unconfirmed"); `removed_from_source` with v1 `closed` counts as closed. `jobradar db shadow-compare` (exit 1 on a disagreement; `--record`, `--history`). The server records one comparison a day after 03:00 UTC (`maintenance.shadow_compare`, key `shadow:{date}`) to `<data>/shadow/compare.jsonl` |
+| Deviations | The watch week starts when this reaches the Mac, not at the merge |
+| Files changed | `application/{shadow,worker}.py`, `bootstrap.py`, `interfaces/cli/main.py`; tests `integration/test_shadow.py` (4) |
+| Database changes | None |
+| API changes | None |
+| Tests | Self-hosted 1,564 passed, 1 skipped; SaaS 1,564 passed, 1 skipped |
+| Rehearsal | 20k synthetic instance: 20,605 jobs compared in about 5 s (CLI start included); 19,789 open in both, 816 closed in both, no disagreement |
+| Remaining | Seven daily records on the Mac with no disagreement, then the Gate 2 review document |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Agreement after collection; stale and removed agree; disagreements counted, sampled, recorded; one comparison a day |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | Read-only query; the record holds job ids and counts only |
+| D Documentation | Pass | Status, changelog, test report, traceability |
+| E Operational | Pass | No migration; one small query a day |
 
