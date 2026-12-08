@@ -29,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -49,6 +49,7 @@ from jobradar.domain.jobs import RejectedRecord
 from jobradar.domain.source_policy import provider_verdict, source_verdict
 from jobradar.domain.source_runs import RunStatus, fetch_failure
 from jobradar.infrastructure.db.models import (
+    SOURCE_RUN_ACTIVE_PREDICATE,
     TASK_OPEN,
     Company,
     CompanyBoard,
@@ -178,7 +179,7 @@ class IngestionService:
                 )
                 .on_conflict_do_nothing(
                     index_elements=["employer_source_id"],
-                    index_where=SourceRun.status.in_(("queued", "running")),
+                    index_where=text(SOURCE_RUN_ACTIVE_PREDICATE),
                 )
                 .returning(SourceRun.id)
             )

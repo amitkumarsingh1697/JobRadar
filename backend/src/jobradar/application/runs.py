@@ -29,6 +29,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    text,
     tuple_,
     update,
 )
@@ -79,6 +80,7 @@ from jobradar.domain.verification import (
 )
 from jobradar.infrastructure.db.lifecycle_writer import code_writes_lifecycle
 from jobradar.infrastructure.db.models import (
+    SOURCE_RUN_ACTIVE_PREDICATE,
     Application,
     Company,
     CompanyBoard,
@@ -755,7 +757,7 @@ class RunService:
                         )
                         .on_conflict_do_nothing(
                             index_elements=["employer_source_id"],
-                            index_where=SourceRun.status.in_(("queued", "running")),
+                            index_where=text(SOURCE_RUN_ACTIVE_PREDICATE),
                         )
                         .returning(SourceRun.id)
                     )

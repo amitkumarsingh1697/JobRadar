@@ -21,12 +21,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, true, update
+from sqlalchemy import and_, func, or_, select, text, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.errors import NotFoundError, ValidationFailedError
-from jobradar.infrastructure.db.models import TASK_OPEN, TASK_QUEUES, Task
+from jobradar.infrastructure.db.models import TASK_OPEN, TASK_OPEN_PREDICATE, TASK_QUEUES, Task
 from jobradar.infrastructure.db.session import transaction
 
 LEASE = timedelta(minutes=2)
@@ -146,7 +146,7 @@ class TaskQueue:
         if idempotency_key is not None:
             stmt = stmt.on_conflict_do_nothing(
                 index_elements=["idempotency_key"],
-                index_where=Task.status.in_(TASK_OPEN),
+                index_where=text(TASK_OPEN_PREDICATE),
             )
         inserted = session.execute(stmt.returning(Task.id)).scalar()
         if inserted is not None:

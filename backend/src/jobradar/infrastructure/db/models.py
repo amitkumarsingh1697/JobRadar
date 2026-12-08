@@ -1588,6 +1588,11 @@ class ApplyAssistRun(Base):
 TASK_QUEUES = ("collect", "process", "match", "notify", "user", "maintenance")
 TASK_STATUSES = ("queued", "running", "succeeded", "failed", "retrying", "dead", "cancelled")
 TASK_OPEN = ("queued", "running", "retrying")
+# Partial-index predicates as SQL literals. ON CONFLICT must name them literally: with
+# bound parameters a generic (prepared) plan cannot match the partial unique index, and
+# PostgreSQL answers "no unique or exclusion constraint matching" (8 Dec 2026 incident).
+TASK_OPEN_PREDICATE = "status IN ('queued','running','retrying')"
+SOURCE_RUN_ACTIVE_PREDICATE = "status IN ('queued','running')"
 
 
 class Task(Base):
@@ -1637,7 +1642,7 @@ class Task(Base):
             "ux_task_idem",
             "idempotency_key",
             unique=True,
-            postgresql_where=text("status IN ('queued','running','retrying')"),
+            postgresql_where=text(TASK_OPEN_PREDICATE),
         ),
         Index("ix_task_user_created", "user_id", text("created_at DESC")),
     )
@@ -1696,7 +1701,7 @@ class SourceRun(Base):
             "ux_source_run_active",
             "employer_source_id",
             unique=True,
-            postgresql_where=text("status IN ('queued','running')"),
+            postgresql_where=text(SOURCE_RUN_ACTIVE_PREDICATE),
         ),
         Index("ix_source_run_source_started", "employer_source_id", text("started_at DESC")),
         Index("ix_source_run_run_id", "run_id"),
