@@ -37,6 +37,7 @@ from jobradar.application.materials import MaterialsService
 from jobradar.application.notifications import NotificationService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
+from jobradar.application.resumes import PERSONAL_LIMITS, SAAS_LIMITS, ResumeService
 from jobradar.application.retention import RetentionService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import ScheduleService
@@ -97,6 +98,7 @@ class Services:
     compensation: CompensationService
     geo: GeoService
     taxonomy: TaxonomyService
+    resumes: ResumeService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -311,6 +313,12 @@ def build_services(settings: Settings | None = None) -> Services:
         compensation=compensation,
         geo=GeoService(sessions),
         taxonomy=TaxonomyService(sessions),
+        resumes=ResumeService(
+            sessions,
+            settings.data_dir,
+            data_key,
+            limits=PERSONAL_LIMITS if self_hosted else SAAS_LIMITS,
+        ),
         fx=fx,
     )
 

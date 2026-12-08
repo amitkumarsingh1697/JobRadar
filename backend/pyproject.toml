@@ -29,6 +29,7 @@ dependencies = [
   "playwright==1.63.0",
   # Resume text (M3.2): pure Python, BSD licence (RESUME_INTELLIGENCE §2).
   "pypdf==6.21.4",
+  "python-multipart==0.0.34",
 ]
 
 [project.scripts]

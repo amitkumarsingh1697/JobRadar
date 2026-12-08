@@ -612,7 +612,7 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 |---|---|---|---|
 | M3.1 | Role taxonomy as data (22 families, 94 skills), job classification and skill extraction, backfill and `verify-v2` check (EB-035) | 0017c | No |
 | M3.2a | Resume reading (PDF, Word, text; safety limits) and deterministic extraction with personal-data scrub; golden set G2-1; `jobradar resume check` (EB-030) | None | No |
-| M3.2b | Storing resumes: upload, encryption at rest, extraction records, per-user limits; the LLM port formalised for optional assist (EB-030, EB-031) | 0018a (`resume`, `resume_extraction`) | No |
+| M3.2b | Storing resumes: upload, encryption at rest, extraction records, per-user limits (EB-030). The LLM port for optional assist moved to M3.5, next to the provider comparison it depends on (EB-031) | 0018a (`resume`, `resume_extraction`) | No |
 | M3.3 | Career profile: candidate skills, experience, education, role families; review and edit with versions; backfill from today's profile and preferences (EB-038) | 0018b (`candidate_*`, preferences split) | No |
 | M3.4 | Per-user matching with explanations and rescoring on the new tables, shadowed against v1 scores before it replaces them (EB-036) | none planned | No |
 | M3.5 | AI provider comparison report (EB-032) and the consent screen (EB-034) | none | The provider itself (EB-033) and counsel (EB-037) need Amit's approval |
@@ -693,3 +693,28 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | C Security | Pass | Type by content; DOCX bombs, macros and external links refused; PDF parsing isolated in a limited child process; personal data redacted before extraction and never in a field |
 | D Documentation | Pass | Status, changelog, test report, traceability |
 | E Operational | Pass | No migration; one new pure-Python dependency |
+
+## 26. M3.2b — Storing resumes and what was read from them (migration 0018a)
+
+| | |
+|---|---|
+| Objective | Keep a user's resumes, encrypted at rest, with the extraction of each, and let the user manage them (DATA_MODEL §3, API-RES-01..08, RESUME_INTELLIGENCE §2) |
+| Backlog items | EB-030 |
+| Implemented | Migration **0018a**: `resume` (label, sanitised file name, type, size ≤ 5 MiB, sha256 of the plaintext, server-generated `storage_key`, nonce and key id, status, page count ≤ 10, `is_primary`; `ux_resume_primary` one primary per user, `ux_resume_user_sha` one copy of a file per user) and `resume_extraction` (extractor version, encrypted text, sections, result, per-field confidence, warnings, status; one row per resume and extractor version). Both user-owned with row-level security. `application/resumes.py` `ResumeService`: upload reads the bytes with the M3.2a reader, encrypts the original with the data key (AES-GCM, context `resume:<id>`) into `data/resumes/<user>/<id>.bin` (0600, written atomically and removed again if the row does not commit), and runs the deterministic extractor at once; the same file again returns the stored resume (`duplicate: true`); a rejected file is not stored, only an audit row with the reason and size. First resume is primary; deleting the primary promotes the newest other one. Limits per user: SaaS 5 stored and 10 uploads per 24 h (uploads and rejections count), personal edition 50 and 50. Every query names the user (`scope.mine`), so the personal edition's owner connection is scoped too. Capability `resumes` (Everyday, both editions). API: `POST /resumes` (multipart; the body is refused before it is read when it has no Content-Length or is over 5 MiB + 64 KiB), `GET /resumes`, `GET/DELETE /resumes/{id}`, `POST /resumes/{id}/primary`, `POST /resumes/{id}/extract`, `GET /resumes/{id}/extraction`, `GET /resumes/{id}/file` (attachment, `no-store`). Errors: 413 `file_too_large`, 415 `unsupported_media_type`, 422 `resume_rejected` with `details[].reason`, 429 `quota_exceeded`. CLI `jobradar resume add|list|show|primary|reread|delete`. Backups now include `data/resumes` and count `resume` rows |
+| Deviations | (1) **Extraction runs during the upload** and the upload answers 201 with the result, not 202 with a task: the deterministic extractor takes milliseconds and the PDF read is already bounded to 30 s. The `user.resume_extract` task arrives with LLM assist (M3.5), when extraction can take longer. (2) **No malware scan** yet: SaaS needs ClamAV before public sign-up (Gate 2 item; tracked as KI-15). The reader never runs embedded content, and stored files are only ever decrypted back to their owner. (3) Rejected files are not stored, so `rejected` and `scanning` statuses are unused until the scan exists. (4) Upload by Telegram and the web screens come with the career profile (M3.3), where the extraction is reviewed. (5) Python dependency `python-multipart` 0.0.34 (Apache-2.0), which FastAPI needs for uploads |
+| Files changed | `migrations/versions/20261210_0018a_resume_store.py`, `infrastructure/db/models.py`, `application/resumes.py`, `application/backups.py`, `application/capabilities.py`, `bootstrap.py`, `interfaces/api/app.py`, `interfaces/cli/main.py`, `pyproject.toml`, `uv.lock`; tests `integration/test_resumes.py` (10), `integration/test_cross_tenant.py` (+1), `integration/test_migrations_v2.py` (head) |
+| Database changes | 0018a, expand only: two new tables, nothing existing changes. Downgrade drops both tables (files under `data/resumes` stay on disk) |
+| API changes | New `/api/v1/resumes*` routes; nothing existing changes |
+| Tests | Self-hosted 1,649 passed, 1 skipped; SaaS 1,649 passed, 1 skipped |
+| Remaining | M3.3 career profile (0018b) |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Upload, duplicate, rejection, primary, re-read, delete, limits, original download; API and CLI |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass with KI-15 | Encrypted at rest with the data key; server-generated paths checked to stay under `data/resumes`; body size refused before parsing; no file name or content in audit or logs; cross-tenant API test (two SaaS users, probe role) and owner-connection test; malware scan still to do for SaaS |
+| D Documentation | Pass | Status, changelog, test report, traceability, runbook, known issues |
+| E Operational | Pass | Expand-only migration with tested downgrade; backups cover the new files |
+

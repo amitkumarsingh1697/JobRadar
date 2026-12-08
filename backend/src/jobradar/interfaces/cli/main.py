@@ -24,6 +24,7 @@ from jobradar.application.dto import RunView
 from jobradar.application.errors import AppError
 from jobradar.application.exports import ExportFilters
 from jobradar.application.probe import write_report
+from jobradar.application.resumes import ResumeView
 from jobradar.application.upgrade_checks import FAIL, PASS
 from jobradar.bootstrap import Services, services
 from jobradar.config.brand import brand_from
@@ -2032,7 +2033,7 @@ def roles_stats() -> None:
 # ---------------------------------------------------------------- resume
 
 resume_app = typer.Typer(
-    help="Read a resume the way JobRadar will (nothing is stored yet).",
+    help="Your resumes: check one, store it encrypted, and see what was read from it.",
     no_args_is_help=True,
 )
 app.add_typer(resume_app, name="resume")
@@ -2093,3 +2094,113 @@ def resume_check(
         typer.echo("Personal data seen and left out: " + ", ".join(result.personal_data_found))
     for w in result.warnings:
         typer.secho(f"Warning: {w}", fg=typer.colors.YELLOW)
+
+
+def _resume_line(v: ResumeView) -> str:
+    star = "*" if v.is_primary else " "
+    ext = v.extraction or {}
+    facts = (
+        f"{ext.get('experience_entries', 0)} roles, {ext.get('skills', 0)} skills"
+        if ext
+        else "not read"
+    )
+    return f"{star} {v.id}  {v.label[:40]:<40} {v.status:<10} {facts}"
+
+
+@resume_app.command("add")
+def resume_add(
+    path: Annotated[Path, typer.Argument(help="A PDF, Word (.docx) or text file")],
+    label: Annotated[str | None, typer.Option(help="A name for it, e.g. 'Backend 2027'")] = None,
+    primary: Annotated[bool, typer.Option("--primary", help="Make it the main resume")] = False,
+) -> None:
+    """Store a resume (encrypted) and read it. Nothing leaves this computer."""
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        typer.secho(f"Cannot read {path}: {exc.strerror}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
+    try:
+        result = _ready().resumes.upload(
+            ACTOR, data, file_name=path.name, label=label, make_primary=primary or None
+        )
+    except AppError as exc:
+        _fail(exc)
+    if result.duplicate:
+        typer.echo("This file is already stored:")
+    typer.echo(_resume_line(result.resume))
+
+
+@resume_app.command("list")
+def resume_list() -> None:
+    """Stored resumes; * marks the main one."""
+    items = _ready().resumes.list_resumes()
+    if not items:
+        typer.echo("No resumes stored. Add one with 'jobradar resume add FILE'.")
+    for v in items:
+        typer.echo(_resume_line(v))
+
+
+@resume_app.command("show")
+def resume_show(
+    resume_id: str,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the full extraction")] = False,
+) -> None:
+    """What was read from a stored resume, with confidence and warnings."""
+    try:
+        ext = _ready().resumes.extraction(resume_id)
+    except AppError as exc:
+        _fail(exc)
+    if as_json:
+        typer.echo(json.dumps(ext, indent=2, default=str))
+        return
+    result = ext["result"]
+    typer.echo(f"Read by {ext['extractor_version']}: {ext['status']}")
+    total = result.get("total_experience_months") or {}
+    if total:
+        typer.echo(f"Experience: {total['value'] // 12} y {total['value'] % 12} m "
+                   f"(confidence {total['confidence']:.2f})")  # fmt: skip
+    for e in result.get("experience") or []:
+        end = "present" if e["current"] else e["end"]
+        typer.echo(f"  {e['start']} to {end}  {e['title'] or '?'} at {e['employer'] or '?'}")
+    skills = [s["skill"] for s in result.get("skills") or []]
+    typer.echo(f"Skills: {', '.join(skills) or '-'}")
+    for key, conf in ext["field_confidence"].items():
+        if conf.get("check"):
+            typer.secho(f"Check this: {key}", fg=typer.colors.YELLOW)
+    for w in ext["warnings"]:
+        typer.secho(f"Warning: {w}", fg=typer.colors.YELLOW)
+
+
+@resume_app.command("primary")
+def resume_primary(resume_id: str) -> None:
+    """Make a stored resume the main one."""
+    try:
+        v = _ready().resumes.set_primary(ACTOR, resume_id)
+    except AppError as exc:
+        _fail(exc)
+    typer.echo(_resume_line(v))
+
+
+@resume_app.command("reread")
+def resume_reread(resume_id: str) -> None:
+    """Read a stored resume again with the current extractor."""
+    try:
+        v = _ready().resumes.extract_again(ACTOR, resume_id)
+    except AppError as exc:
+        _fail(exc)
+    typer.echo(_resume_line(v))
+
+
+@resume_app.command("delete")
+def resume_delete(
+    resume_id: str,
+    yes: Annotated[bool, typer.Option("--yes", help="Do not ask for confirmation")] = False,
+) -> None:
+    """Delete a stored resume, its file and what was read from it."""
+    if not yes and not typer.confirm(f"Delete resume {resume_id} and its file?"):
+        raise typer.Exit(code=1)
+    try:
+        _ready().resumes.delete(ACTOR, resume_id)
+    except AppError as exc:
+        _fail(exc)
+    typer.echo("Deleted.")

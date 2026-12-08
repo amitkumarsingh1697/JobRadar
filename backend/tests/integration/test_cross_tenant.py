@@ -198,3 +198,34 @@ def test_tracking_a_job_another_user_tracks(
         assert [h["to_status"] for h in mine[0]["history"]] == ["rejected"]
         assert ravi.get(f"/api/v1/jobs/{job}").json()["application"]["status"] == "rejected"
         assert asha.get(f"/api/v1/jobs/{job}").json()["application"]["status"] == "applied"
+
+
+def test_resumes_stay_with_their_owner(tenant_svc: Services) -> None:  # G1-4, TC-ISO-02
+    from jobradar.infrastructure.crypto import init_data_key
+    from tests.fixtures.resumes import golden_set
+
+    init_data_key(tenant_svc.settings.data_dir)
+    data = next(g for g in golden_set() if g.fmt == "docx").data
+    asha, ravi = (_client(tenant_svc, e) for e in USERS)
+    with asha, ravi:
+        r = asha.post(
+            "/api/v1/resumes",
+            files={"file": ("cv.docx", data, "application/octet-stream")},
+            headers=_h(asha),
+        )
+        assert r.status_code == 201, r.text
+        rid = r.json()["resume"]["id"]
+        assert ravi.get("/api/v1/resumes").json()["items"] == []
+        for path in ("", "/extraction", "/file"):
+            assert ravi.get(f"/api/v1/resumes/{rid}{path}").status_code == 404
+        assert ravi.delete(f"/api/v1/resumes/{rid}", headers=_h(ravi)).status_code == 404
+        assert ravi.post(f"/api/v1/resumes/{rid}/primary", headers=_h(ravi)).status_code == 404
+        # The same file is Ravi's own resume when he uploads it, not a duplicate of Asha's.
+        r = ravi.post(
+            "/api/v1/resumes",
+            files={"file": ("cv.docx", data, "application/octet-stream")},
+            headers=_h(ravi),
+        )
+        assert r.status_code == 201 and r.json()["duplicate"] is False
+        assert [i["id"] for i in asha.get("/api/v1/resumes").json()["items"]] == [rid]
+        assert asha.get(f"/api/v1/resumes/{rid}/file").content == data

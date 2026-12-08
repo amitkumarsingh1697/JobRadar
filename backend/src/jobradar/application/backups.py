@@ -41,12 +41,12 @@ from jobradar.infrastructure.pgtools import PgToolError, PgTools, Target
 
 MAGIC = b"JRBK1\n"
 _AAD = "jobradar-backup-v1"
-FILE_DIRS = ("materials", "profile")  # owner files worth keeping; exports are regenerated
+FILE_DIRS = ("materials", "profile", "resumes")  # owner files; exports are regenerated
 MAX_FILES_BYTES = 512 * 1024 * 1024
 _NAME = re.compile(r"^jobradar-(\d{8}T\d{6}Z)(?:-[a-z0-9]{4})?\.jrbk$")
 COUNT_TABLES = (  # "company" until 0014, "employer" after (ADR-V2-019); absent ones skipped
     "job", "company", "employer", "application", "application_event", "material", "schedule",
-    "preference_revision", "profile_revision", "email_message", "run",
+    "preference_revision", "profile_revision", "email_message", "run", "resume",
 )  # fmt: skip
 KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 4, 6
 

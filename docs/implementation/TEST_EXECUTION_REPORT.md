@@ -5,6 +5,16 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.2b — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,649 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,649 passed**, 1 skipped | |
+| New: `integration/test_resumes.py` | 10 tests | Encrypted at rest (file differs from the upload, mode 0600) and decrypted back to the owner; no email in the extraction; duplicate upload; rejected PNG and too-short text not stored and audited without the file name; primary moves and delete promotes the newest; re-read; stored and daily limits; two users on the owner connection; API flow, 413/415/422/404 and the Content-Length guard; 401 and CSRF |
+| New: `test_cross_tenant.py::test_resumes_stay_with_their_owner` | Pass | Two SaaS users through a role that cannot bypass RLS: list, get, extraction, file, delete and primary of the other's resume are 404; the same file is a separate resume per user |
+
 ## M3.2a — 8 Dec 2026
 
 | Test | Result | Notes |

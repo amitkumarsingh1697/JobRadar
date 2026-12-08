@@ -18,7 +18,7 @@ from pathlib import Path as FsPath
 from typing import Annotated, Any, Literal
 
 import structlog
-from fastapi import Depends, FastAPI, Path, Query, Request, Response
+from fastapi import Depends, FastAPI, File, Form, Path, Query, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -38,6 +38,7 @@ from jobradar.application.auth import (
 )
 from jobradar.application.errors import AppError, ConflictError, NotFoundError
 from jobradar.application.identity import IdentityProvider
+from jobradar.application.resumes import ResumeRejectedError
 from jobradar.application.runs import JobFilters
 from jobradar.application.schedules import PRESETS
 from jobradar.bootstrap import Services
@@ -81,6 +82,7 @@ _STATUS_FOR = {
     "token_expired": 410,
     "telegram_setup_failed": 422,
     "gmail_setup_failed": 422,
+    "quota_exceeded": 429,
 }
 log = structlog.get_logger(__name__)
 
@@ -346,6 +348,13 @@ def create_app(services: Services) -> FastAPI:
             response: Response = _error(
                 404, "not_available_in_mode", f"{cap.title} is not available here.", request_id
             )
+        elif (
+            request.method == "POST"
+            and request.url.path == f"{API}/resumes"
+            and (problem := _upload_too_big(request.headers.get("content-length")))
+        ):
+            # Refused before the body is read: a resume is at most 5 MiB (API-RES-01).
+            response = _error(problem[0], problem[1], problem[2], request_id)
         elif request.method not in SAFE_METHODS and request.url.path.startswith(API):
             origin = request.headers.get("origin")
             cookie = request.cookies.get(csrf_cookie, "")
@@ -376,6 +385,14 @@ def create_app(services: Services) -> FastAPI:
         response = _error(429, "rate_limited", str(exc), _rid(request))
         response.headers["Retry-After"] = str(exc.retry_after_s)
         return response
+
+    @app.exception_handler(ResumeRejectedError)
+    async def _resume_rejected(request: Request, exc: ResumeRejectedError) -> JSONResponse:
+        if exc.reason == "too_large":
+            return _error(413, "file_too_large", str(exc), _rid(request))
+        if exc.reason == "bad_type":
+            return _error(415, "unsupported_media_type", str(exc), _rid(request))
+        return _error(422, "resume_rejected", str(exc), _rid(request), [{"reason": exc.reason}])
 
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> JSONResponse:
@@ -1128,6 +1145,65 @@ def create_app(services: Services) -> FastAPI:
     def admin_source_health(session: Owner) -> dict[str, Any]:
         return _enc(services.source_admin.health())
 
+    # ---------------------------------------------------------------- resumes
+
+    @app.post(f"{API}/resumes", status_code=201)
+    def resume_upload(
+        session: Owner,
+        file: Annotated[UploadFile, File()],
+        label: Annotated[str | None, Form(max_length=80)] = None,
+        make_primary: Annotated[bool | None, Form()] = None,
+    ) -> dict[str, Any]:
+        data = file.file.read(UPLOAD_MAX + 1)
+        if len(data) > UPLOAD_MAX:
+            raise ApiError(413, "file_too_large", "The file is larger than 5 MB.")
+        result = services.resumes.upload(
+            actor(session), data, file_name=file.filename, label=label,
+            make_primary=make_primary,
+        )  # fmt: skip
+        return {"resume": jsonable_encoder(result.resume), "duplicate": result.duplicate}
+
+    @app.get(f"{API}/resumes")
+    def resumes(session: Owner) -> dict[str, Any]:
+        return {"items": jsonable_encoder(services.resumes.list_resumes())}
+
+    @app.get(f"{API}/resumes/{{resume_id}}")
+    def resume_get(resume_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return {"resume": jsonable_encoder(services.resumes.get(str(resume_id)))}
+
+    @app.delete(f"{API}/resumes/{{resume_id}}", status_code=204)
+    def resume_delete(resume_id: uuid.UUID, session: Owner) -> Response:
+        services.resumes.delete(actor(session), str(resume_id))
+        return Response(status_code=204)
+
+    @app.post(f"{API}/resumes/{{resume_id}}/primary")
+    def resume_primary(resume_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        view = services.resumes.set_primary(actor(session), str(resume_id))
+        return {"resume": jsonable_encoder(view)}
+
+    @app.post(f"{API}/resumes/{{resume_id}}/extract")
+    def resume_extract(resume_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        view = services.resumes.extract_again(actor(session), str(resume_id))
+        return {"resume": jsonable_encoder(view)}
+
+    @app.get(f"{API}/resumes/{{resume_id}}/extraction")
+    def resume_extraction(resume_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return _enc(services.resumes.extraction(str(resume_id)))
+
+    @app.get(f"{API}/resumes/{{resume_id}}/file")
+    def resume_file(resume_id: uuid.UUID, session: Owner) -> Response:
+        view, data = services.resumes.original(str(resume_id))
+        ext = {"application/pdf": "pdf", "text/plain": "txt"}.get(view.mime_type, "docx")
+        name = f"{_safe(view.label)}.{ext}"
+        return Response(
+            data,
+            media_type=view.mime_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}"',
+                "Cache-Control": "no-store",
+            },
+        )
+
     @app.get(f"{API}/sources")
     def sources(session: Owner) -> dict[str, Any]:
         return {"items": jsonable_encoder(services.sources.list_sources())}
@@ -1169,6 +1245,19 @@ def _error(
     if details:
         body["details"] = details
     return JSONResponse({"error": body}, status_code=status)
+
+
+UPLOAD_MAX = 5 * 1024 * 1024
+UPLOAD_BODY_MAX = UPLOAD_MAX + 64 * 1024  # the file plus multipart framing and the label
+
+
+def _upload_too_big(content_length: str | None) -> tuple[int, str, str] | None:
+    """Why an upload is refused before its body is read, or None."""
+    if content_length is None or not content_length.isdigit():
+        return 411, "length_required", "Send the upload with a Content-Length."
+    if int(content_length) > UPLOAD_BODY_MAX:
+        return 413, "file_too_large", "The file is larger than 5 MB."
+    return None
 
 
 def _rid(request: Request) -> str:
