@@ -2,6 +2,12 @@
 
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
+
+## Hotfix — job searches failing since M2.3b (8 Dec 2026)
+
+### Fixed
+- Every job search failed after the M2.3b deploy with "no unique or exclusion constraint matching the ON CONFLICT specification" on `source_run`. Once PostgreSQL used a generic plan for the prepared insert, a parameterised `WHERE status IN (…)` could not match the partial unique index. The `source_run` and `task` conflict targets now use literal predicates. `tests/integration/test_generic_plans.py` forces generic plans and fails without the fix. No migration.
+
 ## M2.4b — Locations and remote scope (9 Dec 2026)
 
 ### Database
