@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import Connection, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from jobradar.domain.matching import SCORING_VERSION
 from jobradar.infrastructure.db.models import USER_OWNED, OwnerAccount, UserIdentity
 
 # Table names before ADR-V2-019 (0014) → after; backup manifests may use either.
@@ -64,6 +65,7 @@ class UpgradeChecks:
                 self._roles(conn),
                 self._career(conn),
                 self._search_prefs(conn),
+                self._scoring(conn),
             ]
         return checks
 
@@ -316,6 +318,22 @@ class UpgradeChecks:
                 "(run `jobradar db upgrade` again)",
             )  # fmt: skip
         return UpgradeCheck("Preferences", PASS, f"{places} preferred locations")
+
+    def _scoring(self, conn: Connection) -> UpgradeCheck:
+        """0018d: one active scoring version, the one the code computes."""
+        has = conn.scalar(text("SELECT to_regclass('scoring_config') IS NOT NULL"))
+        if not has:
+            return UpgradeCheck("Matching", NOT_YET, "arrives with migration 0018d")
+        active = list(
+            conn.scalars(text("SELECT version FROM scoring_config WHERE status = 'active'"))
+        )
+        if active != [SCORING_VERSION]:
+            return UpgradeCheck(
+                "Matching",
+                FAIL,
+                f"active scoring {active or 'none'}, code computes {SCORING_VERSION}",
+            )
+        return UpgradeCheck("Matching", PASS, f"scoring {SCORING_VERSION} active")
 
     def _schema(self, conn: Connection) -> UpgradeCheck:
         current = conn.scalar(text("SELECT version_num FROM alembic_version"))

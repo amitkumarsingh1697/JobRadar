@@ -5,6 +5,16 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.4b — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,765 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,765 passed**, 1 skipped | |
+| New: `integration/test_matching.py` | 8 tests | Run stores one row per job and versions, a rerun writes nothing, a profile change adds history, given jobs only (TC-MATCH-06); closed jobs skipped; per-user rows; comparison with v1 recorded; role families from v1 targets once; `scoring_config` equals the engine and the Matching check passes; Spearman; migration seed equals the code |
+| New: `test_cli.py::test_match_commands_without_jobs` | Pass | Personal edition |
+
 ## M3.4a — 8 Dec 2026
 
 | Test | Result | Notes |

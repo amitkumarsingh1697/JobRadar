@@ -824,3 +824,27 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | C Security | Pass | Pure code; no new inputs |
 | D Documentation | Pass | Status, changelog, test report, traceability |
 | E Operational | Pass | Nothing to deploy beyond code; nothing visible changes |
+
+## 31. M3.4b — Stored matches beside today's scores (migration 0018d)
+
+| | |
+|---|---|
+| Objective | Run the M3.4a engine on the stored facts for a user, keep the results with their versions, and compare them with the v1 scores before anything switches (PRD-MATCH-005, PRD-MATCH-010; JOB_MATCHING_ENGINE §4, §9) |
+| Backlog items | EB-036 (service part) |
+| Implemented | Migration 0018d: `job_match_score` (user-owned, RLS; one row per user, job, scoring version, profile version and preferences revision; eligibility and rules, relevance, coverage, components, fit, rank, band, confidence, low evidence, salary status, families, explanation as template keys, gaps) and `scoring_config` (global; `m2.0` seeded active with the engine's weights and thresholds). `application/matching.py` `MatchService`: `run` loads the profile (usable skills, approved and rejected families with their settings, seniority, experience, leadership), the search preferences (places, floor converted to USD with the newest stored rate, employer choices) and the facts of open jobs in batches of 500 (skills, family mappings, offices, remote eligibility, pay), evaluates, and upserts rows only where a value changed; `show` gives one job's newest match with its reasons as sentences; `compare` sets the newest `m2.0` matches against v1 (eligibility and band matrices and agreement, top-50 overlap, Spearman of v1 fitness with relevance) and can append it to `data/shadow/match_compare.jsonl`. `RoleService.backfill_from_preferences`: on `db upgrade`, the v1 role targets become approved role families once (java_lead → Java backend + Tech lead, java_senior → Java backend, full_stack, tech_lead, staff → Staff/principal, manager → Engineering manager, ai → AI + LLM engineering), so the comparison is meaningful. `verify-v2` adds a Matching check. CLI `jobradar match run|show|compare [--record|--history]` |
+| Deviations | (1) **`job_match_score` is a new table**, not the renamed `job_score` (DATA_MODEL §9): v1 keeps writing `job_score` until the switch-over, and the two must live side by side for the comparison; `job_score` retires with v1. (2) Matching is run by hand (`match run`) in this step; triggers come in M3.4c. (3) Users cannot override weights yet (API-PREF-09, later) |
+| Files changed | `migrations/versions/20261211_0018d_match_scores.py`, `infrastructure/db/models.py`, `application/matching.py`, `application/roles.py`, `application/upgrade_checks.py`, `bootstrap.py`, `interfaces/cli/main.py`; tests `integration/test_matching.py` (8), `integration/test_cli.py` (+1), `integration/conftest.py` (keeps `scoring_config`), `integration/test_migrations_v2.py` (head) |
+| Database changes | Two new tables (expand only); downgrade drops them |
+| API changes | None |
+| Tests | Self-hosted 1,765 passed, 1 skipped; SaaS 1,765 passed, 1 skipped |
+| Remaining | M3.4c triggers; on the Mac, after the upgrade: `match run` and `match compare --record` to review before M3.4d |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Run, unchanged rerun writes nothing, new profile version adds history, closed jobs skipped, comparison, role backfill once |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | RLS on `job_match_score`; per-user rows tested on the owner connection |
+| D Documentation | Pass | Status, changelog, test report, traceability, runbook |
+| E Operational | Pending | Mac upgrade to 0018d needs Amit's go |

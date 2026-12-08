@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.4b — New matches beside today's scores (8 Dec 2026)
+
+### Added
+- `jobradar match run` matches your profile and preferences against every open job and stores the result; `match show <job>` explains one job; `match compare` shows how the new matching differs from today's scores. What you see in the app and Telegram doesn't change yet.
+- On upgrade, your role targets become approved role families, so the new matching knows what you are looking for.
+
 ## M3.4a — Matching engine (8 Dec 2026)
 
 ### Added
