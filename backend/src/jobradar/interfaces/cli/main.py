@@ -6,9 +6,10 @@ Shell access to the host is the owner's credential, so CLI calls run as Actor(ki
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated, Any
@@ -28,7 +29,9 @@ from jobradar.bootstrap import Services, services
 from jobradar.config.brand import brand_from
 from jobradar.config.settings import get_settings
 from jobradar.config.validation import ConfigIssue, check_settings, errors
+from jobradar.domain import resume as resume_domain
 from jobradar.domain import taxonomy as role_taxonomy
+from jobradar.infrastructure.resume import reader as resume_reader
 from jobradar.infrastructure.sources.fixtures import load_fixture_payloads
 from jobradar.infrastructure.sources.registry import all_adapters
 from jobradar.observability.logging import configure_logging
@@ -2024,3 +2027,69 @@ def roles_stats() -> None:
     )
     for slug, n in st.families:
         typer.echo(f"  {slug:<22} {n}")
+
+
+# ---------------------------------------------------------------- resume
+
+resume_app = typer.Typer(
+    help="Read a resume the way JobRadar will (nothing is stored yet).",
+    no_args_is_help=True,
+)
+app.add_typer(resume_app, name="resume")
+
+
+@resume_app.command("check")
+def resume_check(
+    path: Annotated[Path, typer.Argument(help="A PDF, Word (.docx) or text file")],
+    as_json: Annotated[bool, typer.Option("--json", help="Print the full extraction")] = False,
+) -> None:
+    """Show what JobRadar reads from a resume. Runs locally; stores and sends nothing."""
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        typer.secho(f"Cannot read {path}: {exc.strerror}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
+    try:
+        text = resume_reader.read(data)
+        result = resume_domain.extract(text.text, today=datetime.now(UTC).date())
+    except resume_reader.ResumeRejected as exc:
+        typer.secho(f"Not readable ({exc.reason}): {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
+    except ValueError:
+        typer.secho("Too little text could be read.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
+    if as_json:
+        typer.echo(json.dumps(result.to_json(), indent=2, default=str))
+        return
+    pages = f", {text.page_count} page(s)" if text.page_count else ""
+    typer.echo(f"Read {len(text.text)} characters ({text.mime_type}{pages}).")
+    total = result.total_experience_months
+    if total:
+        typer.echo(f"Experience: {total.value // 12} y {total.value % 12} m "
+                   f"(confidence {total.confidence:.2f})")  # fmt: skip
+    for e in result.experience:
+        end = "present" if e["current"] else e["end"]
+        flag = " [internship, not counted]" if e["internship"] else ""
+        typer.echo(f"  {e['start']} to {end}  {e['title'] or '?'} at {e['employer'] or '?'}"
+                   f"  ({e['confidence']:.2f}){flag}")  # fmt: skip
+    for g in result.gaps:
+        typer.echo(f"  gap {g['from']} to {g['to']}")
+    primary = [s.skill for s in result.skills if s.tier == "primary"]
+    secondary = [s.skill for s in result.skills if s.tier == "secondary"]
+    typer.echo(f"Primary skills: {', '.join(primary) or '-'}")
+    typer.echo(f"Other skills: {', '.join(secondary) or '-'}")
+    lead = result.leadership_level
+    team = (
+        f", team of up to {result.team_size_managed_max.value}"
+        if result.team_size_managed_max
+        else ""
+    )
+    typer.echo(f"Leadership: {lead.value}{team}")
+    for ed in result.education:
+        typer.echo(f"Education: {ed.degree}, {ed.institution or '?'} {ed.end_year or ''}".rstrip())
+    for c in result.certifications:
+        typer.echo(f"Certification: {c.value}")
+    if result.personal_data_found:
+        typer.echo("Personal data seen and left out: " + ", ".join(result.personal_data_found))
+    for w in result.warnings:
+        typer.secho(f"Warning: {w}", fg=typer.colors.YELLOW)

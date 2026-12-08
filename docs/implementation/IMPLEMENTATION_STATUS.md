@@ -11,7 +11,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15), M2.4a (§16) and M2.4b (§17) complete; plan §9 |
-| M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | In progress: plan §22; M3.1 role taxonomy and job classification (§23, Mac at 0017c), M3.1b tuning (§24) |
+| M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | In progress: plan §22; M3.1 role taxonomy and job classification (§23, Mac at 0017c), M3.1b tuning (§24, deployed), M3.2a resume reading (§25) |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
 | M6 | V2-6 | Public beta readiness → R3, Gate 6 | Not started |
@@ -611,7 +611,8 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | Step | Scope | Database | Needs approval |
 |---|---|---|---|
 | M3.1 | Role taxonomy as data (22 families, 94 skills), job classification and skill extraction, backfill and `verify-v2` check (EB-035) | 0017c | No |
-| M3.2 | `LlmProvider` port (Ollama, `none`) and the deterministic resume extraction pipeline with PII scrub; golden set G2-1 (EB-030, EB-031) | 0018a (`resume`, `resume_extraction`) | No |
+| M3.2a | Resume reading (PDF, Word, text; safety limits) and deterministic extraction with personal-data scrub; golden set G2-1; `jobradar resume check` (EB-030) | None | No |
+| M3.2b | Storing resumes: upload, encryption at rest, extraction records, per-user limits; the LLM port formalised for optional assist (EB-030, EB-031) | 0018a (`resume`, `resume_extraction`) | No |
 | M3.3 | Career profile: candidate skills, experience, education, role families; review and edit with versions; backfill from today's profile and preferences (EB-038) | 0018b (`candidate_*`, preferences split) | No |
 | M3.4 | Per-user matching with explanations and rescoring on the new tables, shadowed against v1 scores before it replaces them (EB-036) | none planned | No |
 | M3.5 | AI provider comparison report (EB-032) and the consent screen (EB-034) | none | The provider itself (EB-033) and counsel (EB-037) need Amit's approval |
@@ -656,7 +657,7 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | Files changed | `domain/{taxonomy.py,taxonomy_v1.yaml}`; tests `unit/test_taxonomy.py` (36), `integration/test_taxonomy.py` |
 | Database changes | None. `jobradar db upgrade` syncs the version 2 rows and re-classifies every job (no schema change, so no backup is needed) |
 | Tests | Self-hosted 1,604 passed, 1 skipped; SaaS 1,604 passed, 1 skipped |
-| Remaining | Re-sample the Mac after the deploy |
+| Remaining | Done: deployed 8 Dec 09:17 UTC; 3,216 of 9,859 jobs in a family (was 4,079). Still to tune before matching uses families (M3.4): "Solution Engineer" singular, "Senior Staff … Engineer", "Cloud Data Architect", generic "Software Engineer" titles, "Research Scientist" |
 
 ### Gate status
 
@@ -668,3 +669,27 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | D Documentation | Pass | Status, changelog, test report |
 | E Operational | Pass | Code deploy plus `db upgrade` (reclassifies in about a minute) |
 
+## 25. M3.2a — Reading and extracting resumes (no migration)
+
+| | |
+|---|---|
+| Objective | Read a resume file safely and turn its text into explainable facts, with no personal identifiers in any field (RESUME_INTELLIGENCE §2–§4, §8) |
+| Backlog items | EB-030 |
+| Implemented | `infrastructure/resume/reader.py`: type by magic bytes (PDF, DOCX, UTF-8 text); 5 MiB limit; DOCX refused for macros, more than 1,000 parts, over 50 MiB or 100× expansion, and external template/OLE/frame links; PDF read by pypdf in a child process (`pdf_worker.py`, `python -I`) with a 30 s CPU limit, 512 MiB address-space limit where the OS enforces it, and a 30 s timeout; encrypted PDFs and PDFs over 10 pages refused; under 300 characters is `no_text`. `domain/resume.py`: personal data redacted first (email, phone, profile links except portfolio sites, date of birth, gender, nationality, marital status, address, passport/Aadhaar/PAN lines; only the kinds are reported); section headings by synonym table; date ranges in eight formats ("Mar 2019 – Present", "2019-03 to 2021-11", "03/2019 - 11/2021", "2019 – 2021", "Sept 2018 - Current", "Jan '20 – Dec '21", …) anchor experience entries, with title and employer from the line and up to two lines around it; total experience as the union of non-intern ranges with gaps of 3+ months; skills from the taxonomy dictionary in the skills section and in each entry (a framework counts for its language), with years, last use, primary/secondary and confidence 0.9/0.75/0.6; leadership level and team size (never people manager without "managed …" or reports/performance reviews); education, certifications, metric achievements; current title and seniority. With no headings every confidence is capped at 0.6. `jobradar resume check FILE [--json]` shows the result locally and stores nothing |
+| Golden set | `tests/fixtures/resumes.py`: 60 synthetic resumes (30 text, 15 Word, 8 PDF, 7 two-column PDF), six career tracks, five date styles, four header layouts, Indian/EU/US places, and overlapping jobs, gaps, an internship, a career change, an undated entry and no headings; each carries an email, phone, date of birth, address and profile link. Result: skill F1 1.00, entry recall 191/191, total experience within ±6 months 60/60, no personal identifier in any field. The labels come from the generator, so this guards regressions; real-world accuracy is measured on a reviewed sample before Gate 2 |
+| Deviations | (1) No malware scan in this step: files are only read in memory and never stored; ClamAV comes with storage in SaaS (M3.2b). (2) LLM assist is not wired yet; the existing local-only Ollama client and the SaaS refusal (`JR_LLM_ENABLED` must be false in SaaS) stay as they are until M3.2b formalises the port |
+| Files changed | `domain/resume.py`, `infrastructure/resume/{reader,pdf_worker}.py`, `interfaces/cli/main.py`, `pyproject.toml` (+ `pypdf` 6.21.4, BSD); tests `unit/test_resume.py` (34), `fixtures/resumes.py` |
+| Database changes | None |
+| API changes | None |
+| Tests | Self-hosted 1,637 passed, 1 skipped; SaaS 1,637 passed, 1 skipped |
+| Remaining | M3.2b storage and records |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Golden-set targets met; every rejection reason tested |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | Type by content; DOCX bombs, macros and external links refused; PDF parsing isolated in a limited child process; personal data redacted before extraction and never in a field |
+| D Documentation | Pass | Status, changelog, test report, traceability |
+| E Operational | Pass | No migration; one new pure-Python dependency |
