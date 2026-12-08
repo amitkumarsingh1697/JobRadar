@@ -1,5 +1,6 @@
 import { AlertCircle, Compass, MousePointerClick } from "lucide-react";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Kbd } from "@/components/ui/kbd";
@@ -16,7 +17,7 @@ import { cn } from "@/lib/cn";
 import { relativeTime, shortDate } from "@/lib/format";
 import { readLocal, writeLocal } from "@/lib/local";
 import { useCapabilities, useJob } from "@/lib/queries";
-import { locationFit, matchBand, sourceLabel } from "@/lib/vocab";
+import { lifecycleBadge, locationFit, matchBand, sourceLabel } from "@/lib/vocab";
 import { AnalysisTab } from "./AnalysisTab";
 import { DescriptionTab } from "./DescriptionTab";
 import { JobActions } from "./JobActions";
@@ -84,6 +85,7 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
   const { job } = d;
   const fit = locationFit(job);
   const band = matchBand(job.priority);
+  const lifecycle = lifecycleBadge(job.lifecycle_status);
   const posted = job.posted_at ? `Posted ${shortDate(job.posted_at)}` : `First seen ${relativeTime(job.first_seen_at)}`;
 
   return (
@@ -93,6 +95,11 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
           <Monogram name={job.company} size={40} />
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-semibold text-fg">{job.title}</h2>
+            {lifecycle && (
+              <span title={lifecycle.hint} className="mt-1 inline-flex">
+                <Badge tone={lifecycle.tone}>{lifecycle.label}</Badge>
+              </span>
+            )}
             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted">
               <span className="font-medium text-fg/90">{job.company}</span>
               <span className="text-faint">·</span>

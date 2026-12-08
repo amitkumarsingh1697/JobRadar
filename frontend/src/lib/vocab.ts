@@ -205,3 +205,24 @@ export const EMAIL_KIND_LABEL: Record<string, string> = {
   job_alert: "Job alert",
   other: "Other",
 };
+
+/**
+ * Lifecycle badge for a job (CANONICAL §3). Open jobs need no badge; the others say
+ * plainly why the job may no longer be available. Unknown values show nothing.
+ */
+export function lifecycleBadge(status: string | undefined): { label: string; tone: Tone; hint: string } | null {
+  switch (status) {
+    case "stale":
+      return { label: "Not recently confirmed", tone: "warning", hint: "Its job board hasn't been fetched in full lately, so it may have closed." };
+    case "removed_from_source":
+      return { label: "Removed from the board", tone: "danger", hint: "It was missing from two complete fetches of the employer's board." };
+    case "closed":
+      return { label: "Closed", tone: "danger", hint: "The employer closed this job." };
+    case "expired":
+      return { label: "Expired", tone: "danger", hint: "The posting passed its closing date." };
+    case "restricted":
+      return { label: "Restricted", tone: "warning", hint: "The source limits who can see or apply to this job." };
+    default:
+      return null;
+  }
+}

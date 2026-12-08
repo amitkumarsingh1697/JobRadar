@@ -3,6 +3,18 @@
 Every entry was executed and its output observed. Environment unless stated: cloud Linux container, Python 3.12 (uv, locked), PostgreSQL 16 local service, Node 22.23, headless Playwright Chromium. CI results on GitHub are linked from each milestone's pull request.
 
 
+
+## M2.5b — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter; eslint, tsc, vite build | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,560 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,560 passed**, 1 skipped | |
+| vitest | **25 passed** | |
+| New: `integration/test_fx_daily.py` | 3 tests | Once per working day after 15:30 UTC, also across a restart, not on Saturday; stored and stale flag (TC-SAL-08); failed fetch recorded and raised for retry |
+| New: `frontend/src/lib/lifecycle.test.ts` | 3 tests | No badge for open jobs; stale and removed badges; refresh-interval wording |
+
 ## M2.5a — 8 Dec 2026
 
 | Test | Result | Notes |

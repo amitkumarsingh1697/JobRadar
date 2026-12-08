@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.backups import BackupService
+from jobradar.application.compensation import CompensationService, FxService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.errors import AppError, NotFoundError, RunAlreadyActiveError
 from jobradar.application.gmail import GmailService, SyncResult
@@ -48,6 +49,8 @@ log = structlog.get_logger(__name__)
 SCHEDULER_LOCK = 0x4A0B_5241  # "JRAR": pg advisory lock key for the single scheduler
 SCHEDULER = Actor(ActorKind.SCHEDULER, "scheduler")
 MAX_CALLBACKS = 200
+FX_TASK = "maintenance.fx_fetch"
+FX_AFTER_UTC = (15, 30)  # ECB reference rates appear around 16:00 CET
 # The web page and Telegram know four states; the queue has seven.
 _VIEW_STATUS = {
     "queued": "queued", "retrying": "queued", "running": "running", "succeeded": "succeeded",
@@ -99,7 +102,13 @@ class Worker:
         retention: RetentionService | None = None,
         ingestion: IngestionService | None = None,
         collect_due: bool = False,
+        fx: FxService | None = None,
+        compensation: CompensationService | None = None,
     ) -> None:
+        # WF-FX: a daily ECB fetch after publication (SaaS default; JR_FX_DAILY).
+        self._fx = fx
+        self._compensation = compensation
+        self._fx_day: str | None = None
         # Collect and process lanes run operator refreshes in both editions; SaaS also
         # collects each employer source on its own interval (``collect_due``, WF-COLLECT).
         self._ingestion = ingestion
@@ -145,6 +154,7 @@ class Worker:
             "gmail_sync": _Handler("maintenance", "upkeep", 1, self._run_mail_sync),
             COLLECT: _Handler("collect", "collect", 3, self._run_collect),
             PROCESS: _Handler("process", "process", 1, self._run_process),
+            FX_TASK: _Handler("maintenance", "upkeep", 3, self._run_fx),
         }
         self._inflight: set[str] = set()
         self._stop = threading.Event()
@@ -196,6 +206,7 @@ class Worker:
         if not self._acquire_leader():
             return started
         started += self._dispatch("collect")  # operator refreshes queued since the last tick
+        started += self._queue_fx(datetime.now(UTC))
         for due in self._schedules.claim_due():
             started += self._fire(due)
         if self._ingestion is not None and self._collect_due:
@@ -330,6 +341,28 @@ class Worker:
             "stored": result.stored, "to_review": result.to_review,
             "listed": result.listed, "by_kind": result.by_kind,
         }  # fmt: skip
+
+    def _queue_fx(self, now: datetime) -> int:
+        """Queue today's FX fetch once, after the ECB publishes (about 16:00 CET)."""
+        if self._fx is None or now.weekday() >= 5 or (now.hour, now.minute) < FX_AFTER_UTC:
+            return 0
+        day = now.date().isoformat()
+        if self._fx_day == day:
+            return 0
+        key = f"fx:{day}"
+        try:
+            if not self._queue.seen(key):
+                self._queue.enqueue("maintenance", FX_TASK, {}, idempotency_key=key, max_attempts=3)
+            self._fx_day = day
+        except Exception as exc:
+            log.warning("worker.fx_schedule_failed", error=_safe(exc))
+            return 0
+        return self._dispatch("upkeep")
+
+    def _run_fx(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._fx is None:
+            raise NotFoundError("FX rates are not available in this process")
+        return self._fx.daily(SCHEDULER, self._compensation)
 
     def dispatch_collect(self) -> None:
         """Start a queued source refresh now instead of on the next tick."""

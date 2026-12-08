@@ -136,6 +136,8 @@ class JobView:
     experience_max: float | None = None
     seniority: str = "unknown"
     employment_type: str | None = None
+    # Lifecycle (CANONICAL §3, migration 0016b): open_verified, stale, removed_from_source …
+    lifecycle_status: str = "discovered"
     # Interim (DEC-10.10): every other stored posting with the same company and title,
     # best first, capped at OTHER_POSTINGS_CAP; other_postings_total is the full count.
     other_postings: list[OtherPostingView] = field(default_factory=list)
