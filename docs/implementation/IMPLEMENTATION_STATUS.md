@@ -731,7 +731,7 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | Files changed | `migrations/versions/20261210_0018b_career_profile.py`, `infrastructure/db/models.py`, `domain/career.py`, `application/career.py`, `application/upgrade_checks.py`, `application/capabilities.py`, `bootstrap.py`, `interfaces/api/app.py`, `interfaces/cli/main.py`; tests `unit/test_career.py` (17), `integration/test_career.py` (10), `integration/test_cross_tenant.py` (+1), `integration/test_migrations_v2.py` (head) |
 | Database changes | 0018b, expand only: eight new tables. Downgrade drops them |
 | API changes | New `/api/v1/career/*` routes; nothing existing changes |
-| Tests | Self-hosted 1,677 passed, 1 skipped; SaaS SAAS_RESULT |
+| Tests | Self-hosted 1,677 passed, 1 skipped; SaaS 1,677 passed, 1 skipped |
 | Remaining | M3.3b role families and search strategy; M3.3c preferences split |
 
 ### Gate status
