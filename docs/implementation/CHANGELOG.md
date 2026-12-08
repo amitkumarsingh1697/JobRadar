@@ -6,6 +6,13 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.3b — Role families for your profile (8 Dec 2026)
+
+### Added
+- `jobradar career roles --suggest` suggests up to six role families from your profile, each with the facts behind it (skills, titles, years) and any cautions. For example, it says when a manager role asks for people management that your profile doesn't show.
+- Approve, reject or add a family, and set its order, seniority range and extra or excluded titles (`career role`).
+- `jobradar career strategy` shows which titles, skills and exclusions define a job for each approved family.
+
 ## M3.3a — Career profile (8 Dec 2026)
 
 ### Added

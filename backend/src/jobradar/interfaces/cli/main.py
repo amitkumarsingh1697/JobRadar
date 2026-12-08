@@ -9,6 +9,7 @@ import dataclasses
 import json
 import os
 import sys
+import uuid
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -2315,3 +2316,57 @@ def career_history() -> None:
     """Profile versions, newest first."""
     for h in _ready().career.history():
         typer.echo(f"v{h['version']:<4} {_dt(h['created_at'])}  {h['note'] or ''}")
+
+
+@career_app.command("roles")
+def career_roles(
+    suggest: Annotated[bool, typer.Option("--suggest", help="Re-run suggestions first")] = False,
+) -> None:
+    """Your role families: suggested, approved and rejected, with reasons."""
+    svc = _ready().roles
+    items = svc.suggest(ACTOR) if suggest else svc.list_roles()
+    if not items:
+        typer.echo("No role families yet. Try 'jobradar career roles --suggest'.")
+    for r in items:
+        score = f"{r['suggestion_score']:.0f}" if r["suggestion_score"] is not None else "-"
+        typer.echo(f"{r['state']:<9} {score:>3}  {r['role_family']['name']:<28} {r['id']}")
+        for reason in r["reasons"]:
+            typer.echo(f"      {reason['text']}")
+        for caution in r["cautions"]:
+            typer.secho(f"      ! {caution}", fg=typer.colors.YELLOW)
+
+
+@career_app.command("role")
+def career_role(
+    family_or_id: Annotated[str, typer.Argument(help="A family slug to add, or a role id")],
+    state: Annotated[str | None, typer.Option(help="approved, rejected or suggested")] = None,
+    priority: Annotated[int | None, typer.Option(help="1 = first")] = None,
+) -> None:
+    """Add a role family (by slug), or approve/reject/prioritise one (by id)."""
+    svc = _ready().roles
+    try:
+        uuid.UUID(family_or_id)
+    except ValueError:
+        try:
+            r = svc.add(ACTOR, family_or_id)
+        except AppError as exc:
+            _fail(exc)
+    else:
+        try:
+            r = svc.update(ACTOR, family_or_id, state=state, priority=priority)
+        except AppError as exc:
+            _fail(exc)
+    typer.echo(f"{r['role_family']['name']}: {r['state']}")
+
+
+@career_app.command("strategy")
+def career_strategy() -> None:
+    """What makes a job a candidate for each approved family."""
+    items = _ready().roles.strategies()
+    if not items:
+        typer.echo("Approve a role family first ('jobradar career roles').")
+    for s in items:
+        typer.echo(f"{s['name']}")
+        for key in ("primary_titles", "alternative_titles", "skill_keywords",
+                    "framework_keywords", "seniority_variants", "excluded_titles"):  # fmt: skip
+            typer.echo(f"  {key.replace('_', ' ')}: {', '.join(s[key][:12]) or '-'}")

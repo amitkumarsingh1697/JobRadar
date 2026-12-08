@@ -191,6 +191,25 @@ class SkillReviewIn(_Body):
 
 
 SECTION = r"^(experience|education|certifications|projects)$"
+LEVEL = Literal["intern", "junior", "mid", "senior", "staff", "principal", "lead", "manager",
+                "senior_manager", "director", "executive"]  # fmt: skip
+
+
+class RoleAddIn(_Body):
+    family: str = Field(pattern=r"^[a-z0-9_]{2,80}$")
+
+
+class RolePatchIn(_Body):
+    state: Literal["suggested", "approved", "rejected"] | None = None
+    priority: int | None = Field(default=None, ge=1, le=20)
+    seniority_min: LEVEL | None = None
+    seniority_max: LEVEL | None = None
+    custom_titles: list[Annotated[str, Field(max_length=120)]] | None = Field(
+        default=None, max_length=20
+    )
+    excluded_titles: list[Annotated[str, Field(max_length=120)]] | None = Field(
+        default=None, max_length=20
+    )
 
 
 class SourcePatchIn(_Body):
@@ -1265,6 +1284,40 @@ def create_app(services: Services) -> FastAPI:
     def career_skill_remove(skill_row_id: uuid.UUID, session: Owner) -> Response:
         services.career.remove(actor(session), "skills", str(skill_row_id))
         return Response(status_code=204)
+
+    @app.get(f"{API}/role-families")
+    def role_families(session: Owner) -> dict[str, Any]:
+        return {"items": services.roles.families()}
+
+    @app.get(f"{API}/career/roles")
+    def career_roles(session: Owner) -> dict[str, Any]:
+        return {"items": jsonable_encoder(services.roles.list_roles())}
+
+    @app.post(f"{API}/career/roles/suggest")
+    def career_roles_suggest(session: Owner) -> dict[str, Any]:
+        return {"items": jsonable_encoder(services.roles.suggest(actor(session)))}
+
+    @app.post(f"{API}/career/roles", status_code=201)
+    def career_role_add(body: RoleAddIn, session: Owner) -> dict[str, Any]:
+        return {"role": jsonable_encoder(services.roles.add(actor(session), body.family))}
+
+    @app.patch(f"{API}/career/roles/{{candidate_role_id}}")
+    def career_role_update(
+        candidate_role_id: uuid.UUID, body: RolePatchIn, session: Owner
+    ) -> dict[str, Any]:
+        sent = body.model_dump(exclude_unset=True)
+        clear = frozenset(k for k in ("priority", "seniority_min", "seniority_max")
+                          if k in sent and sent[k] is None)  # fmt: skip
+        row = services.roles.update(
+            actor(session), str(candidate_role_id), state=body.state, priority=body.priority,
+            seniority_min=body.seniority_min, seniority_max=body.seniority_max,
+            custom_titles=body.custom_titles, excluded_titles=body.excluded_titles, clear=clear,
+        )  # fmt: skip
+        return {"role": jsonable_encoder(row)}
+
+    @app.get(f"{API}/career/search-strategy")
+    def career_strategy(session: Owner) -> dict[str, Any]:
+        return {"items": services.roles.strategies()}
 
     @app.post(f"{API}/career/{{section}}", status_code=201)
     def career_entry_add(

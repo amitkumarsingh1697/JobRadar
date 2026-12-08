@@ -110,7 +110,8 @@ CAPABILITIES: tuple[Capability, ...] = (
         api=("/career/profile", "/career/profile/confirm", "/career/profile/from-resume",
              "/career/profile/history", "/career/profile/history/{version}", "/career/skills",
              "/career/skills/review", "/career/skills/{skill_row_id}", "/career/{section}",
-             "/career/{section}/{entry_id}"),
+             "/career/{section}/{entry_id}", "/career/roles", "/career/roles/suggest",
+             "/career/roles/{candidate_role_id}", "/career/search-strategy", "/role-families"),
     ),
     Capability(
         "account", "Your account, profile and signed-in devices", Layer.EVERYDAY, BOTH,
