@@ -6,6 +6,13 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.3a — Career profile (8 Dec 2026)
+
+### Added
+- A career profile per user: headline, experience, seniority, leadership, skills, jobs, education, certifications and projects. Each fact shows where it came from (your resume, or you) and how sure JobRadar is.
+- `jobradar career from-resume` fills it from your main resume. It never overwrites what you entered and never brings back what you removed. `career show`, `add-skill`, `remove`, `confirm-skills`, `confirm` and `history` manage it.
+- On upgrade, the skills in your preferences are put on your career profile, so nothing changes for matching.
+
 ## M3.2b — Storing resumes (8 Dec 2026)
 
 ### Added

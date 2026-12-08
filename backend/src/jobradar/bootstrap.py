@@ -21,6 +21,7 @@ from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.apply_assist import ApplyAssistService
 from jobradar.application.auth import AuthService, DbFailureLimiter, ensure_owner
 from jobradar.application.backups import BackupService
+from jobradar.application.career import CareerService
 from jobradar.application.catalog import CatalogService
 from jobradar.application.compensation import CompensationService, FxService
 from jobradar.application.discovery import DiscoveryService
@@ -99,6 +100,7 @@ class Services:
     geo: GeoService
     taxonomy: TaxonomyService
     resumes: ResumeService
+    career: CareerService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -319,6 +321,7 @@ def build_services(settings: Settings | None = None) -> Services:
             data_key,
             limits=PERSONAL_LIMITS if self_hosted else SAAS_LIMITS,
         ),
+        career=CareerService(sessions),
         fx=fx,
     )
 

@@ -106,6 +106,13 @@ CAPABILITIES: tuple[Capability, ...] = (
              "/resumes/{resume_id}/file"),
     ),
     Capability(
+        "career_profile", "Your career profile: skills, jobs, education", Layer.EVERYDAY, BOTH,
+        api=("/career/profile", "/career/profile/confirm", "/career/profile/from-resume",
+             "/career/profile/history", "/career/profile/history/{version}", "/career/skills",
+             "/career/skills/review", "/career/skills/{skill_row_id}", "/career/{section}",
+             "/career/{section}/{entry_id}"),
+    ),
+    Capability(
         "account", "Your account, profile and signed-in devices", Layer.EVERYDAY, BOTH,
         api=("/me", "/me/sessions", "/me/sessions/{session_id}"),
     ),

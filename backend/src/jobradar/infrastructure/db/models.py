@@ -74,6 +74,14 @@ USER_OWNED: frozenset[str] = frozenset(
         "job_match",
         "resume",
         "resume_extraction",
+        "candidate_profile",
+        "candidate_profile_version",
+        "candidate_skill",
+        "candidate_experience",
+        "candidate_education",
+        "candidate_certification",
+        "candidate_project",
+        "candidate_role",
     }
 )
 
@@ -2135,3 +2143,206 @@ class ResumeExtraction(Base):
         CheckConstraint("status IN ('succeeded','partial','failed')", name="status"),
         UniqueConstraint("resume_id", "extractor_version"),
     )
+
+
+# ------------------------------------------------------------ career profile (0018b)
+
+PROVENANCE_SQL = "'resume_extracted','ai_inferred','user_confirmed','user_entered','unknown'"
+
+
+class _Fact:
+    """Provenance and confidence of an extracted or entered fact (CANONICAL §11)."""
+
+    provenance: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(3, 2), nullable=True)
+    removed_by_user: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    source_resume_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("resume.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())
+
+
+def _fact_checks() -> tuple[CheckConstraint, ...]:
+    return (
+        CheckConstraint(f"provenance IN ({PROVENANCE_SQL})", name="provenance"),
+        CheckConstraint("confidence IS NULL OR confidence BETWEEN 0 AND 1", name="confidence"),
+    )
+
+
+class CandidateProfile(Base):
+    """One user's career profile (DATA_MODEL §3, PRD-PROFILE-001)."""
+
+    __tablename__ = "candidate_profile"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(Integer, server_default="0")
+    headline: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    total_experience_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    relevant_experience_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    seniority_level: Mapped[str | None] = mapped_column(Text, nullable=True)
+    leadership_level: Mapped[str | None] = mapped_column(Text, nullable=True)
+    team_size_managed_max: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    field_provenance: Mapped[dict[str, Any]] = mapped_column(
+        default=dict, server_default=text("'{}'::jsonb")
+    )
+    source_resume_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("resume.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(Text, server_default="draft")
+    confirmed_at: Mapped[datetime | None] = _ts(nullable=True)
+    updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())
+
+
+class CandidateProfileVersion(Base):
+    """A snapshot of each confirmed profile version (PRD-PROFILE-007)."""
+
+    __tablename__ = "candidate_profile_version"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    snapshot: Mapped[dict[str, Any]] = mapped_column()
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+
+
+class CandidateSkill(_Fact, Base):
+    __tablename__ = "candidate_skill"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    skill_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("skill.id", ondelete="SET NULL"), nullable=True
+    )
+    raw_name: Mapped[str] = mapped_column(String(100))
+    category: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tier: Mapped[str] = mapped_column(Text, server_default="secondary")
+    years: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
+    last_used_year: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    __table_args__ = (
+        *_fact_checks(),
+        CheckConstraint("tier IN ('primary','secondary')", name="tier"),
+        CheckConstraint("years IS NULL OR years BETWEEN 0 AND 60", name="years"),
+        Index("ux_candidate_skill_user_skill", "user_id", "skill_id", unique=True,
+              postgresql_where=text("skill_id IS NOT NULL")),
+        Index("ux_candidate_skill_user_raw", "user_id", text("lower(raw_name)"), unique=True,
+              postgresql_where=text("skill_id IS NULL")),
+        Index("ix_candidate_skill_skill_id", "skill_id"),
+    )  # fmt: skip
+
+
+class CandidateExperience(_Fact, Base):
+    __tablename__ = "candidate_experience"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    employer_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    role_title_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("role_title.id", ondelete="SET NULL"), nullable=True
+    )
+    start_month: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_month: Mapped[date | None] = mapped_column(Date, nullable=True)
+    is_current: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    date_precision: Mapped[str] = mapped_column(Text, server_default="unknown")
+    location: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    achievements: Mapped[list[Any]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    skills: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), default=list, server_default=text("'{}'::uuid[]")
+    )
+    team_size: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    is_internship: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    position: Mapped[int] = mapped_column(SmallInteger, server_default="0")
+    __table_args__ = (
+        *_fact_checks(),
+        CheckConstraint("date_precision IN ('month','year','unknown')", name="date_precision"),
+        CheckConstraint("end_month IS NULL OR start_month IS NULL OR end_month >= start_month",
+                        name="dates"),
+        Index("ix_candidate_experience_user_id_position", "user_id", "position"),
+    )  # fmt: skip
+
+
+class CandidateEducation(_Fact, Base):
+    __tablename__ = "candidate_education"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = _owner()
+    institution: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    degree: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    field: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    start_year: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    end_year: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    grade: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    __table_args__ = _fact_checks()
+
+
+class CandidateCertification(_Fact, Base):
+    __tablename__ = "candidate_certification"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = _owner()
+    name: Mapped[str] = mapped_column(String(200))
+    issuer: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    issued_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    credential_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    __table_args__ = (
+        *_fact_checks(),
+        CheckConstraint("credential_url IS NULL OR credential_url LIKE 'https://%'",
+                        name="credential_url"),
+    )  # fmt: skip
+
+
+class CandidateProject(_Fact, Base):
+    __tablename__ = "candidate_project"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = _owner()
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    skills: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), default=list, server_default=text("'{}'::uuid[]")
+    )
+    metrics: Mapped[list[Any]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    __table_args__ = (
+        *_fact_checks(),
+        CheckConstraint("url IS NULL OR url LIKE 'https://%'", name="url"),
+    )
+
+
+class CandidateRole(Base):
+    """A role family suggested to, approved or rejected by a user (filled in M3.3b)."""
+
+    __tablename__ = "candidate_role"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    role_family_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("role_family.id", ondelete="CASCADE")
+    )
+    state: Mapped[str] = mapped_column(Text, server_default="suggested")
+    seniority_min: Mapped[str | None] = mapped_column(Text, nullable=True)
+    seniority_max: Mapped[str | None] = mapped_column(Text, nullable=True)
+    priority: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    suggestion_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
+    suggestion_reasons: Mapped[list[Any]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    custom_titles: Mapped[list[str]] = mapped_column(
+        default=list, server_default=text("'{}'::text[]")
+    )
+    excluded_titles: Mapped[list[str]] = mapped_column(
+        default=list, server_default=text("'{}'::text[]")
+    )
+    decided_at: Mapped[datetime | None] = _ts(nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("state IN ('suggested','approved','rejected')", name="state"),
+        UniqueConstraint("user_id", "role_family_id"),
+        Index("ix_candidate_role_approved", "role_family_id",
+              postgresql_where=text("state = 'approved'")),
+    )  # fmt: skip

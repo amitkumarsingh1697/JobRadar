@@ -229,3 +229,23 @@ def test_resumes_stay_with_their_owner(tenant_svc: Services) -> None:  # G1-4, T
         assert r.status_code == 201 and r.json()["duplicate"] is False
         assert [i["id"] for i in asha.get("/api/v1/resumes").json()["items"]] == [rid]
         assert asha.get(f"/api/v1/resumes/{rid}/file").content == data
+
+
+def test_career_profiles_stay_with_their_owner(tenant_svc: Services) -> None:  # G1-4
+    asha, ravi = (_client(tenant_svc, e) for e in USERS)
+    with asha, ravi:
+        r = asha.post("/api/v1/career/skills", json={"name": "Kotlin"}, headers=_h(asha))
+        assert r.status_code == 201, r.text
+        sid = r.json()["skill"]["id"]
+        r = asha.post("/api/v1/career/experience", json={"title": "SRE"}, headers=_h(asha))
+        assert r.status_code == 201
+        eid = r.json()["entry"]["id"]
+        theirs = ravi.get("/api/v1/career/profile").json()["profile"]
+        assert theirs["skills"] == [] and theirs["experience"] == [] and theirs["version"] == 0
+        assert ravi.delete(f"/api/v1/career/skills/{sid}", headers=_h(ravi)).status_code == 404
+        r = ravi.patch(f"/api/v1/career/experience/{eid}", json={"title": "x"}, headers=_h(ravi))
+        assert r.status_code == 404
+        assert ravi.get("/api/v1/career/profile/history").json()["items"] == []
+        r = ravi.post("/api/v1/career/skills", json={"name": "Kotlin"}, headers=_h(ravi))
+        assert r.status_code == 201  # his own copy
+        assert asha.get("/api/v1/career/profile").json()["profile"]["version"] == 2
