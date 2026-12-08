@@ -249,3 +249,16 @@ def test_career_profiles_stay_with_their_owner(tenant_svc: Services) -> None:  #
         r = ravi.post("/api/v1/career/skills", json={"name": "Kotlin"}, headers=_h(ravi))
         assert r.status_code == 201  # his own copy
         assert asha.get("/api/v1/career/profile").json()["profile"]["version"] == 2
+
+
+def test_role_families_stay_with_their_owner(tenant_svc: Services) -> None:  # G1-4
+    asha, ravi = (_client(tenant_svc, e) for e in USERS)
+    with asha, ravi:
+        r = asha.post("/api/v1/career/roles", json={"family": "data_engineering"}, headers=_h(asha))
+        assert r.status_code == 201, r.text
+        rid = r.json()["role"]["id"]
+        assert ravi.get("/api/v1/career/roles").json()["items"] == []
+        assert ravi.get("/api/v1/career/search-strategy").json()["items"] == []
+        r = ravi.patch(f"/api/v1/career/roles/{rid}", json={"state": "rejected"}, headers=_h(ravi))
+        assert r.status_code == 404
+        assert asha.get("/api/v1/career/roles").json()["items"][0]["state"] == "approved"

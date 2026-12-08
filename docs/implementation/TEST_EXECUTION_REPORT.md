@@ -5,6 +5,17 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.3b — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,689 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,689 passed**, 1 skipped | |
+| New: `unit/test_roles.py` | 6 tests | Java backend from titles, skills and years (parent dropped for child); skills alone below threshold; title-only and leadership rules with caution; old titles count for years only; equivalent and child skills; strategy parts |
+| New: `integration/test_roles.py` | 5 tests | Suggest, approve, reject, re-suggest keeps decisions; add by hand and 7 invalid updates; strategy for approved families only; per-user rows; API flow (201/409/404/422, priority order) |
+| New: `test_cross_tenant.py::test_role_families_stay_with_their_owner` | Pass | Two SaaS users through a role that cannot bypass RLS |
+
 ## M3.3a — 8 Dec 2026
 
 | Test | Result | Notes |

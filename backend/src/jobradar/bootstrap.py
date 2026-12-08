@@ -40,6 +40,7 @@ from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
 from jobradar.application.resumes import PERSONAL_LIMITS, SAAS_LIMITS, ResumeService
 from jobradar.application.retention import RetentionService
+from jobradar.application.roles import RoleService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import ScheduleService
 from jobradar.application.shadow import ShadowService
@@ -101,6 +102,7 @@ class Services:
     taxonomy: TaxonomyService
     resumes: ResumeService
     career: CareerService
+    roles: RoleService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -322,6 +324,7 @@ def build_services(settings: Settings | None = None) -> Services:
             limits=PERSONAL_LIMITS if self_hosted else SAAS_LIMITS,
         ),
         career=CareerService(sessions),
+        roles=RoleService(sessions),
         fx=fx,
     )
 

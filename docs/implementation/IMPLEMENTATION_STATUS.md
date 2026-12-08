@@ -744,3 +744,27 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | D Documentation | Pass | Status, changelog, test report, traceability, runbook |
 | E Operational | Pass | Expand-only migration; the upgrade backfill runs once and `verify-v2` checks it |
 
+## 28. M3.3b — Role families for the profile (no migration)
+
+| | |
+|---|---|
+| Objective | Suggest role families from the profile with factual reasons and cautions; let the user approve, reject, add, prioritise and set a seniority range and titles; show the search strategy of each approved family (PRD-ROLE-002..004, 006; ROLE_TAXONOMY §4, §6) |
+| Backlog items | EB-038 (roles part) |
+| Implemented | `domain/roles.py`: score per family = weighted mean of skills 0.45 (required 1.0, common 0.6; a child skill implies its parent; taxonomy equivalences at their weight), titles 0.30 (best classification of a title held in the last 5 years, the family or a child), years 0.15 (years in jobs of the family; 2+ is a full fit) and leadership 0.10 (only where the family expects it). Suggest at ≥ 55, at most 6; a parent is dropped when a child scores ≥ 70; `title_only` families need a mapped title; families that require leadership are never suggested without people-management evidence (a caution says why). Default seniority range: the profile's level to the next IC level. `strategy()`: canonical titles, synonyms + child titles + custom titles, primary skills ∩ family core, framework skills, seniority tokens in range, and exclusions (family, user, rejected families). `application/roles.py` `RoleService`: suggest (keeps approved/rejected states, refreshes scores, withdraws stale suggestions), add by hand (approved), update (state, priority 1–20, seniority range checked, up to 20 titles of ≤ 120 characters, de-duplicated), strategies, and the taxonomy browse. Uses only usable facts (verified, or extracted at confidence ≥ 0.7). API: `GET /role-families`, `GET/POST /career/roles`, `POST /career/roles/suggest`, `PATCH /career/roles/{id}`, `GET /career/search-strategy` (capability `career_profile`). CLI `jobradar career roles [--suggest]`, `career role`, `career strategy` |
+| Deviations | (1) The taxonomy has no typical-years band per family, so years are a floor (2 years = full fit), not a band. (2) A rejected family stays rejected; the spec's "unless the profile changes materially" re-suggestion is left for M3.4 together with rescoring. (3) Generic titles such as "Software Engineer" map to no family (open taxonomy item), so such a job adds no title evidence; tuning is in M3.4. (4) Matching does not use approved families yet (M3.4) |
+| Files changed | `domain/roles.py`, `application/roles.py`, `application/capabilities.py`, `bootstrap.py`, `interfaces/api/app.py`, `interfaces/cli/main.py`; tests `unit/test_roles.py` (6), `integration/test_roles.py` (5), `integration/test_cross_tenant.py` (+1) |
+| Database changes | None (`candidate_role` came with 0018b) |
+| API changes | New routes only |
+| Tests | Self-hosted 1,689 passed, 1 skipped; SaaS 1,689 passed, 1 skipped |
+| Remaining | M3.3c preferences split (0018c); web screens for resume, profile and roles; M3.4 matching |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Suggest, approve, reject, re-suggest keeps decisions, add, validation, strategy |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | Per-user rows (owner connection and cross-tenant API tests); input limits on titles and ranges |
+| D Documentation | Pass | Status, changelog, test report, traceability |
+| E Operational | Pass | No migration; code-only deploy |
+
