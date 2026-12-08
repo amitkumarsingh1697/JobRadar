@@ -34,6 +34,7 @@ from jobradar.application.identity import IdentityProvider, MultiUserIdentity, O
 from jobradar.application.ingestion import IngestionService
 from jobradar.application.intake import IntakeService
 from jobradar.application.mail import OutboxMailer
+from jobradar.application.matching import MatchService
 from jobradar.application.materials import MaterialsService
 from jobradar.application.notifications import NotificationService
 from jobradar.application.preferences import PreferenceService
@@ -105,6 +106,7 @@ class Services:
     career: CareerService
     roles: RoleService
     search_prefs: SearchPreferenceService
+    matching: MatchService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -328,6 +330,7 @@ def build_services(settings: Settings | None = None) -> Services:
         career=CareerService(sessions),
         roles=RoleService(sessions),
         search_prefs=SearchPreferenceService(sessions, personal=self_hosted),
+        matching=MatchService(sessions, settings.data_dir),
         fx=fx,
     )
 

@@ -26,11 +26,13 @@ from jobradar.application.actor import Actor
 from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
 from jobradar.domain import career, roles
 from jobradar.domain import taxonomy as tax
+from jobradar.domain.preferences import Preferences
 from jobradar.infrastructure.db.models import (
     CandidateExperience,
     CandidateProfile,
     CandidateRole,
     CandidateSkill,
+    PreferenceRevision,
 )
 from jobradar.infrastructure.db.scope import mine, scoped_user_id
 from jobradar.infrastructure.db.session import transaction
@@ -38,6 +40,16 @@ from jobradar.infrastructure.db.session import transaction
 MAX_TITLES = 20
 TITLE_MAX = 120
 STATES = ("suggested", "approved", "rejected")
+# The v1 preference families (title keyword groups) and the taxonomy families they meant.
+V1_FAMILIES: dict[str, tuple[str, ...]] = {
+    "java_lead": ("java_backend", "tech_lead"),
+    "java_senior": ("java_backend",),
+    "full_stack": ("full_stack",),
+    "tech_lead": ("tech_lead",),
+    "staff": ("staff_principal",),
+    "manager": ("engineering_manager",),
+    "ai": ("ai_engineering", "llm_engineering"),
+}
 
 
 class RoleService:
@@ -217,6 +229,35 @@ class RoleService:
         return out
 
     # ---------------------------------------------------------------- helpers
+
+    def backfill_from_preferences(self) -> int:
+        """Personal edition upgrade: the v1 role targets become approved role families.
+
+        Runs once (only while the owner has no role families), so ``db upgrade`` can call
+        it every time. Order follows the document; unknown keys are skipped. Returns the
+        number of families written.
+        """
+        t = self._taxonomy()
+        with transaction(self._sessions) as session:
+            uid = scoped_user_id(session)
+            if uid is None or self._rows(session):
+                return 0
+            body = session.scalar(
+                select(PreferenceRevision.body).where(
+                    mine(session, PreferenceRevision.user_id), PreferenceRevision.is_current
+                )
+            )
+            prefs = Preferences.model_validate(body) if body else Preferences()
+            slugs = [s for key in prefs.roles.families for s in V1_FAMILIES.get(key, ())]
+            wanted = [s for s in dict.fromkeys(slugs) if s in t.families]
+            for priority, slug in enumerate(wanted, start=1):
+                session.add(CandidateRole(
+                    user_id=uid, role_family_id=t.families[slug].id, state="approved",
+                    priority=priority, decided_at=datetime.now(UTC),
+                    suggestion_reasons=[{"kind": "preferences", "text": "From your role targets"}],
+                ))  # fmt: skip
+            session.flush()
+            return len(wanted)
 
     def _uid(self, session: Session) -> uuid.UUID:
         uid = scoped_user_id(session)

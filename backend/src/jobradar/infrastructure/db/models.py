@@ -72,6 +72,7 @@ USER_OWNED: frozenset[str] = frozenset(
         "email_message",
         "apply_assist_run",
         "job_match",
+        "job_match_score",
         "resume",
         "resume_extraction",
         "candidate_profile",
@@ -2421,3 +2422,69 @@ class UserEmployerPreference(Base):
     reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
     __table_args__ = (CheckConstraint("preference IN ('follow','exclude')", name="preference"),)
+
+
+class JobMatchScore(Base):
+    """One user's match of one job under a set of versions (M3.4b, 0018d; PRD-MATCH-005)."""
+
+    __tablename__ = "job_match_score"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    scoring_version: Mapped[str] = mapped_column(String(20))
+    profile_version: Mapped[int] = mapped_column(Integer)
+    prefs_revision: Mapped[int] = mapped_column(Integer)
+    eligibility: Mapped[str] = mapped_column(String(20))
+    rules: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default=text("'{}'::jsonb"))
+    relevance: Mapped[Decimal | None] = mapped_column(Numeric(5, 1), nullable=True)
+    coverage: Mapped[Decimal] = mapped_column(Numeric(4, 3))
+    components: Mapped[dict[str, Any]] = mapped_column(
+        default=dict, server_default=text("'{}'::jsonb")
+    )
+    preference_fit: Mapped[Decimal] = mapped_column(Numeric(5, 1))
+    rank_score: Mapped[Decimal] = mapped_column(Numeric(5, 1))
+    band: Mapped[str] = mapped_column(String(10))
+    confidence: Mapped[str] = mapped_column(String(10))
+    low_evidence: Mapped[bool] = mapped_column(Boolean)
+    salary_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    role_families: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default=text("'{}'::text[]")
+    )
+    explanation: Mapped[list[Any]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    gaps: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default=text("'{}'::text[]")
+    )
+    computed_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "job_id", "scoring_version", "profile_version", "prefs_revision",
+            name="uq_job_match_score_versions",
+        ),
+        CheckConstraint(
+            "eligibility IN ('eligible','likely_eligible','unknown','ineligible')",
+            name="eligibility",
+        ),
+        CheckConstraint("band IN ('strong','good','partial','weak')", name="band"),
+        CheckConstraint("confidence IN ('high','medium','low')", name="confidence"),
+        Index("ix_job_match_score_user_job", "user_id", "job_id", text("computed_at DESC")),
+    )  # fmt: skip
+
+
+class ScoringConfig(Base):
+    """Weights and thresholds of a scoring version; exactly one active (PRD-MATCH-010)."""
+
+    __tablename__ = "scoring_config"
+    version: Mapped[str] = mapped_column(String(20), primary_key=True)
+    weights: Mapped[dict[str, Any]] = mapped_column()
+    thresholds: Mapped[dict[str, Any]] = mapped_column()
+    status: Mapped[str] = mapped_column(Text, server_default="draft")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','active','retired')", name="status"),
+        Index("ux_scoring_config_active", "status", unique=True,
+              postgresql_where=text("status = 'active'")),
+    )  # fmt: skip

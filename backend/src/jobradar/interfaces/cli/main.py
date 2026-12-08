@@ -194,6 +194,9 @@ def db_upgrade(
     imported = services().career.backfill_from_preferences()
     if imported:
         typer.echo(f"Put {imported} skills from your preferences on your career profile.")
+    families = services().roles.backfill_from_preferences()
+    if families:
+        typer.echo(f"Approved {families} role families from your role targets.")
     split = services().search_prefs.backfill_from_preferences()
     if split.search:
         typer.echo(
@@ -2465,3 +2468,79 @@ def career_strategy() -> None:
         for key in ("primary_titles", "alternative_titles", "skill_keywords",
                     "framework_keywords", "seniority_variants", "excluded_titles"):  # fmt: skip
             typer.echo(f"  {key.replace('_', ' ')}: {', '.join(s[key][:12]) or '-'}")
+
+
+# ---------------------------------------------------------------- matching (M3.4b)
+
+match_app = typer.Typer(
+    help="Per-user matching, kept beside today's scores until the switch-over.",
+    no_args_is_help=True,
+)
+app.add_typer(match_app, name="match")
+
+
+@match_app.command("run")
+def match_run() -> None:
+    """Match your profile against every open job and store the results (nothing visible)."""
+    r = services().matching.run()
+    if not r.jobs:
+        typer.echo("No open jobs to match.")
+        return
+    elig = ", ".join(f"{k} {v}" for k, v in sorted(r.eligibility.items()))
+    bands = ", ".join(f"{k} {v}" for k, v in sorted(r.bands.items()))
+    typer.echo(f"Matched {r.jobs} jobs ({r.written} new or changed). Eligibility: {elig}.")
+    typer.echo(f"Bands: {bands}.")
+
+
+@match_app.command("show")
+def match_show(job_id: str) -> None:
+    """The stored match of one job with its reasons."""
+    try:
+        jid = uuid.UUID(job_id)
+    except ValueError:
+        typer.secho("Not a job id.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    view = services().matching.show(jid)
+    if view is None:
+        typer.echo("No match stored for this job yet: run `jobradar match run`.")
+        return
+    rel = "unknown" if view["relevance"] is None else f"{view['relevance']:g}"
+    typer.echo(f"{view['band'].title()} match ({rel}, {round(view['coverage'] * 100)}% of the "
+               f"evidence known), {view['eligibility'].replace('_', ' ')}; "
+               f"fit {view['preference_fit']:g}, rank {view['rank_score']:g}")  # fmt: skip
+    for line in view["explanation"]:
+        typer.echo(f"  - {line}")
+
+
+@match_app.command("compare")
+def match_compare(
+    record: Annotated[
+        bool, typer.Option(help="Append the result to data/shadow/match_compare.jsonl")
+    ] = False,
+    history: Annotated[bool, typer.Option(help="Show the recorded comparisons")] = False,
+) -> None:
+    """Compare the new matches with today's scores (run `match run` first)."""
+    svc = services().matching
+    if history:
+        rows = svc.history()
+        if not rows:
+            typer.echo("No comparisons recorded yet.")
+        for row in rows:
+            typer.echo(f"{row['at'][:16]}  jobs={row['jobs']:<6} "
+                       f"eligibility={row['eligibility_agreement']} bands={row['band_agreement']} "
+                       f"top={row['top_overlap']} spearman={row['spearman']}")  # fmt: skip
+        return
+    report = svc.compare(record=record)
+    if not report.jobs:
+        typer.echo("No new matches stored yet: run `jobradar match run`.")
+        return
+    typer.echo(f"Jobs {report.jobs}: eligibility agrees on {report.eligibility_agreement:.0%}, "
+               f"bands on {report.band_agreement:.0%}; top-50 overlap "
+               f"{report.top_overlap if report.top_overlap is not None else 'n/a'}; "
+               f"Spearman {report.spearman if report.spearman is not None else 'n/a'}")  # fmt: skip
+    typer.echo("Eligibility (today → new):")
+    for pair, n in sorted(report.eligibility.items(), key=lambda p: -p[1]):
+        typer.echo(f"  {pair:<36} {n}")
+    typer.echo("Bands (today → new):")
+    for pair, n in sorted(report.bands.items(), key=lambda p: -p[1]):
+        typer.echo(f"  {pair:<36} {n}")

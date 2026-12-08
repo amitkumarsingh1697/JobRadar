@@ -48,6 +48,7 @@ REFERENCE = (
     "skill",
     "skill_alias",
     "skill_equivalence",
+    "scoring_config",
 )
 
 
