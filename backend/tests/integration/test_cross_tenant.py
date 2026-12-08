@@ -262,3 +262,20 @@ def test_role_families_stay_with_their_owner(tenant_svc: Services) -> None:  # G
         r = ravi.patch(f"/api/v1/career/roles/{rid}", json={"state": "rejected"}, headers=_h(ravi))
         assert r.status_code == 404
         assert asha.get("/api/v1/career/roles").json()["items"][0]["state"] == "approved"
+
+
+def test_search_preferences_stay_with_their_owner(tenant_svc: Services) -> None:  # G1-4
+    asha, ravi = (_client(tenant_svc, e) for e in USERS)
+    with asha, ravi:
+        r = asha.put("/api/v1/preferences/locations", headers=_h(asha),
+                     json=[{"country_code": "IN", "city": "Pune"}])  # fmt: skip
+        assert r.status_code == 200, r.text
+        r = asha.patch("/api/v1/preferences/search", headers=_h(asha), json={"min_relevance": 80})
+        assert r.status_code == 200
+        theirs = ravi.get("/api/v1/preferences").json()
+        assert theirs["locations"] == [] and theirs["search"] is None
+        r = ravi.put("/api/v1/preferences/locations", headers=_h(ravi), json=[])
+        assert r.status_code == 200  # replaces only his own list
+        mine = asha.get("/api/v1/preferences").json()
+        assert [p["city"] for p in mine["locations"]] == ["Pune"]
+        assert mine["search"]["min_relevance"] == 80

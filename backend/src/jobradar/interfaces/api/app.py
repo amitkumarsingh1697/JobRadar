@@ -263,6 +263,11 @@ class PreferenceIn(_Body):
     value: str = Field(max_length=2000)
 
 
+class EmployerPrefIn(_Body):
+    preference: str = Field(pattern="^(follow|exclude)$")
+    reason: str | None = Field(default=None, max_length=200)
+
+
 class DecisionIn(_Body):
     status: str = Field(pattern=r"^(approved|priority|watch|rejected|blocked)$")
     reason: str | None = Field(default=None, max_length=40)
@@ -967,7 +972,42 @@ def create_app(services: Services) -> FastAPI:
             "revision": view.revision,
             "created_at": jsonable_encoder(view.created_at),
             "preferences": view.prefs.model_dump(mode="json"),
+            **services.search_prefs.all(),  # locations, search, employers (API-PREF-01)
         }
+
+    @app.put(f"{API}/preferences/locations")
+    def preference_locations(
+        body: Annotated[list[dict[str, Any]], Body(max_length=30)], session: Owner
+    ) -> dict[str, Any]:
+        return {"items": services.search_prefs.put_locations(actor(session), body)}
+
+    @app.patch(f"{API}/preferences/search")
+    def preference_search(
+        body: Annotated[dict[str, Any], Body(max_length=20)], session: Owner
+    ) -> dict[str, Any]:
+        return {"search": services.search_prefs.patch_search(actor(session), body)}
+
+    @app.get(f"{API}/preferences/employers")
+    def preference_employers(session: Owner) -> dict[str, Any]:
+        return {"items": services.search_prefs.all()["employers"]}
+
+    @app.put(f"{API}/preferences/employers/{{employer_id}}")
+    def preference_employer_set(
+        employer_id: uuid.UUID, body: EmployerPrefIn, session: Owner
+    ) -> dict[str, Any]:
+        row = services.search_prefs.set_employer(
+            actor(session), str(employer_id), body.preference, body.reason
+        )
+        return {"employer": row}
+
+    @app.delete(f"{API}/preferences/employers/{{employer_id}}", status_code=204)
+    def preference_employer_clear(employer_id: uuid.UUID, session: Owner) -> Response:
+        services.search_prefs.clear_employer(actor(session), str(employer_id))
+        return Response(status_code=204)
+
+    @app.get(f"{API}/countries")
+    def countries(session: Owner) -> dict[str, Any]:
+        return {"items": services.search_prefs.countries()}
 
     @app.patch(f"{API}/preferences")
     def preference_set(body: PreferenceIn, session: Owner) -> dict[str, Any]:

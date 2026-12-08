@@ -83,7 +83,8 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         "preferences", "Job preferences", Layer.EVERYDAY, BOTH,
-        api=("/preferences",),
+        api=("/preferences", "/preferences/locations", "/preferences/search",
+             "/preferences/employers", "/preferences/employers/{employer_id}", "/countries"),
         telegram=("prefs",),
     ),
     Capability(
