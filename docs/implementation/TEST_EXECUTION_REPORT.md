@@ -5,6 +5,14 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.4a — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest `tests/unit` | **997 passed** | Integration suites not run locally: no database code changed; CI runs both editions |
+| New: `unit/test_matching.py` | 48 tests | Strong eligible match with exact core-skill arithmetic (child skill, stale and unconfirmed skills); missing vs unconfirmed explanations; every template resolves and has no hiring-chance wording (TC-MATCH-11/12); 17 eligibility cases (TC-MATCH-02); relocation; excluded place and city priority; missing data never ineligible (TC-MATCH-05); all components unknown (TC-MATCH-04); conditional leadership; role alignment levels; seniority and years; capped equivalents; 8 salary statuses; fit never changes relevance; employment type words |
+
 ## M3.3c — 8 Dec 2026
 
 | Test | Result | Notes |
