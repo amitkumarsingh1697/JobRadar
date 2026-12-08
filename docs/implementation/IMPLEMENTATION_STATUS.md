@@ -755,7 +755,7 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | Files changed | `domain/roles.py`, `application/roles.py`, `application/capabilities.py`, `bootstrap.py`, `interfaces/api/app.py`, `interfaces/cli/main.py`; tests `unit/test_roles.py` (6), `integration/test_roles.py` (5), `integration/test_cross_tenant.py` (+1) |
 | Database changes | None (`candidate_role` came with 0018b) |
 | API changes | New routes only |
-| Tests | Self-hosted 1,689 passed, 1 skipped; SaaS SAAS_RESULT |
+| Tests | Self-hosted 1,689 passed, 1 skipped; SaaS 1,689 passed, 1 skipped |
 | Remaining | M3.3c preferences split (0018c); web screens for resume, profile and roles; M3.4 matching |
 
 ### Gate status
