@@ -40,6 +40,7 @@ from jobradar.application.probe import ProbeService
 from jobradar.application.retention import RetentionService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import ScheduleService
+from jobradar.application.source_admin import SourceAdminService
 from jobradar.application.sources import SourceService
 from jobradar.application.telegram import TelegramService
 from jobradar.application.tracker import TrackerService
@@ -82,6 +83,7 @@ class Services:
     identity: IdentityProvider
     accounts: AccountService  # SaaS sign-up, verification, reset and sessions
     schedules: ScheduleService
+    source_admin: SourceAdminService
     worker: Worker  # started only by the server process (`jobradar api`)
     telegram: TelegramService
     notifications: NotificationService
@@ -244,9 +246,15 @@ def build_services(settings: Settings | None = None) -> Services:
         with suppress(SQLAlchemyError):  # database down or mid-upgrade: doctor reports it
             ensure_owner(sessions)
 
+    ingestion = IngestionService(
+        sessions, runs, adapters, fetcher, evaluation=evaluation,
+        saas=not self_hosted, raw_ttl_days=settings.raw_payload_ttl_days,
+    )  # fmt: skip
+
     return Services(
         settings=settings,
         sources=SourceService(sessions, adapters),
+        source_admin=SourceAdminService(sessions),
         catalog=CatalogService(sessions),
         runs=runs,
         probe=ProbeService(sessions, adapters, fetcher),
@@ -273,17 +281,8 @@ def build_services(settings: Settings | None = None) -> Services:
             backups=backups,
             alert=notifications.text,
             retention=retention,
-            ingestion=None
-            if self_hosted
-            else IngestionService(
-                sessions,
-                runs,
-                adapters,
-                fetcher,
-                evaluation=evaluation,
-                saas=True,
-                raw_ttl_days=settings.raw_payload_ttl_days,
-            ),
+            ingestion=ingestion,
+            collect_due=not self_hosted,
         ),
         telegram=telegram,
         notifications=notifications,

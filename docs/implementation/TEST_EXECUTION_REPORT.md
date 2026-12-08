@@ -2,6 +2,16 @@
 
 Every entry was executed and its output observed. Environment unless stated: cloud Linux container, Python 3.12 (uv, locked), PostgreSQL 16 local service, Node 22.23, headless Playwright Chromium. CI results on GitHub are linked from each milestone's pull request.
 
+
+## M2.5a — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,557 passed**, 1 skipped | The skip is the SaaS-only role test |
+| pytest, `JR_MODE=saas` | **1,557 passed**, 1 skipped | |
+| New: `integration/test_source_admin.py` | 6 tests | Lists, filters, detail and health; pause/resume/interval validated and audited; refresh 202 → 409 → 429; source runs after a collection; SaaS user gets 403 on Operations and sees only Everyday capabilities; admins keep Operations |
+
 ## M0 — 6 Dec 2026
 
 ### Baseline (before any change, `main` at `5d7b31f`)

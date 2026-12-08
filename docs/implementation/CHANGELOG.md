@@ -3,6 +3,16 @@
 Changes per milestone of the v2 implementation. Earlier history: the v1 phase reports in [docs/](../) and merged PRs #1–#35.
 
 
+
+## M2.5a — Source administration APIs (8 Dec 2026)
+
+### Added
+- `/api/v1/admin/employer-sources`, `/source-runs` and `/source-health`: every employer source with its health and freshness, its runs (new, updated, unchanged and absent jobs) and health events.
+- Pause, resume or retire a source, change how often it is collected, or refresh it now (at most once every 10 minutes, never while it is being collected). Every change is audited.
+
+### Security
+- SaaS: operations (runs, schedules, sources, integrations) are for administrators only. Other users get 403, and the app no longer offers them those screens.
+
 ## Hotfix — job searches failing since M2.3b (8 Dec 2026)
 
 ### Fixed

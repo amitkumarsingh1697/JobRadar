@@ -224,7 +224,7 @@ def test_the_worker_collects_and_processes_due_sources(
     _, _, runs, _ = services(sessions, board)
     worker = Worker(
         sessions, runs, FakeDiscovery(), FakeMaterials(), ScheduleService(sessions),
-        tick_s=60, ingestion=ing,
+        tick_s=60, ingestion=ing, collect_due=True,
     )  # fmt: skip
     try:
         assert worker.tick() >= 1

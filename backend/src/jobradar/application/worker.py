@@ -98,9 +98,12 @@ class Worker:
         alert: Callable[[str, str], object] | None = None,
         retention: RetentionService | None = None,
         ingestion: IngestionService | None = None,
+        collect_due: bool = False,
     ) -> None:
-        # SaaS: each employer source is collected on its own interval (WF-COLLECT).
+        # Collect and process lanes run operator refreshes in both editions; SaaS also
+        # collects each employer source on its own interval (``collect_due``, WF-COLLECT).
         self._ingestion = ingestion
+        self._collect_due = collect_due and ingestion is not None
         self._backups = backups
         self._alert = alert
         self._retention = retention
@@ -192,9 +195,10 @@ class Worker:
         started = self._dispatch_all()
         if not self._acquire_leader():
             return started
+        started += self._dispatch("collect")  # operator refreshes queued since the last tick
         for due in self._schedules.claim_due():
             started += self._fire(due)
-        if self._ingestion is not None:
+        if self._ingestion is not None and self._collect_due:
             try:
                 if self._ingestion.enqueue_due():
                     started += self._dispatch("collect")
@@ -326,6 +330,10 @@ class Worker:
             "stored": result.stored, "to_review": result.to_review,
             "listed": result.listed, "by_kind": result.by_kind,
         }  # fmt: skip
+
+    def dispatch_collect(self) -> None:
+        """Start a queued source refresh now instead of on the next tick."""
+        self._dispatch("collect")
 
     def _run_collect(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
         if self._ingestion is None:
