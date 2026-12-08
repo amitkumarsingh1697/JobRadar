@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.2a — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,637 passed**, 1 skipped | Run on the M3.1 base; M3.1b merged into the branch afterwards (its taxonomy tests re-run below) |
+| pytest, `JR_MODE=saas` | **1,637 passed**, 1 skipped | |
+| New: `unit/test_resume.py` | 34 tests | Golden set (60 synthetic resumes: skill F1 1.00, entries 191/191, ±6 months 60/60, no personal identifier in any field); sample resume; 8 date formats and 4 impossible ranges; redaction; no-heading cap; 6 leadership cases; overlap and gap; reader types and 6 refusals; unsafe Word files (macro, bomb, external template); encrypted, 11-page and image-only PDFs; CLI `resume check` |
+
 ## M3.1 — 8 Dec 2026
 
 | Test | Result | Notes |

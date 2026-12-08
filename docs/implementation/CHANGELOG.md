@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.2a — Reading resumes (8 Dec 2026)
+
+### Added
+- `jobradar resume check <file>` reads a PDF, Word or text resume and shows what JobRadar understands from it: jobs and dates, total experience and gaps, primary and other skills, leadership, education and certifications. It runs on your machine and stores nothing.
+- Personal details (email, phone, address, date of birth and similar) are recognised and left out of everything extracted.
+
 ## M3.1 — Role families and skills of jobs (8 Dec 2026)
 
 ### Added
