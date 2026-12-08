@@ -6,6 +6,13 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.2b — Storing resumes (8 Dec 2026)
+
+### Added
+- `jobradar resume add <file>` stores a resume, encrypted with your data key, and reads it at once. `resume list`, `resume show`, `resume primary`, `resume reread` and `resume delete` manage them. The first resume is your main one.
+- The same through the web API under `/api/v1/resumes` (the screens come with the career profile).
+- Backups now include stored resumes.
+
 ## M3.2a — Reading resumes (8 Dec 2026)
 
 ### Added

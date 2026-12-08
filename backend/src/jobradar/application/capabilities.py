@@ -100,6 +100,12 @@ CAPABILITIES: tuple[Capability, ...] = (
         telegram=("assist",),
     ),
     Capability(
+        "resumes", "Upload resumes and see what was read from them", Layer.EVERYDAY, BOTH,
+        api=("/resumes", "/resumes/{resume_id}", "/resumes/{resume_id}/primary",
+             "/resumes/{resume_id}/extract", "/resumes/{resume_id}/extraction",
+             "/resumes/{resume_id}/file"),
+    ),
+    Capability(
         "account", "Your account, profile and signed-in devices", Layer.EVERYDAY, BOTH,
         api=("/me", "/me/sessions", "/me/sessions/{session_id}"),
     ),

@@ -72,6 +72,8 @@ USER_OWNED: frozenset[str] = frozenset(
         "email_message",
         "apply_assist_run",
         "job_match",
+        "resume",
+        "resume_extraction",
     }
 )
 
@@ -2061,4 +2063,75 @@ class JobRoleMapping(Base):
             name="method",
         ),
         Index("ix_job_role_mapping_family_job", "role_family_id", "job_id"),
+    )
+
+
+# ------------------------------------------------------------------ resumes (0018a)
+
+
+class Resume(Base):
+    """An uploaded resume; the original is encrypted on disk (DATA_MODEL §3)."""
+
+    __tablename__ = "resume"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="CASCADE")
+    )
+    label: Mapped[str] = mapped_column(String(80))
+    file_name: Mapped[str] = mapped_column(String(200))
+    mime_type: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(CHAR(64))
+    storage_key: Mapped[str | None] = mapped_column(Text, nullable=True)  # server-generated
+    nonce: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    key_id: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(Text, server_default="uploaded")
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page_count: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        CheckConstraint("size_bytes > 0 AND size_bytes <= 5242880", name="size_bytes"),
+        CheckConstraint("page_count IS NULL OR page_count BETWEEN 1 AND 10", name="page_count"),
+        CheckConstraint(
+            "status IN ('uploaded','scanning','rejected','extracting','extracted','failed',"
+            "'archived')",
+            name="status",
+        ),
+        CheckConstraint(
+            "rejection_reason IS NULL OR rejection_reason IN ('too_large','bad_type','malware',"
+            "'encrypted_pdf','no_text','too_many_pages','unsafe_document','parse_timeout')",
+            name="rejection_reason",
+        ),
+        Index("ux_resume_primary", "user_id", unique=True, postgresql_where=text("is_primary")),
+        Index("ux_resume_user_sha", "user_id", "sha256", unique=True),
+    )
+
+
+class ResumeExtraction(Base):
+    """What one extractor version found in a resume (``ResumeExtractionV1``)."""
+
+    __tablename__ = "resume_extraction"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = _owner()
+    resume_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("resume.id", ondelete="CASCADE"))
+    extractor_version: Mapped[str] = mapped_column(String(20))
+    llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    text_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    text_nonce: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    key_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    sections: Mapped[list[Any]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    result: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default=text("'{}'::jsonb"))
+    field_confidence: Mapped[dict[str, Any]] = mapped_column(
+        default=dict, server_default=text("'{}'::jsonb")
+    )
+    warnings: Mapped[list[str]] = mapped_column(default=list, server_default=text("'{}'::text[]"))
+    status: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("status IN ('succeeded','partial','failed')", name="status"),
+        UniqueConstraint("resume_id", "extractor_version"),
     )
