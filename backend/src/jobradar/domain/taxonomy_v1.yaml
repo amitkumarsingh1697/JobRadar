@@ -1,4 +1,4 @@
-# Role taxonomy and skills, version 1 (ROLE_TAXONOMY §2, DATA_MODEL §5).
+# Role taxonomy and skills (file name kept; see `version`) (ROLE_TAXONOMY §2, DATA_MODEL §5).
 #
 # Reviewed in pull requests like code (ROLE_TAXONOMY §7). Ids are derived from the slugs
 # (uuid5), so a slug never changes once released: deprecate it and add a new one instead.
@@ -8,7 +8,7 @@
 # words removed. `canonical` and `synonym` phrases must appear as whole words, in order.
 # An `excluded` title means "this is not a role we classify into this family": a job whose
 # title names one is mapped to no family at all (e.g. "sales engineer").
-version: 1
+version: 2  # v2 (M3.1b): title-only families, skills fallback gated on engineering titles
 
 categories:
   - {slug: engineering, name: Engineering}
@@ -150,7 +150,7 @@ families:
     titles:
       canonical: [backend engineer, backend developer, software engineer backend, server engineer]
       synonym: [back end engineer, back end developer, backend software engineer, server side engineer, api engineer]
-      excluded: [sales engineer, support engineer, customer engineer, field engineer, value engineer, customer success engineer]
+      excluded: [sales engineer, support engineer, customer engineer, field engineer, value engineer, customer success engineer, people systems engineer, hr systems engineer, business systems engineer, internal audit]
     skills:
       required: [rest_api, sql]
       common: [java, go, python, kotlin, nodejs, microservices, postgresql, kafka, system_design]
@@ -212,6 +212,7 @@ families:
     name: Technical Lead
     category: engineering
     leadership: optional
+    title_only: true  # a seniority or role level: never inferred from skills
     titles:
       canonical: [tech lead, technical lead, lead engineer, lead software engineer]
       synonym: [java lead, lead java developer, lead backend engineer, backend lead, lead developer, team lead engineering, engineering lead, associate technical lead, technical team lead, software engineering lead]
@@ -224,6 +225,7 @@ families:
     name: Staff / Principal Engineering
     category: engineering
     leadership: optional
+    title_only: true  # a seniority or role level: never inferred from skills
     titles:
       canonical: [staff engineer, principal engineer, staff software engineer, principal software engineer]
       synonym: [senior staff engineer, senior staff software engineer, distinguished engineer, member of technical staff, principal member of technical staff, staff backend engineer, principal backend engineer]
@@ -248,6 +250,7 @@ families:
     name: Engineering Manager
     category: engineering_management
     leadership: required
+    title_only: true  # a seniority or role level: never inferred from skills
     titles:
       canonical: [engineering manager, software engineering manager, software development manager]
       synonym: [manager software engineering, manager engineering, development manager, engineering team manager, senior engineering manager, sdm, technical engineering manager]
@@ -260,6 +263,7 @@ families:
     name: Director of Engineering
     category: engineering_management
     leadership: required
+    title_only: true  # a seniority or role level: never inferred from skills
     titles:
       canonical: [director of engineering, head of engineering, engineering director]
       synonym: [director engineering, director software engineering, senior director engineering, vp engineering, vice president engineering, vp of engineering, head of software engineering, head of platform engineering]
@@ -370,6 +374,7 @@ families:
     name: Solutions Architecture
     category: architecture
     leadership: optional
+    title_only: true  # a seniority or role level: never inferred from skills
     titles:
       canonical: [solutions architect, solution architect, cloud solutions architect]
       synonym: [technical solutions architect, presales architect, cloud architect, solutions engineer]
@@ -382,6 +387,7 @@ families:
     name: Software Architecture
     category: architecture
     leadership: optional
+    title_only: true  # a seniority or role level: never inferred from skills
     titles:
       canonical: [software architect, enterprise architect]
       synonym: [technical architect, application architect, java architect, backend architect, systems architect, principal architect, lead architect]

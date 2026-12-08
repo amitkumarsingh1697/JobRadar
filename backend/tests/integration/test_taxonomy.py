@@ -129,7 +129,7 @@ def test_collection_classifies_jobs(sessions: sessionmaker[Session], collected: 
         generic = _job(s, 3)
         # The title names no family, so the skills decide (child implies parent).
         assert _families(s, generic) == {"llm_engineering": "skills", "ai_engineering": "skills"}
-        assert all(j.taxonomy_version == 1 for j in s.scalars(select(Job)))
+        assert all(j.taxonomy_version == taxonomy.load().version for j in s.scalars(select(Job)))
 
 
 def test_backfill_and_verify(sessions: sessionmaker[Session], collected: None) -> None:

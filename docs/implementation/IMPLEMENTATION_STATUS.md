@@ -11,7 +11,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15), M2.4a (§16) and M2.4b (§17) complete; plan §9 |
-| M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | In progress: plan §22; M3.1 role taxonomy and job classification (§23) |
+| M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | In progress: plan §22; M3.1 role taxonomy and job classification (§23, Mac at 0017c), M3.1b tuning (§24) |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
 | M6 | V2-6 | Public beta readiness → R3, Gate 6 | Not started |
@@ -632,7 +632,7 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | Tests | Self-hosted 1,603 passed, 1 skipped; SaaS 1,603 passed, 1 skipped (the first runs failed 4 migration tests that still named 0017b as head; fixed and re-run in both modes) |
 | Accuracy | 70 labelled titles (62 with a family, 8 without): every one classified as labelled. The ROLE_TAXONOMY target (precision ≥ 0.92, recall ≥ 0.85) is asserted by the test; the 500-title set grows from real postings at Gate 2 |
 | Rehearsal | 20k synthetic instance: 0017b → 0017c, then the backfill classified 20,605 jobs in about 100 s (while a test suite ran on the same machine); 16,804 in at least one family; `verify-v2` Roles passed |
-| Remaining | The Mac upgrade 0017b → 0017c needs Amit's go; then M3.2 |
+| Remaining | Done: the Mac was upgraded to 0017c on 8 Dec 2026 (backup verified, 9,859 jobs classified, `verify-v2` passed). Tuning from its real titles in §24 |
 
 ### Gate status
 
@@ -643,4 +643,28 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | C Security | Pass | Pure local text matching; no data leaves the machine |
 | D Documentation | Pass | Status, changelog, test report, traceability |
 | E Operational | Pass | Expand-only migration with downgrade; backfill in batches of 500 with SKIP LOCKED |
+
+## 24. M3.1b — Taxonomy tuning from real postings (no migration)
+
+| | |
+|---|---|
+| Objective | Fix what a sample of 40 open jobs on the Mac showed after M3.1: sales, audit and HR titles got engineering families from their descriptions; plain "Software Engineer" titles got tech lead, staff/principal and architect from their skills; some jobs got four or more families |
+| Backlog items | EB-035 |
+| Implemented | Taxonomy version 2. The skills fallback runs only for software-engineering titles (engineer, developer, programmer, software, SDE, SWE, DevOps, SRE) without a non-engineering word (sales, account executive, recruiter, audit, marketing, people, HR, support, finance…); it keeps the best two families. Tech lead, staff/principal, both architect families, engineering manager and director are `title_only`: never inferred from skills. "People/HR/business systems engineer" and "internal audit" are excluded titles. The real titles are in the labelled test set |
+| Mac sample (taxonomy v1) | 9,859 jobs, 4,079 in a family. Correct: Java backend, full stack, security, SRE, QA, EM, solutions engineer, staff+, and non-tech roles left unassigned. Wrong: the cases above. Missed: "Staff Developer Advocate" (no developer-relations family) and "Lead Systems HPC Engineer" |
+| Deviations | None |
+| Files changed | `domain/{taxonomy.py,taxonomy_v1.yaml}`; tests `unit/test_taxonomy.py` (36), `integration/test_taxonomy.py` |
+| Database changes | None. `jobradar db upgrade` syncs the version 2 rows and re-classifies every job (no schema change, so no backup is needed) |
+| Tests | Self-hosted 1,604 passed, 1 skipped; SaaS 1,604 passed, 1 skipped |
+| Remaining | Re-sample the Mac after the deploy |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Real wrong titles now right; labelled set still meets the targets |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | Local text matching only |
+| D Documentation | Pass | Status, changelog, test report |
+| E Operational | Pass | Code deploy plus `db upgrade` (reclassifies in about a minute) |
 

@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.1b — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,604 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,604 passed**, 1 skipped | |
+| `unit/test_taxonomy.py` | 36 tests | Labelled set grown to 76 titles with six real ones from the Mac; new test: skills never classify non-engineering titles or levels, at most two families from skills |
+
 ## M3.1 — 8 Dec 2026
 
 | Test | Result | Notes |
