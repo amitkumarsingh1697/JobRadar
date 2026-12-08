@@ -300,7 +300,7 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 | M2.3a | Done (§13): durable PostgreSQL task queue with leases, retries and reclaim; owner requests moved onto it; per-host spacing shared through the database (EB-022, AT-29, AT-30) | 0016c (`task`, `host_rate`) |
 | M2.3b | Done (§14): a `source_run` per company board per collection with the CANONICAL §12 outcome and §13 error class, J-2 suspect-empty detection guarding absence evidence, board health and `source_health_event` | 0016d (`source_run`, `source_health_event`) |
 | M2.3c | Done (§15): collection writes lifecycle through `domain/lifecycle.transition` (removed_from_source with evidence, stale window, reopen), `next_due_at` kept per board | 0016e (trigger functions only) |
-| M2.3d | Collection as `collect` tasks per employer source due by `next_due_at`, processing as `process` tasks; per-board new/updated counts | None planned |
+| M2.3d | Done (§18): SaaS collects each employer source as a `collect` task when `next_due_at` passes and processes it as a `process` task; per-board new/updated/unchanged counts on both paths | None |
 | M2.4a | Done (§16): compensation per job (structured field, then posting text) with FX rates from the owner or the ECB daily file, USD equivalents with the rate kept, upgrade backfill and `verify-v2` check | 0017a (`job_compensation`, `fx_rate`) |
 | M2.4b | Done (§17): 249 countries and named regions, every posting location parsed, remote scope with evidence (G-1, G-2, restriction beats worldwide), visa and relocation, backfill and `verify-v2` check | 0017b |
 | M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
@@ -506,3 +506,28 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | Reference data only; no external calls |
 | D Documentation | Pass | Status, traceability, test report, changelog, runbook |
 | E Operational | Pass | No visible change; `db upgrade` reads ~5k jobs on the Mac in about 15 s |
+
+## 18. M2.3d — Collection and processing as queue tasks (no migration)
+
+| | |
+|---|---|
+| Objective | In SaaS, each employer source is collected on its own refresh interval as durable tasks instead of one pipeline run over every board (ADR-V2-004, BACKGROUND_WORKFLOWS WF-COLLECT/WF-PROCESS) |
+| Backlog items | EB-022 (In Progress) |
+| Implemented | `application/ingestion.py`: the scheduler leader queues `collect.employer_source` for each permitted, due source (key `collect:{source}:{slot}`) and moves `next_due_at` forward at once; a collect task opens the source run (one active per source), fetches, stores raw pages and enqueues `process.source_run` in the same transaction (`TaskQueue.enqueue_in`); a failed fetch settles the run there. A process task parses the stored pages, settles the run (J-1/J-2), persists jobs, records absence only after a complete plausible fetch, sweeps stale jobs and evaluates what it touched. Source runs left open without a live task for an hour are closed. Worker lanes `collect` and `process`; `TaskQueue.claim(kinds=...)` lets company discovery and source collection share the `collect` queue without waiting on each other. Pipeline runs now also write per-board `new_jobs`/`updated_jobs`/`unchanged_jobs` |
+| Deviations | (1) Self-hosted keeps pipeline runs; the task path is wired only in SaaS (BACKGROUND_WORKFLOWS lets self-hosted keep `run`/`run_stage`). (2) A process task is not retried: a crash closes the source run as `failed`/`internal` and the next due slot collects again, which is simpler than retrying a half-persisted run. (3) Raw pages are found by digest from the task payload rather than a `source_run_id` column (no migration). (4) One collect and one process thread for now; per-queue concurrency limits come with the SaaS worker role (V2-4). (5) No `match`/`notify` hand-off yet (M3) |
+| Files changed | `application/{ingestion,runs,tasks,worker}.py`, `bootstrap.py`; tests `integration/test_ingestion.py` (11) |
+| Database changes | None |
+| API changes | None |
+| Tests | Self-hosted 1,548 passed; SaaS 1,547 passed, 1 skipped (before the worker test was added; it and the queue, scheduler and unit tests pass in both modes) |
+| Remaining | Per-queue concurrency and SaaS worker role (V2-4); `match`/`notify` tasks (M3); admin "run now" for one source (M2.5) |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass (TC-SRC-08 with one worker; AT-30 one active collection per source) | Due queuing once per slot, policy filter, transactional hand-off, settle and counts, J-1/J-2 absence, failed fetch, processing crash, orphan close, worker end to end |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | Same SafeFetcher and source policy; nothing new reaches the network |
+| D Documentation | Pass | Status, traceability, test report, changelog |
+| E Operational | Pass | Self-hosted behaviour unchanged apart from the extra counts; no migration, so the Mac needs only pull and restart |
+

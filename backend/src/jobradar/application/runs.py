@@ -147,6 +147,9 @@ class _BoardFetch:
     rejected: int = 0
     parse_errors: int = 0
     absent: int = 0
+    new: int = 0
+    updated: int = 0
+    unchanged: int = 0
 
 
 @dataclass(slots=True)
@@ -156,6 +159,7 @@ class _SourceOutcome:
     status: str = "attempted"
     payloads: list[RawPayload] = field(default_factory=list)
     jobs: list[NormalizedJob] = field(default_factory=list)
+    job_boards: list[BoardRef | None] = field(default_factory=list)  # board of jobs[i]
     rejected: list[RejectedRecord] = field(default_factory=list)
     requests: int = 0
     duration_ms: int = 0
@@ -463,6 +467,7 @@ class RunService:
                         board.parse_errors += 1
                     continue
                 out.jobs.extend(parsed.jobs)
+                out.job_boards.extend([payload.board] * len(parsed.jobs))
                 out.rejected.extend(parsed.rejected)
                 if board is not None:
                     board.valid += len(parsed.jobs)
@@ -480,11 +485,13 @@ class RunService:
         self._set_stage(rid, "persist", "running")
         new_jobs = updated = merged = candidates = signals = 0
         for out in outcomes:
-            for job in out.jobs:
+            for i, job in enumerate(out.jobs):
                 if self._cancelled(rid):
                     break
                 with transaction(self._sessions) as session:
                     result = _persist_job(session, rid, job, is_fixture=is_fixture)
+                ref = out.job_boards[i] if i < len(out.job_boards) else None
+                _count_job(out.boards.get(ref) if ref is not None else None, result)
                 new_jobs += result.is_new
                 updated += result.changed and not result.is_new
                 merged += result.merged
@@ -495,6 +502,9 @@ class RunService:
                 if result.job_id is not None:
                     out.job_ids.append(result.job_id)
             self._heartbeat(rid)
+            with transaction(self._sessions) as session:
+                for fetch in out.boards.values():
+                    write_job_counts(session, fetch)
         self._set_stage(
             rid,
             "dedupe",
@@ -512,6 +522,13 @@ class RunService:
         """Listing-based verification, plus ATS absence checks (spec §7)."""
         self._set_stage(rid, "verify", "running")
         now = _now()
+        counts = self.verify_outcomes(rid, outcomes, now)
+        self._set_stage(rid, "verify", "succeeded", {**counts, "stale": self._sweep_stale(now)})
+
+    def verify_outcomes(
+        self, rid: uuid.UUID | None, outcomes: list[_SourceOutcome], now: datetime
+    ) -> dict[str, int]:
+        """Mark listed jobs seen; close jobs absent from a complete board fetch (J-1/J-2)."""
         listed: dict[uuid.UUID, Verdict] = {}
         for out in outcomes:
             for jid in out.job_ids:
@@ -595,19 +612,13 @@ class RunService:
                                     "detail": verdict.evidence,
                                 },
                             )
-        self._set_stage(
-            rid,
-            "verify",
-            "succeeded",
-            {
-                "listed": len(listed),
-                "absent_from_board": absent,
-                "state_changes": changed,
-                "closed": closed,
-                "lifecycle_changes": moved,
-                "stale": self._sweep_stale(now),
-            },
-        )
+        return {
+            "listed": len(listed),
+            "absent_from_board": absent,
+            "state_changes": changed,
+            "closed": closed,
+            "lifecycle_changes": moved,
+        }
 
     def _stage_evaluate(self, rid: uuid.UUID, outcomes: list[_SourceOutcome]) -> None:
         if self._evaluation is None:
@@ -825,6 +836,9 @@ class RunService:
                                 },
                             )
                         )
+
+    def sweep_stale(self, now: datetime) -> int:
+        return self._sweep_stale(now)
 
     def _sweep_stale(self, now: datetime) -> int:
         """Open jobs of boards with no complete fetch for 2 × refresh become ``stale``.
@@ -1556,7 +1570,7 @@ def _discovery_signal(
 
 
 def _record_check(
-    session: Session, job: Job, rid: uuid.UUID, verdict: Verdict, signal: str
+    session: Session, job: Job, rid: uuid.UUID | None, verdict: Verdict, signal: str
 ) -> None:
     session.add(
         VerificationCheck(
@@ -1590,6 +1604,26 @@ def _move(
     elif change.status in OPEN:
         job.closure_evidence = None
     return 1
+
+
+def _count_job(fetch: _BoardFetch | None, result: _PersistResult) -> None:
+    if fetch is None:
+        return
+    if result.is_new:
+        fetch.new += 1
+    elif result.changed:
+        fetch.updated += 1
+    else:
+        fetch.unchanged += 1
+
+
+def write_job_counts(session: Session, fetch: _BoardFetch) -> None:
+    """Per-board new / updated / unchanged job counts on the board's ``source_run``."""
+    session.execute(
+        update(SourceRun)
+        .where(SourceRun.id == fetch.source_run_id)
+        .values(new_jobs=fetch.new, updated_jobs=fetch.updated, unchanged_jobs=fetch.unchanged)
+    )
 
 
 def _close_open_source_runs(
