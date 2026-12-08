@@ -144,6 +144,11 @@ class StatusIn(_Body):
     follow_up_at: datetime | None = None
 
 
+class SourcePatchIn(_Body):
+    refresh_minutes: int | None = Field(default=None, ge=30, le=7 * 24 * 60)
+    status: Literal["paused", "retired", "active"] | None = None
+
+
 class RunIn(_Body):
     sources: list[Annotated[str, Field(pattern=r"^[a-z0-9_]{1,40}$")]] | None = Field(
         default=None, max_length=50
@@ -245,6 +250,11 @@ async def current_session(request: Request) -> SessionView:
     except NotAuthenticatedError as exc:
         raise ApiError(401, "not_authenticated", str(exc)) from exc
     set_request_scope(view.user_id)
+    cap = capabilities.for_api_path(request.url.path)
+    if cap is not None and capabilities.needs_admin(cap, request.app.state.mode):
+        role = await run_in_threadpool(request.app.state.role_of, view.user_id)
+        if role != "admin":  # SaaS operations belong to the operator (DEC-10.5)
+            raise ApiError(403, "forbidden", "Only an administrator can do this.")
     return view
 
 
@@ -316,6 +326,11 @@ def create_app(services: Services) -> FastAPI:
     app.state.identity = services.identity
     app.state.session_cookie = session_cookie
     app.state.mode = mode
+
+    def role_of(user_id: str | None) -> str | None:
+        return services.accounts.me(user_id).role if user_id else None
+
+    app.state.role_of = role_of
 
     # ------------------------------------------------------------ middleware
 
@@ -598,7 +613,10 @@ def create_app(services: Services) -> FastAPI:
             "mode": mode.value,
             "brand": brand.public(),
             "capabilities": [
-                {"key": c.key, "layer": c.layer.value} for c in capabilities.offered(mode)
+                {"key": c.key, "layer": c.layer.value}
+                for c in capabilities.offered(
+                    mode, admin=not saas or role_of(session.user_id) == "admin"
+                )
             ],
         }
 
@@ -1051,6 +1069,64 @@ def create_app(services: Services) -> FastAPI:
     @app.get(f"{API}/profile")
     def profile(session: Owner) -> dict[str, Any]:
         return {"revisions": jsonable_encoder(services.materials.profiles())}
+
+    # --------------------------------------------------------- source admin
+
+    @app.get(f"{API}/admin/employer-sources")
+    def admin_sources(
+        session: Owner,
+        status: Annotated[str | None, Query(pattern=r"^[a-z_]{2,20}$")] = None,
+        health: Annotated[str | None, Query(pattern=r"^[a-z_]{2,20}$")] = None,
+        provider: Annotated[str | None, Query(pattern=r"^[a-z0-9_]{1,40}$")] = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+    ) -> dict[str, Any]:
+        items, total = services.source_admin.list_sources(
+            status=status, health=health, provider=provider, limit=limit, offset=offset
+        )
+        return {"items": jsonable_encoder(items), "total": total}
+
+    @app.get(f"{API}/admin/employer-sources/{{source_id}}")
+    def admin_source(source_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return _enc(services.source_admin.get_source(str(source_id)))
+
+    @app.patch(f"{API}/admin/employer-sources/{{source_id}}")
+    def admin_source_update(
+        source_id: uuid.UUID, body: SourcePatchIn, session: Owner
+    ) -> dict[str, Any]:
+        row = services.source_admin.update(
+            actor(session), str(source_id),
+            refresh_minutes=body.refresh_minutes, status=body.status,
+        )  # fmt: skip
+        return {"source": jsonable_encoder(row)}
+
+    @app.post(f"{API}/admin/employer-sources/{{source_id}}/refresh", status_code=202)
+    def admin_source_refresh(source_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        task_id = services.source_admin.refresh(actor(session), str(source_id))
+        services.worker.dispatch_collect()
+        return {"task": jsonable_encoder(services.worker.task(task_id))}
+
+    @app.get(f"{API}/admin/source-runs")
+    def admin_source_runs(
+        session: Owner,
+        status: Annotated[str | None, Query(pattern=r"^[a-z_]{2,20}$")] = None,
+        provider: Annotated[str | None, Query(pattern=r"^[a-z0-9_]{1,40}$")] = None,
+        source_id: uuid.UUID | None = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ) -> dict[str, Any]:
+        items = services.source_admin.list_runs(
+            status=status, provider=provider,
+            source_id=str(source_id) if source_id else None, limit=limit,
+        )  # fmt: skip
+        return {"items": jsonable_encoder(items)}
+
+    @app.get(f"{API}/admin/source-runs/{{run_id}}")
+    def admin_source_run(run_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return {"run": jsonable_encoder(services.source_admin.get_run(str(run_id)))}
+
+    @app.get(f"{API}/admin/source-health")
+    def admin_source_health(session: Owner) -> dict[str, Any]:
+        return _enc(services.source_admin.health())
 
     @app.get(f"{API}/sources")
     def sources(session: Owner) -> dict[str, Any]:

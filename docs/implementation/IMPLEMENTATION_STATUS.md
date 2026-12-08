@@ -303,7 +303,8 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 | M2.3d | Done (§18): SaaS collects each employer source as a `collect` task when `next_due_at` passes and processes it as a `process` task; per-board new/updated/unchanged counts on both paths | None |
 | M2.4a | Done (§16): compensation per job (structured field, then posting text) with FX rates from the owner or the ECB daily file, USD equivalents with the rate kept, upgrade backfill and `verify-v2` check | 0017a (`job_compensation`, `fx_rate`) |
 | M2.4b | Done (§17): 249 countries and named regions, every posting location parsed, remote scope with evidence (G-1, G-2, restriction beats worldwide), visa and relocation, backfill and `verify-v2` check | 0017b |
-| M2.5 | Employer and admin source APIs, freshness and lifecycle badges, source-health page; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
+| M2.5a | Done (§19): admin APIs for employer sources, source runs and source health; refresh now, pause/resume/retire, refresh interval; SaaS operations admin-only | None |
+| M2.5b | Source-health page and freshness and lifecycle badges in the app; daily FX refresh with a stale-rate health event; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
 
 Every migration step needs Amit's go before it runs on the Mac (decision card), as in M1.
 
@@ -530,4 +531,28 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | Same SafeFetcher and source policy; nothing new reaches the network |
 | D Documentation | Pass | Status, traceability, test report, changelog |
 | E Operational | Pass | Self-hosted behaviour unchanged apart from the extra counts; no migration, so the Mac needs only pull and restart |
+
+## 19. M2.5a — Source administration APIs (no migration)
+
+| | |
+|---|---|
+| Objective | Operators can see every employer source with its health and freshness, its source runs and health events, and can pause, resume, retire, re-time or refresh a source (API-ADM-06/08/10, API-OPS-03..05) |
+| Backlog items | EB-020 (governance operations), EB-068 (Operations area, API side) |
+| Implemented | `application/source_admin.py` and capability `source_admin` (Operations, both editions) under `/api/v1/admin`: `GET employer-sources` (filters status, health, provider; total), `GET employer-sources/{id}` (with the last 20 health events), `PATCH employer-sources/{id}` (`status` paused/retired/active, `refresh_minutes` 30–10,080; audited `source.updated`; resuming an unverified board returns it to review), `POST employer-sources/{id}/refresh` (one `collect.employer_source` task at priority 10; 409 while collecting or paused, 429 within 10 minutes of the last manual refresh; audited), `GET source-runs` (+ detail), `GET source-health` (per provider: health counts, fresh/stale/never, failing sources, last complete fetch; runs in 24 h). The collect and process lanes now run in both editions for these refreshes; only SaaS schedules sources by `next_due_at`. **Security:** in SaaS every Operations and Advanced capability now requires `app_user.role = admin` (403 `forbidden`), and `/auth/me` lists only Everyday capabilities to other users |
+| Deviations | (1) Paths are under `/api/v1/admin` until API v2 (M4). (2) Registering a source (API-ADM-07) and recording a permission review (API-ADM-09) stay on `jobradar catalog` / `jobradar sources review` until counsel's process is set (SOURCE_GOVERNANCE §2). (3) Telegram has no admin commands for sources yet; the SaaS bot's operations commands get the same role check when the central bot lands (KI-14) |
+| Files changed | `application/{source_admin,capabilities,worker}.py`, `bootstrap.py`, `interfaces/api/app.py`; tests `integration/test_source_admin.py` (6), `integration/test_ingestion.py` |
+| Database changes | None |
+| API changes | Additive: six `/api/v1/admin/*` routes. SaaS only: Operations routes answer 403 to non-admins |
+| Tests | Self-hosted 1,557 passed, 1 skipped (the SaaS role test); SaaS 1,557 passed, 1 skipped |
+| Remaining | M2.5b UI and FX schedule |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Lists, filters, detail, health; pause/resume/interval validation and audit; refresh 202/409/429; source runs after a collection |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | SaaS role check on every Operations route (test), CSRF on writes, input bounds, audit on every write |
+| D Documentation | Pass | Status, traceability, test report, changelog, known issues |
+| E Operational | Pass | No migration; the Mac needs only pull and restart. The owner gains the new admin routes |
 

@@ -126,6 +126,13 @@ CAPABILITIES: tuple[Capability, ...] = (
         api=("/sources",),
     ),
     Capability(
+        "source_admin", "Employer sources, source runs and source health", Layer.OPERATIONS,
+        BOTH,
+        api=("/admin/employer-sources", "/admin/employer-sources/{source_id}",
+             "/admin/employer-sources/{source_id}/refresh", "/admin/source-runs",
+             "/admin/source-runs/{run_id}", "/admin/source-health"),
+    ),
+    Capability(
         "own_telegram_bot", "Your own Telegram bot", Layer.OPERATIONS, PERSONAL,
         api=("/integrations/telegram", "/integrations/telegram/token",
              "/integrations/telegram/test", "/integrations/telegram/unlink",
@@ -156,8 +163,14 @@ def by_key(key: str) -> Capability:
     raise KeyError(key)
 
 
-def offered(mode: Mode) -> list[Capability]:
-    return [c for c in CAPABILITIES if c.offered_in(mode)]
+def offered(mode: Mode, *, admin: bool = True) -> list[Capability]:
+    """Capabilities of the edition; in SaaS only admins get Operations and Advanced."""
+    return [c for c in CAPABILITIES if c.offered_in(mode) and (admin or not needs_admin(c, mode))]
+
+
+def needs_admin(cap: Capability, mode: Mode) -> bool:
+    """SaaS operations are the operator's (DEC-10.5); the personal edition has one owner."""
+    return mode is Mode.SAAS and cap.layer is not Layer.EVERYDAY
 
 
 def for_api_path(path: str) -> Capability | None:
