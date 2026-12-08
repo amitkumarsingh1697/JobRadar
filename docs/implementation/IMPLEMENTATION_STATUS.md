@@ -613,7 +613,9 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | M3.1 | Role taxonomy as data (22 families, 94 skills), job classification and skill extraction, backfill and `verify-v2` check (EB-035) | 0017c | No |
 | M3.2a | Resume reading (PDF, Word, text; safety limits) and deterministic extraction with personal-data scrub; golden set G2-1; `jobradar resume check` (EB-030) | None | No |
 | M3.2b | Storing resumes: upload, encryption at rest, extraction records, per-user limits (EB-030). The LLM port for optional assist moved to M3.5, next to the provider comparison it depends on (EB-031) | 0018a (`resume`, `resume_extraction`) | No |
-| M3.3 | Career profile: candidate skills, experience, education, role families; review and edit with versions; backfill from today's profile and preferences (EB-038) | 0018b (`candidate_*`, preferences split) | No |
+| M3.3a | Career profile: candidate skills, experience, education, certifications, projects; from a resume, review, edit and confirm with versions and history; backfill skills from today's preferences (EB-038) | 0018b (`candidate_*`) | No |
+| M3.3b | Role families for the user: suggestions with reasons, approve/reject, seniority range, priority, search strategy (EB-038) | none planned (`candidate_role` is in 0018b) | No |
+| M3.3c | Preferences split into `user_location_preference`, `user_search_preference`, `user_employer_preference`, with backfill | 0018c | No |
 | M3.4 | Per-user matching with explanations and rescoring on the new tables, shadowed against v1 scores before it replaces them (EB-036) | none planned | No |
 | M3.5 | AI provider comparison report (EB-032) and the consent screen (EB-034) | none | The provider itself (EB-033) and counsel (EB-037) need Amit's approval |
 
@@ -717,4 +719,28 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | C Security | Pass with KI-15 | Encrypted at rest with the data key; server-generated paths checked to stay under `data/resumes`; body size refused before parsing; no file name or content in audit or logs; cross-tenant API test (two SaaS users, probe role) and owner-connection test; malware scan still to do for SaaS |
 | D Documentation | Pass | Status, changelog, test report, traceability, runbook, known issues |
 | E Operational | Pass | Expand-only migration with tested downgrade; backups cover the new files |
+
+## 27. M3.3a — Career profile (migration 0018b)
+
+| | |
+|---|---|
+| Objective | One career profile per user, built from a resume and kept by the user, with provenance and confidence on every fact (PRD-PROFILE-001..005, 007; RESUME_INTELLIGENCE §6–§7; CANONICAL §11) |
+| Backlog items | EB-038 (profile part) |
+| Implemented | Migration **0018b**: `candidate_profile` (one per user: headline, total and relevant experience, seniority, leadership, team size, summary, `field_provenance`, `version`, `status` draft/confirmed), `candidate_profile_version` (snapshot per version), `candidate_skill` (one row per taxonomy skill, or per name when the taxonomy has none), `candidate_experience`, `candidate_education`, `candidate_certification`, `candidate_project`, `candidate_role` (filled in M3.3b). All user-owned with row-level security. `domain/career.py`: skill names to taxonomy skills, resume extraction to profile rows, entry identity, the confirm gate, and when matching may use a fact. `application/career.py` `CareerService`: **from a resume** fills empty fields and adds new skills and entries as `resume_extracted`, refreshes only unconfirmed ones, never overwrites `user_entered`/`user_confirmed`, never re-adds removed items, and returns the diff; **edits** are `user_entered`, header edits need `If-Match` (409 `stale_revision`); **remove** is sticky; **bulk review** confirms or rejects skills, or confirms all extracted skills at confidence ≥ 0.7; **confirm** needs a job or the total and 3 verified skills, then marks reviewed fields and entries `user_confirmed`; every change raises the version and stores a snapshot. Personal edition: `db upgrade` turns `preferences.profile.skills` and `core_skills` (primary) into the owner's `user_entered` skills once; `verify-v2` gains a "Career profile" check. Capability `career_profile` (Everyday, both editions). API under `/api/v1/career/…` (profile, confirm, from-resume, history, skills, review, sections). CLI `jobradar career show|from-resume|add-skill|remove|confirm-skills|confirm|history` |
+| Deviations | (1) **Routes are `/api/v1/career/...`**, not `/profile/...` (API-PRO-*): `/api/v1/profile` already serves the claim profile for tailored materials. The v2 API maps them to `/profile` (ADR-V2-016). (2) **`candidate_profile_version`** is new (not in DATA_MODEL) and keeps the history PRD-PROFILE-007 asks for. (3) **Every change raises the version**, not only confirmation: edits are the user's own facts, and `If-Match` needs a version that moves. (4) `removed_by_user` is on every section, not only skills, so a removed job does not come back with the next resume. (5) Skill `category` uses the taxonomy's categories. (6) **No rescore yet** on confirm (PRD-PROFILE-004): matching on these tables is M3.4. (7) Web screens and Telegram come with M3.3b. YAML import/export is optional (PRD-PROFILE-007) and not built |
+| Files changed | `migrations/versions/20261210_0018b_career_profile.py`, `infrastructure/db/models.py`, `domain/career.py`, `application/career.py`, `application/upgrade_checks.py`, `application/capabilities.py`, `bootstrap.py`, `interfaces/api/app.py`, `interfaces/cli/main.py`; tests `unit/test_career.py` (17), `integration/test_career.py` (10), `integration/test_cross_tenant.py` (+1), `integration/test_migrations_v2.py` (head) |
+| Database changes | 0018b, expand only: eight new tables. Downgrade drops them |
+| API changes | New `/api/v1/career/*` routes; nothing existing changes |
+| Tests | Self-hosted 1,677 passed, 1 skipped; SaaS 1,677 passed, 1 skipped |
+| Remaining | M3.3b role families and search strategy; M3.3c preferences split |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | From a resume, sticky removal, user facts win, stale edit 409, confirm gate, history, sections CRUD, preferences backfill |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | RLS on every new table; cross-tenant API test; owner-connection isolation test; https-only URLs; field and size validation; no personal data from the resume reaches the profile |
+| D Documentation | Pass | Status, changelog, test report, traceability, runbook |
+| E Operational | Pass | Expand-only migration; the upgrade backfill runs once and `verify-v2` checks it |
 

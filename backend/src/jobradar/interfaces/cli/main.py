@@ -190,6 +190,9 @@ def db_upgrade(
     classified = services().taxonomy.backfill()
     if classified:
         typer.echo(f"Read the role families and skills of {classified} jobs.")
+    imported = services().career.backfill_from_preferences()
+    if imported:
+        typer.echo(f"Put {imported} skills from your preferences on your career profile.")
     typer.echo("Database is at the latest migration; sources synced.")
 
 
@@ -2204,3 +2207,111 @@ def resume_delete(
     except AppError as exc:
         _fail(exc)
     typer.echo("Deleted.")
+
+
+# ---------------------------------------------------------------- career profile
+
+career_app = typer.Typer(
+    help="Your career profile: skills, jobs and education used for matching.",
+    no_args_is_help=True,
+)
+app.add_typer(career_app, name="career")
+
+
+def _mark(item: dict[str, object]) -> str:
+    if item.get("verified"):
+        return "✓"
+    conf = item.get("confidence")
+    return "?" if conf is None or float(str(conf)) < 0.7 else "~"
+
+
+@career_app.command("show")
+def career_show() -> None:
+    """The profile. ✓ verified, ~ read from a resume, ? check this."""
+    p = _ready().career.profile()
+    typer.echo(f"Career profile v{p['version']} ({p['status']})")
+    for name, f in p["fields"].items():
+        if f["value"] is not None:
+            typer.echo(f"  {_mark(f)} {name}: {f['value']}")
+    for s in p["skills"]:
+        years = f", {s['years']} y" if s["years"] is not None else ""
+        typer.echo(f"  {_mark(s)} skill {s['raw_name']} ({s['tier']}{years})  {s['id']}")
+    for e in p["experience"]:
+        end = "present" if e["is_current"] else (e["end_month"] or "?")[:7]
+        typer.echo(f"  {_mark(e)} job {(e['start_month'] or '?')[:7]} to {end}: "
+                   f"{e['title'] or '?'} at {e['employer_name'] or '?'}  {e['id']}")  # fmt: skip
+    for e in p["education"]:
+        typer.echo(f"  {_mark(e)} education {e['degree'] or '?'}, {e['institution'] or '?'}")
+    for c in p["certifications"]:
+        typer.echo(f"  {_mark(c)} certification {c['name']}")
+
+
+@career_app.command("from-resume")
+def career_from_resume(
+    resume_id: Annotated[str | None, typer.Argument(help="Default: your main resume")] = None,
+) -> None:
+    """Fill the profile from a stored resume. Never overwrites what you entered."""
+    try:
+        r = _ready().career.apply_resume(ACTOR, resume_id)
+    except AppError as exc:
+        _fail(exc)
+    for section, labels in r.added.items():
+        typer.echo(f"Added {len(labels)} {section}: {', '.join(labels)[:300]}")
+    for section, labels in r.updated.items():
+        typer.echo(f"Refreshed {len(labels)} {section}")
+    if r.header:
+        typer.echo(f"Filled: {', '.join(r.header)}")
+    typer.echo(f"Kept {r.kept} items you entered, confirmed or removed. Profile v{r.version}.")
+
+
+@career_app.command("add-skill")
+def career_add_skill(
+    name: str,
+    primary: Annotated[bool, typer.Option("--primary", help="A main skill")] = False,
+    years: Annotated[float | None, typer.Option(help="Years of use")] = None,
+) -> None:
+    """Add a skill you have."""
+    try:
+        s = _ready().career.add_skill(
+            ACTOR, name, tier="primary" if primary else "secondary", years=years
+        )
+    except AppError as exc:
+        _fail(exc)
+    typer.echo(f"Added {s['raw_name']} ({s['tier']}).")
+
+
+@career_app.command("remove")
+def career_remove(
+    section: Annotated[str, typer.Argument(help="skills, experience, education, ...")],
+    item_id: str,
+) -> None:
+    """Remove an item. A later resume will not add it again."""
+    try:
+        _ready().career.remove(ACTOR, section, item_id)
+    except AppError as exc:
+        _fail(exc)
+    typer.echo("Removed.")
+
+
+@career_app.command("confirm-skills")
+def career_confirm_skills() -> None:
+    """Confirm every skill read from your resume with confidence 0.7 or more."""
+    done = _ready().career.review_skills(ACTOR, confirm_high_confidence=True)
+    typer.echo(f"Confirmed {done['confirmed']} skills.")
+
+
+@career_app.command("confirm")
+def career_confirm() -> None:
+    """Mark the profile reviewed and confirmed."""
+    try:
+        p = _ready().career.confirm(ACTOR)
+    except AppError as exc:
+        _fail(exc)
+    typer.echo(f"Profile confirmed (v{p['version']}).")
+
+
+@career_app.command("history")
+def career_history() -> None:
+    """Profile versions, newest first."""
+    for h in _ready().career.history():
+        typer.echo(f"v{h['version']:<4} {_dt(h['created_at'])}  {h['note'] or ''}")

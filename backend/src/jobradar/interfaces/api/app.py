@@ -18,7 +18,19 @@ from pathlib import Path as FsPath
 from typing import Annotated, Any, Literal
 
 import structlog
-from fastapi import Depends, FastAPI, File, Form, Path, Query, Request, Response, UploadFile
+from fastapi import (
+    Body,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    Path,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -83,6 +95,7 @@ _STATUS_FOR = {
     "telegram_setup_failed": 422,
     "gmail_setup_failed": 422,
     "quota_exceeded": 429,
+    "stale_revision": 409,
 }
 log = structlog.get_logger(__name__)
 
@@ -144,6 +157,40 @@ class StatusIn(_Body):
     status: str = Field(min_length=1, max_length=20, pattern=r"^[a-z_]+$")
     note: str | None = Field(default=None, max_length=2000)
     follow_up_at: datetime | None = None
+
+
+class ProfilePatchIn(_Body):
+    headline: str | None = Field(default=None, max_length=200)
+    total_experience_months: int | None = Field(default=None, ge=0, le=720)
+    relevant_experience_months: int | None = Field(default=None, ge=0, le=720)
+    seniority_level: str | None = Field(default=None, max_length=20)
+    leadership_level: str | None = Field(default=None, max_length=30)
+    team_size_managed_max: int | None = Field(default=None, ge=0, le=10000)
+    summary: str | None = Field(default=None, max_length=5000)
+
+
+class FromResumeIn(_Body):
+    resume_id: uuid.UUID | None = None
+
+
+class SkillIn(_Body):
+    name: str = Field(min_length=1, max_length=100)
+    tier: Literal["primary", "secondary"] = "secondary"
+    years: float | None = Field(default=None, ge=0, le=60)
+
+
+class SkillPatchIn(_Body):
+    tier: Literal["primary", "secondary"] | None = None
+    years: float | None = Field(default=None, ge=0, le=60)
+
+
+class SkillReviewIn(_Body):
+    confirm: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    reject: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    confirm_high_confidence: bool = False
+
+
+SECTION = r"^(experience|education|certifications|projects)$"
 
 
 class SourcePatchIn(_Body):
@@ -1144,6 +1191,106 @@ def create_app(services: Services) -> FastAPI:
     @app.get(f"{API}/admin/source-health")
     def admin_source_health(session: Owner) -> dict[str, Any]:
         return _enc(services.source_admin.health())
+
+    # --------------------------------------------------------- career profile
+
+    @app.get(f"{API}/career/profile")
+    def career_profile(session: Owner) -> dict[str, Any]:
+        return {"profile": jsonable_encoder(services.career.profile())}
+
+    @app.patch(f"{API}/career/profile")
+    def career_update(
+        body: ProfilePatchIn,
+        session: Owner,
+        if_match: Annotated[str, Header(alias="If-Match", pattern=r'^W?/?"?\d{1,9}"?$')],
+    ) -> dict[str, Any]:
+        expected = int(if_match.strip('W/"'))
+        changes = body.model_dump(exclude_unset=True)
+        if not changes:
+            raise ApiError(422, "validation_failed", "Nothing to change.")
+        profile = services.career.update(actor(session), expected, changes)
+        return {"profile": jsonable_encoder(profile)}
+
+    @app.post(f"{API}/career/profile/confirm")
+    def career_confirm(session: Owner) -> dict[str, Any]:
+        return {"profile": jsonable_encoder(services.career.confirm(actor(session)))}
+
+    @app.post(f"{API}/career/profile/from-resume")
+    def career_from_resume(body: FromResumeIn, session: Owner) -> dict[str, Any]:
+        rid = str(body.resume_id) if body.resume_id else None
+        result = services.career.apply_resume(actor(session), rid)
+        return {"result": jsonable_encoder(result), "profile": jsonable_encoder(
+            services.career.profile())}  # fmt: skip
+
+    @app.get(f"{API}/career/profile/history")
+    def career_history(session: Owner) -> dict[str, Any]:
+        return {"items": jsonable_encoder(services.career.history())}
+
+    @app.get(f"{API}/career/profile/history/{{version}}")
+    def career_version(
+        version: Annotated[int, Path(ge=1, le=1_000_000)], session: Owner
+    ) -> dict[str, Any]:
+        return {"profile": jsonable_encoder(services.career.version_snapshot(version))}
+
+    @app.get(f"{API}/career/skills")
+    def career_skills(session: Owner) -> dict[str, Any]:
+        return {"items": jsonable_encoder(services.career.skills())}
+
+    @app.post(f"{API}/career/skills", status_code=201)
+    def career_skill_add(body: SkillIn, session: Owner) -> dict[str, Any]:
+        row = services.career.add_skill(actor(session), body.name, tier=body.tier, years=body.years)
+        return {"skill": jsonable_encoder(row)}
+
+    @app.post(f"{API}/career/skills/review")
+    def career_skills_review(body: SkillReviewIn, session: Owner) -> dict[str, Any]:
+        done = services.career.review_skills(
+            actor(session), confirm=[str(i) for i in body.confirm],
+            reject=[str(i) for i in body.reject],
+            confirm_high_confidence=body.confirm_high_confidence,
+        )  # fmt: skip
+        return {"result": done}
+
+    @app.patch(f"{API}/career/skills/{{skill_row_id}}")
+    def career_skill_edit(
+        skill_row_id: uuid.UUID, body: SkillPatchIn, session: Owner
+    ) -> dict[str, Any]:
+        sent = body.model_dump(exclude_unset=True)
+        row = services.career.edit_skill(
+            actor(session), str(skill_row_id), tier=body.tier, years=body.years,
+            clear_years="years" in sent and body.years is None,
+        )  # fmt: skip
+        return {"skill": jsonable_encoder(row)}
+
+    @app.delete(f"{API}/career/skills/{{skill_row_id}}", status_code=204)
+    def career_skill_remove(skill_row_id: uuid.UUID, session: Owner) -> Response:
+        services.career.remove(actor(session), "skills", str(skill_row_id))
+        return Response(status_code=204)
+
+    @app.post(f"{API}/career/{{section}}", status_code=201)
+    def career_entry_add(
+        section: Annotated[str, Path(pattern=SECTION)],
+        body: Annotated[dict[str, Any], Body(max_length=20)],
+        session: Owner,
+    ) -> dict[str, Any]:
+        row = services.career.add_entry(actor(session), section, body)
+        return {"entry": jsonable_encoder(row)}
+
+    @app.patch(f"{API}/career/{{section}}/{{entry_id}}")
+    def career_entry_edit(
+        section: Annotated[str, Path(pattern=SECTION)],
+        entry_id: uuid.UUID,
+        body: Annotated[dict[str, Any], Body(max_length=20)],
+        session: Owner,
+    ) -> dict[str, Any]:
+        row = services.career.edit_entry(actor(session), section, str(entry_id), body)
+        return {"entry": jsonable_encoder(row)}
+
+    @app.delete(f"{API}/career/{{section}}/{{entry_id}}", status_code=204)
+    def career_entry_remove(
+        section: Annotated[str, Path(pattern=SECTION)], entry_id: uuid.UUID, session: Owner
+    ) -> Response:
+        services.career.remove(actor(session), section, str(entry_id))
+        return Response(status_code=204)
 
     # ---------------------------------------------------------------- resumes
 

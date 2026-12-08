@@ -5,6 +5,17 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.3a — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,677 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,677 passed**, 1 skipped | |
+| New: `unit/test_career.py` | 17 tests | Skill names to taxonomy, golden resume to profile rows, unknown values dropped, entry identity, confirm gate, usable facts |
+| New: `integration/test_career.py` | 10 tests | Profile from a resume (±6 months, no email); user facts win and removed items stay removed after re-extraction; stale edit; confirm gate, version and history; skill review; section CRUD and 9 invalid inputs; preferences backfill and the verify-v2 check; two users on the owner connection; API flow (If-Match, 409, 422, 404) |
+| New: `test_cross_tenant.py::test_career_profiles_stay_with_their_owner` | Pass | Two SaaS users through a role that cannot bypass RLS |
+
 ## M3.2b — 8 Dec 2026
 
 | Test | Result | Notes |

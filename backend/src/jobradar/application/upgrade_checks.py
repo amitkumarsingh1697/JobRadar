@@ -62,6 +62,7 @@ class UpgradeChecks:
                 self._compensation(conn),
                 self._locations(conn),
                 self._roles(conn),
+                self._career(conn),
             ]
         return checks
 
@@ -271,6 +272,28 @@ class UpgradeChecks:
         return UpgradeCheck(
             "Roles", PASS, f"every job classified; {mapped} of {total} in a role family"
         )
+
+    def _career(self, conn: Connection) -> UpgradeCheck:
+        """0018b: every user whose preferences list skills has them on the career profile."""
+        has = conn.scalar(text("SELECT to_regclass('candidate_skill') IS NOT NULL"))
+        if not has:
+            return UpgradeCheck("Career profile", NOT_YET, "arrives with migration 0018b")
+        missing, skills = conn.execute(
+            text(
+                "SELECT (SELECT count(*) FROM preference_revision p WHERE p.is_current AND "
+                "jsonb_array_length(coalesce(p.body->'profile'->'skills', '[]'::jsonb)) "
+                "+ jsonb_array_length(coalesce(p.body->'profile'->'core_skills', '[]'::jsonb)) > 0 "
+                "AND NOT EXISTS (SELECT 1 FROM candidate_skill c WHERE c.user_id = p.user_id)), "
+                "(SELECT count(*) FROM candidate_skill WHERE NOT removed_by_user)"
+            )
+        ).one()
+        if missing:
+            return UpgradeCheck(
+                "Career profile", FAIL,
+                f"{missing} user(s) have skills in preferences but none on the career profile "
+                "(run `jobradar db upgrade` again)",
+            )  # fmt: skip
+        return UpgradeCheck("Career profile", PASS, f"{skills} skills on career profiles")
 
     def _schema(self, conn: Connection) -> UpgradeCheck:
         current = conn.scalar(text("SELECT version_num FROM alembic_version"))
