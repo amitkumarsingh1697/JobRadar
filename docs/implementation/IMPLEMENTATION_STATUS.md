@@ -779,7 +779,7 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | Files changed | `migrations/versions/20261210_0018c_user_preferences.py`, `infrastructure/db/models.py`, `application/search_prefs.py`, `application/upgrade_checks.py`, `application/capabilities.py`, `bootstrap.py`, `interfaces/api/app.py`, `interfaces/cli/main.py`; tests `unit/test_search_prefs.py` (11), `integration/test_search_prefs.py` (6), `integration/test_cli.py` (+1), `integration/test_cross_tenant.py` (+1), `integration/test_migrations_v2.py` (head) |
 | Database changes | Three new tables (expand only); downgrade drops them |
 | API changes | New routes; one additive change to `GET /preferences` |
-| Tests | Self-hosted SH_RESULT; SaaS SAAS_RESULT |
+| Tests | Self-hosted 1,708 passed, 1 skipped; SaaS 1,708 passed, 1 skipped |
 | Remaining | Web screens for resume, profile, roles and preferences; M3.4 matching |
 
 ### Gate status

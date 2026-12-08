@@ -5,6 +5,18 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.3c — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,708 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,708 passed**, 1 skipped | |
+| New: `unit/test_search_prefs.py` | 11 tests | Location defaults and cleaning, 8 refused locations, salary amount and time-zone window bounds, search field cleaning |
+| New: `integration/test_search_prefs.py` | 6 tests | One-time copy from the document (India and NCR tiers, INR yearly floor, max age, employer choices only in the personal edition) with the verify-v2 Preferences check failing before and passing after; replace locations and 11 refused lists; search settings and 13 refused changes; employer follow/exclude/clear; per-user rows on the owner connection; API flow (200/204/404/422, v1 document unchanged). The verify-v2 assertion was added after the full runs and run on its own in both modes (6 passed each) |
+| New: `test_cli.py::test_prefs_where_location_search_employer` | Pass | Personal edition |
+| New: `test_cross_tenant.py::test_search_preferences_stay_with_their_owner` | Pass | Two SaaS users through a role that cannot bypass RLS |
+
 ## M3.3b — 8 Dec 2026
 
 | Test | Result | Notes |
