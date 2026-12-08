@@ -34,7 +34,7 @@ Statuses: **Not Started**, **In Progress**, **Implemented** (code merged, tests 
 | EB-032 | M3 (V2-3) | AI provider comparison report (privacy, retention, security, accuracy on golden set, structured output, … | DEC-01.3, THIRD_PARTY_INTEGRATIONS §2 | Not Started | — | — |
 | EB-033 | M3 (V2-3) | Enable the chosen paid AI provider in SaaS | DEC-01.9, PRD-PRIV-006 | Blocked | — | Needs Amit's approval (Approval) |
 | EB-034 | M3 (V2-3) | AI consent screen naming the provider | DEC-01.2, PRD-PRIV-001 | Not Started | — | — |
-| EB-035 | M3 (V2-3) | Role taxonomy incl. full-stack, EM, staff/principal, AI/ML and agentic-AI families | DEC-04.1 | Not Started | — | — |
+| EB-035 | M3 (V2-3) | Role taxonomy incl. full-stack, EM, staff/principal, AI/ML and agentic-AI families | DEC-04.1, PRD-ROLE-* | Done (M3.1) | 0017c: taxonomy tables seeded from `domain/taxonomy_v1.yaml` (22 families incl. full stack, EM, staff/principal, AI, LLM, AI platform, ML), `job_skill`, `job_role_mapping`; `domain/taxonomy.py` classify/extract/seniority; backfill, `verify-v2` Roles, `roles classify|stats` | `unit/test_taxonomy.py` (35, labelled-title precision/recall), `integration/test_taxonomy.py` (4) |
 | EB-036 | M3 (V2-3) | Per-user matching, explanations, rescoring | PRD-MATCH-* | Not Started | — | — |
 | EB-037 | M3 (V2-3) | Start legal consultation with the DEC-11.2 scope | DEC-11.1 | Blocked | — | Needs Amit's approval (Approval (cost of counsel)) |
 | EB-038 | M3 (V2-3) | Create and maintain the career profile in the app: upload, extract, review and edit experience, skills, … | UI R1, PRD-PROFILE-001, PRD-PROFILE-003, PRD-PROFILE-007, PRD-RESUME-009 | Not Started | — | — |

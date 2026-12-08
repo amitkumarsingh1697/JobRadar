@@ -28,6 +28,7 @@ from jobradar.bootstrap import Services, services
 from jobradar.config.brand import brand_from
 from jobradar.config.settings import get_settings
 from jobradar.config.validation import ConfigIssue, check_settings, errors
+from jobradar.domain import taxonomy as role_taxonomy
 from jobradar.infrastructure.sources.fixtures import load_fixture_payloads
 from jobradar.infrastructure.sources.registry import all_adapters
 from jobradar.observability.logging import configure_logging
@@ -179,6 +180,12 @@ def db_upgrade(
     placed = services().geo.backfill()
     if placed:
         typer.echo(f"Read the locations and remote scope of {placed} jobs.")
+    synced = services().taxonomy.sync()
+    if synced:
+        typer.echo(f"Updated {synced} role taxonomy rows.")
+    classified = services().taxonomy.backfill()
+    if classified:
+        typer.echo(f"Read the role families and skills of {classified} jobs.")
     typer.echo("Database is at the latest migration; sources synced.")
 
 
@@ -1981,3 +1988,39 @@ def fx_refresh() -> None:
         return
     changed = svc.compensation.reconvert()
     typer.echo(f"Stored {len(rates)} rates as of {rates[0].as_of}; {changed} pay amounts updated.")
+
+
+# ---------------------------------------------------------------- roles
+
+roles_app = typer.Typer(
+    help="Role families and skills: how jobs are classified (ROLE_TAXONOMY).",
+    no_args_is_help=True,
+)
+app.add_typer(roles_app, name="roles")
+
+
+@roles_app.command("classify")
+def roles_classify(
+    title: Annotated[str, typer.Argument(help="A job title, e.g. 'Senior Java Developer'")],
+) -> None:
+    """Show the role families and seniority a title maps to. Reads nothing stored."""
+    mappings = role_taxonomy.classify(title)
+    level = role_taxonomy.seniority(title) or "not stated"
+    if not mappings:
+        typer.echo(f"No role family (seniority: {level}).")
+        return
+    for m in mappings:
+        typer.echo(f"{m.family:<22} {m.confidence:.2f}  {m.method:<14} {m.evidence}")
+    typer.echo(f"Seniority: {level}")
+
+
+@roles_app.command("stats")
+def roles_stats() -> None:
+    """How many jobs each role family holds."""
+    st = services().taxonomy.stats()
+    typer.echo(
+        f"Taxonomy v{st.version}: {st.classified} of {st.jobs} jobs classified, "
+        f"{st.mapped} in at least one family."
+    )
+    for slug, n in st.families:
+        typer.echo(f"  {slug:<22} {n}")

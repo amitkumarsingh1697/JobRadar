@@ -11,7 +11,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | M0 | V2-0 | Repository readiness and engineering foundation | **Complete** (gates A–E pass; see §3) |
 | M1 | V2-1 | Identity and isolation (accounts, `user_id`, RLS, SaaS auth) → R0, Gate 1 | Built: M1.1–M1.5c (§4–§6e). Gate 1 review §8: six of eight criteria pass; G1-3 waits for 48 h of observation and Amit's sign-in check; G1-4 has one known exception (KI-10, fixed in M2.2). Mac at 0014a since 7 Dec 2026 |
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15), M2.4a (§16) and M2.4b (§17) complete; plan §9 |
-| M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | Not started |
+| M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | In progress: plan §22; M3.1 role taxonomy and job classification (§23) |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
 | M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
 | M6 | V2-6 | Public beta readiness → R3, Gate 6 | Not started |
@@ -605,4 +605,42 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | Read-only query; the record holds job ids and counts only |
 | D Documentation | Pass | Status, changelog, test report, traceability |
 | E Operational | Pass | No migration; one small query a day |
+
+## 22. Plan for M3 (V2-3, candidate intelligence)
+
+| Step | Scope | Database | Needs approval |
+|---|---|---|---|
+| M3.1 | Role taxonomy as data (22 families, 94 skills), job classification and skill extraction, backfill and `verify-v2` check (EB-035) | 0017c | No |
+| M3.2 | `LlmProvider` port (Ollama, `none`) and the deterministic resume extraction pipeline with PII scrub; golden set G2-1 (EB-030, EB-031) | 0018a (`resume`, `resume_extraction`) | No |
+| M3.3 | Career profile: candidate skills, experience, education, role families; review and edit with versions; backfill from today's profile and preferences (EB-038) | 0018b (`candidate_*`, preferences split) | No |
+| M3.4 | Per-user matching with explanations and rescoring on the new tables, shadowed against v1 scores before it replaces them (EB-036) | none planned | No |
+| M3.5 | AI provider comparison report (EB-032) and the consent screen (EB-034) | none | The provider itself (EB-033) and counsel (EB-037) need Amit's approval |
+
+Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new matching agrees or improves (KI-13). Nothing in M3 sends data to a paid or remote service.
+
+## 23. M3.1 — Role taxonomy and job classification (migration 0017c)
+
+| | |
+|---|---|
+| Objective | Move role families out of code into reviewed data, and record for every job which families and skills it has, with evidence (ROLE_TAXONOMY §1–§5, PRD-ROLE-*) |
+| Backlog items | EB-035 |
+| Implemented | `domain/taxonomy_v1.yaml`: 7 categories, 22 families (incl. Java backend, full stack, tech lead, staff/principal, engineering manager, AI, LLM, AI platform and ML engineering), 204 titles (canonical, synonym, excluded), 94 skills with 227 aliases, parents and 14 equivalences. `domain/taxonomy.py`: `classify` (exact title 0.95, synonym 0.8, a longer phrase of another family wins, excluded titles map to nothing, family exclusions, skills fallback 0.6 only when the title names no family and never for leadership-required families, children imply parents), `extract_skills` (required/preferred/mentioned from the section a skill appears in, "a plus" lines are preferred, evidence ≤ 300 chars, "Spring Boot" is not also "Spring", the bare word "go" is never Go), `seniority`. `application/taxonomy.py`: `write_roles` on every changed posting, `TaxonomyService.backfill/sync/stats`. CLI `jobradar roles classify|stats`; `db upgrade` syncs and backfills; `verify-v2` "Roles" check |
+| Deviations | (1) Ids are uuid5 of the slugs, so code and rows agree without a lookup. (2) No trigram index on `role_title.normalized` yet: `pg_trgm` arrives with 0019, and classification runs in memory. (3) `job.taxonomy_version` added (not in DATA_MODEL) so the backfill knows which jobs to redo. (4) Evaluation still reads the v1 role keywords (KI-13) until M3.4 |
+| Files changed | `domain/{taxonomy.py,taxonomy_v1.yaml}`, `application/{taxonomy,runs,upgrade_checks}.py`, `infrastructure/db/models.py`, `bootstrap.py`, `interfaces/cli/main.py`, migration 0017c; tests `unit/test_taxonomy.py` (35), `integration/test_taxonomy.py` (4) |
+| Database changes | 0017c (expand): 8 reference tables seeded from the YAML, `job_skill`, `job_role_mapping`, `job.taxonomy_version`. Downgrade drops them |
+| API changes | None |
+| Tests | Self-hosted 1,603 passed, 1 skipped; SaaS 1,603 passed, 1 skipped (the first runs failed 4 migration tests that still named 0017b as head; fixed and re-run in both modes) |
+| Accuracy | 70 labelled titles (62 with a family, 8 without): every one classified as labelled. The ROLE_TAXONOMY target (precision ≥ 0.92, recall ≥ 0.85) is asserted by the test; the 500-title set grows from real postings at Gate 2 |
+| Rehearsal | 20k synthetic instance: 0017b → 0017c, then the backfill classified 20,605 jobs in about 100 s (while a test suite ran on the same machine); 16,804 in at least one family; `verify-v2` Roles passed |
+| Remaining | The Mac upgrade 0017b → 0017c needs Amit's go; then M3.2 |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Families and skills written on collection and by the backfill; excluded titles; verify-v2 check |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | Pure local text matching; no data leaves the machine |
+| D Documentation | Pass | Status, changelog, test report, traceability |
+| E Operational | Pass | Expand-only migration with downgrade; backfill in batches of 500 with SKIP LOCKED |
 

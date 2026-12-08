@@ -52,6 +52,7 @@ from jobradar.application.dto import (
 from jobradar.application.errors import NotFoundError, RunAlreadyActiveError, ValidationFailedError
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.geo import write_geo
+from jobradar.application.taxonomy import write_roles
 from jobradar.domain.dedupe import JobFingerprint, similarity
 from jobradar.domain.jobs import NormalizedJob, RejectedRecord
 from jobradar.domain.lifecycle import (
@@ -1485,6 +1486,7 @@ def _persist_job(
         session.flush()
         write_compensation(session, job)
         write_geo(session, job)
+        write_roles(session, job)
     res.job_id = job.id
     res.signal = _discovery_signal(session, rid, nj, job.id)
     return res

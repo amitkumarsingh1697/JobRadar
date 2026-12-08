@@ -61,6 +61,7 @@ class UpgradeChecks:
                 self._lifecycle(conn),
                 self._compensation(conn),
                 self._locations(conn),
+                self._roles(conn),
             ]
         return checks
 
@@ -244,6 +245,31 @@ class UpgradeChecks:
             )
         return UpgradeCheck(
             "Locations", PASS, "every job read; remote kept; worldwide only with evidence"
+        )
+
+    def _roles(self, conn: Connection) -> UpgradeCheck:
+        """0017c: the taxonomy is seeded and every job was classified."""
+        has = conn.scalar(text("SELECT to_regclass('job_role_mapping') IS NOT NULL"))
+        if not has:
+            return UpgradeCheck("Roles", NOT_YET, "arrives with migration 0017c")
+        families, unread, mapped, total = conn.execute(
+            text(
+                "SELECT (SELECT count(*) FROM role_family), "
+                "count(*) FILTER (WHERE taxonomy_version = 0), "
+                "count(*) FILTER (WHERE EXISTS "
+                "(SELECT 1 FROM job_role_mapping m WHERE m.job_id = job.id)), "
+                "count(*) FROM job"
+            )
+        ).one()
+        if not families or unread:
+            return UpgradeCheck(
+                "Roles",
+                FAIL,
+                f"{families} role families, {unread} jobs not classified "
+                "(run `jobradar db upgrade` again)",
+            )
+        return UpgradeCheck(
+            "Roles", PASS, f"every job classified; {mapped} of {total} in a role family"
         )
 
     def _schema(self, conn: Connection) -> UpgradeCheck:

@@ -655,6 +655,8 @@ class Job(Base):
     visa_sponsorship: Mapped[str] = mapped_column(Text, server_default="unknown", default="unknown")
     relocation: Mapped[str] = mapped_column(Text, server_default="unknown", default="unknown")
     processing_version: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
+    # Role families and skills (0017c), written by collection (domain/taxonomy.py).
+    taxonomy_version: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     reopened_count: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     __table_args__ = (
         CheckConstraint(
@@ -1912,4 +1914,151 @@ class JobRemoteEligibility(Base):
     confidence: Mapped[Decimal] = mapped_column(Numeric(3, 2), server_default="0")
     __table_args__ = (
         CheckConstraint("kind IN ('country','region','timezone_band','worldwide')", name="kind"),
+    )
+
+
+# --------------------------------------------------------------------------- taxonomy (0017c)
+
+
+class RoleCategory(Base):
+    """A group of role families (DATA_MODEL §5). Global reference data."""
+
+    __tablename__ = "role_category"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(60), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    position: Mapped[int] = mapped_column(SmallInteger, server_default="0")
+
+
+class RoleFamily(Base):
+    __tablename__ = "role_family"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    category_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("role_category.id"))
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("role_family.id"), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    leadership_expected: Mapped[str] = mapped_column(Text, server_default="none")
+    status: Mapped[str] = mapped_column(Text, server_default="active")
+    taxonomy_version: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        CheckConstraint(
+            "leadership_expected IN ('none','optional','required')", name="leadership_expected"
+        ),
+        CheckConstraint("status IN ('active','deprecated')", name="status"),
+    )
+
+
+class RoleTitle(Base):
+    __tablename__ = "role_title"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    role_family_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("role_family.id", ondelete="CASCADE")
+    )
+    title: Mapped[str] = mapped_column(String(160))
+    normalized: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(Text)
+    seniority_level: Mapped[str | None] = mapped_column(Text, nullable=True)
+    language: Mapped[str] = mapped_column(CHAR(2), server_default="en")
+    __table_args__ = (
+        CheckConstraint("kind IN ('canonical','synonym','excluded')", name="kind"),
+        UniqueConstraint("normalized", "role_family_id"),
+    )
+
+
+class Skill(Base):
+    __tablename__ = "skill"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    category: Mapped[str] = mapped_column(Text)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("skill.id"), nullable=True)
+    status: Mapped[str] = mapped_column(Text, server_default="active")
+    __table_args__ = (CheckConstraint("status IN ('active','deprecated')", name="status"),)
+
+
+class SkillAlias(Base):
+    __tablename__ = "skill_alias"
+    alias_normalized: Mapped[str] = mapped_column(String(100), primary_key=True)
+    skill_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("skill.id", ondelete="CASCADE"))
+
+
+class SkillEquivalence(Base):
+    __tablename__ = "skill_equivalence"
+    skill_a: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("skill.id", ondelete="CASCADE"), primary_key=True
+    )
+    skill_b: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("skill.id", ondelete="CASCADE"), primary_key=True
+    )
+    strength: Mapped[Decimal] = mapped_column(Numeric(3, 2))
+    __table_args__ = (CheckConstraint("skill_a < skill_b", name="ordered"),)
+
+
+class RoleFamilySkill(Base):
+    __tablename__ = "role_family_skill"
+    role_family_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("role_family.id", ondelete="CASCADE"), primary_key=True
+    )
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("skill.id", ondelete="CASCADE"), primary_key=True
+    )
+    importance: Mapped[str] = mapped_column(Text)
+    weight: Mapped[Decimal] = mapped_column(Numeric(3, 2), server_default="1")
+    __table_args__ = (
+        CheckConstraint("importance IN ('required','common','optional')", name="importance"),
+    )
+
+
+class RoleFamilyExclusion(Base):
+    __tablename__ = "role_family_exclusion"
+    role_family_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("role_family.id", ondelete="CASCADE"), primary_key=True
+    )
+    pattern: Mapped[str] = mapped_column(String(160), primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    __table_args__ = (CheckConstraint("kind IN ('title_phrase','skill')", name="kind"),)
+
+
+class JobSkill(Base):
+    """A skill a posting names (DATA_MODEL `job_skill`). Global."""
+
+    __tablename__ = "job_skill"
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    )
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("skill.id", ondelete="CASCADE"), primary_key=True
+    )
+    importance: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    extractor_version: Mapped[int] = mapped_column(SmallInteger)
+    __table_args__ = (
+        CheckConstraint("importance IN ('required','preferred','mentioned')", name="importance"),
+        Index("ix_job_skill_skill_id", "skill_id"),
+    )
+
+
+class JobRoleMapping(Base):
+    """A role family a posting belongs to (DATA_MODEL `job_role_mapping`). Global."""
+
+    __tablename__ = "job_role_mapping"
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    )
+    role_family_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("role_family.id", ondelete="CASCADE"), primary_key=True
+    )
+    role_title_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("role_title.id", ondelete="SET NULL"), nullable=True
+    )
+    confidence: Mapped[Decimal] = mapped_column(Numeric(3, 2))
+    method: Mapped[str] = mapped_column(Text)
+    classifier_version: Mapped[int] = mapped_column(SmallInteger)
+    __table_args__ = (
+        CheckConstraint(
+            "method IN ('title_exact','title_synonym','skills','llm_assist','admin')",
+            name="method",
+        ),
+        Index("ix_job_role_mapping_family_job", "role_family_id", "job_id"),
     )
