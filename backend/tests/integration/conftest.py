@@ -35,7 +35,20 @@ def _alembic() -> Config:
 
 
 # Reference data seeded by migrations: kept between tests, like the schema.
-REFERENCE = ("alembic_version", "country", "geo_region", "geo_region_country")
+REFERENCE = (
+    "alembic_version",
+    "country",
+    "geo_region",
+    "geo_region_country",
+    "role_category",
+    "role_family",
+    "role_title",
+    "role_family_skill",
+    "role_family_exclusion",
+    "skill",
+    "skill_alias",
+    "skill_equivalence",
+)
 
 
 def _truncate(conn: Connection) -> None:

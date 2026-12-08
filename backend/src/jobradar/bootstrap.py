@@ -43,6 +43,7 @@ from jobradar.application.schedules import ScheduleService
 from jobradar.application.shadow import ShadowService
 from jobradar.application.source_admin import SourceAdminService
 from jobradar.application.sources import SourceService
+from jobradar.application.taxonomy import TaxonomyService
 from jobradar.application.telegram import TelegramService
 from jobradar.application.tracker import TrackerService
 from jobradar.application.upgrade_checks import UpgradeChecks
@@ -95,6 +96,7 @@ class Services:
     upgrade_checks: UpgradeChecks
     compensation: CompensationService
     geo: GeoService
+    taxonomy: TaxonomyService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -308,6 +310,7 @@ def build_services(settings: Settings | None = None) -> Services:
         apply_assist=apply_assist,
         compensation=compensation,
         geo=GeoService(sessions),
+        taxonomy=TaxonomyService(sessions),
         fx=fx,
     )
 

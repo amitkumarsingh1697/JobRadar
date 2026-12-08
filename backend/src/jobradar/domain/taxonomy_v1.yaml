@@ -1,0 +1,415 @@
+# Role taxonomy and skills, version 1 (ROLE_TAXONOMY §2, DATA_MODEL §5).
+#
+# Reviewed in pull requests like code (ROLE_TAXONOMY §7). Ids are derived from the slugs
+# (uuid5), so a slug never changes once released: deprecate it and add a new one instead.
+# Bump `version` for any change that should re-classify open jobs.
+#
+# Titles are matched on the normalized title (domain/text.normalize_title) with seniority
+# words removed. `canonical` and `synonym` phrases must appear as whole words, in order.
+# An `excluded` title means "this is not a role we classify into this family": a job whose
+# title names one is mapped to no family at all (e.g. "sales engineer").
+version: 1
+
+categories:
+  - {slug: engineering, name: Engineering}
+  - {slug: engineering_management, name: Engineering Management}
+  - {slug: data_ai, name: Data & AI}
+  - {slug: infrastructure_cloud, name: Infrastructure & Cloud}
+  - {slug: architecture, name: Architecture}
+  - {slug: quality, name: Quality}
+  - {slug: security, name: Security}
+
+skills:
+  # languages
+  - {slug: java, name: Java, category: language}
+  - {slug: kotlin, name: Kotlin, category: language}
+  - {slug: scala, name: Scala, category: language}
+  - {slug: python, name: Python, category: language}
+  - {slug: go, name: Go, category: language, aliases: [golang], match_name: false}
+  - {slug: rust, name: Rust, category: language}
+  - {slug: cpp, name: C++, category: language, aliases: [c++]}
+  - {slug: csharp, name: C#, category: language, aliases: [c#]}
+  - {slug: dotnet, name: .NET, category: framework, aliases: [.net, dotnet, asp.net]}
+  - {slug: javascript, name: JavaScript, category: language}
+  - {slug: typescript, name: TypeScript, category: language}
+  - {slug: php, name: PHP, category: language}
+  - {slug: ruby, name: Ruby, category: language}
+  - {slug: elixir, name: Elixir, category: language}
+  - {slug: swift, name: Swift, category: language}
+  - {slug: r_lang, name: R, category: language, aliases: [r programming, r language], match_name: false}
+  - {slug: sql, name: SQL, category: language}
+  # backend frameworks
+  - {slug: spring, name: Spring, category: framework, parent: java, aliases: [spring framework]}
+  - {slug: spring_boot, name: Spring Boot, category: framework, parent: spring, aliases: [springboot]}
+  - {slug: hibernate, name: Hibernate, category: framework, parent: java}
+  - {slug: jpa, name: JPA, category: framework, parent: java}
+  - {slug: micronaut, name: Micronaut, category: framework, parent: java}
+  - {slug: quarkus, name: Quarkus, category: framework, parent: java}
+  - {slug: nodejs, name: Node.js, category: framework, parent: javascript, aliases: [node.js, node js]}
+  - {slug: express, name: Express, category: framework, parent: nodejs, aliases: [express.js, expressjs]}
+  - {slug: nestjs, name: NestJS, category: framework, parent: nodejs}
+  - {slug: django, name: Django, category: framework, parent: python}
+  - {slug: fastapi, name: FastAPI, category: framework, parent: python}
+  - {slug: flask, name: Flask, category: framework, parent: python}
+  - {slug: rails, name: Ruby on Rails, category: framework, parent: ruby, aliases: [ruby on rails]}
+  # APIs and architecture
+  - {slug: rest_api, name: REST APIs, category: practice, aliases: [rest api, rest apis, restful]}
+  - {slug: grpc, name: gRPC, category: practice}
+  - {slug: graphql, name: GraphQL, category: practice}
+  - {slug: microservices, name: Microservices, category: practice, aliases: [micro services, microservice]}
+  - {slug: system_design, name: System design, category: practice, aliases: [distributed systems, scalable systems]}
+  - {slug: event_driven, name: Event-driven architecture, category: practice, aliases: [event driven, event-driven]}
+  # data stores and messaging
+  - {slug: postgresql, name: PostgreSQL, category: database, aliases: [postgres]}
+  - {slug: mysql, name: MySQL, category: database}
+  - {slug: oracle_db, name: Oracle Database, category: database, aliases: [oracle, pl/sql]}
+  - {slug: sql_server, name: SQL Server, category: database, aliases: [mssql]}
+  - {slug: mongodb, name: MongoDB, category: database, aliases: [mongo]}
+  - {slug: cassandra, name: Cassandra, category: database}
+  - {slug: dynamodb, name: DynamoDB, category: database}
+  - {slug: redis, name: Redis, category: database}
+  - {slug: elasticsearch, name: Elasticsearch, category: database, aliases: [opensearch, elastic search]}
+  - {slug: kafka, name: Kafka, category: messaging, aliases: [apache kafka]}
+  - {slug: rabbitmq, name: RabbitMQ, category: messaging}
+  # data engineering
+  - {slug: spark, name: Spark, category: data, aliases: [apache spark, pyspark]}
+  - {slug: airflow, name: Airflow, category: data, aliases: [apache airflow]}
+  - {slug: dbt, name: dbt, category: data}
+  - {slug: snowflake, name: Snowflake, category: data}
+  - {slug: bigquery, name: BigQuery, category: data}
+  - {slug: etl, name: ETL, category: data, aliases: [elt, data pipelines, data pipeline]}
+  # cloud and infrastructure
+  - {slug: aws, name: AWS, category: cloud, aliases: [amazon web services]}
+  - {slug: gcp, name: Google Cloud, category: cloud, aliases: [google cloud, google cloud platform]}
+  - {slug: azure, name: Azure, category: cloud, aliases: [microsoft azure]}
+  - {slug: kubernetes, name: Kubernetes, category: infrastructure, aliases: [k8s, eks, gke, aks]}
+  - {slug: docker, name: Docker, category: infrastructure, aliases: [containerization]}
+  - {slug: terraform, name: Terraform, category: infrastructure, aliases: [opentofu]}
+  - {slug: iac, name: Infrastructure as code, category: infrastructure, aliases: [infrastructure as code, cloudformation, pulumi]}
+  - {slug: ci_cd, name: CI/CD, category: infrastructure, aliases: [ci/cd, ci cd, continuous integration, jenkins, github actions, gitlab ci]}
+  - {slug: linux, name: Linux, category: infrastructure}
+  - {slug: observability, name: Observability, category: infrastructure, aliases: [prometheus, grafana, opentelemetry, datadog]}
+  # frontend and mobile
+  - {slug: react, name: React, category: frontend, parent: javascript, aliases: [react.js, reactjs]}
+  - {slug: nextjs, name: Next.js, category: frontend, parent: react, aliases: [next.js]}
+  - {slug: angular, name: Angular, category: frontend, parent: typescript}
+  - {slug: vue, name: Vue, category: frontend, parent: javascript, aliases: [vue.js, vuejs]}
+  - {slug: html_css, name: HTML and CSS, category: frontend, aliases: [html, css, html5, css3, tailwind]}
+  - {slug: ios, name: iOS, category: mobile}
+  - {slug: android, name: Android, category: mobile}
+  - {slug: react_native, name: React Native, category: mobile}
+  - {slug: flutter, name: Flutter, category: mobile}
+  # AI and ML
+  - {slug: llm, name: LLMs, category: ai, aliases: [llm, llms, large language models, large language model, genai, generative ai]}
+  - {slug: rag, name: RAG, category: ai, aliases: [retrieval augmented generation, retrieval-augmented generation]}
+  - {slug: llm_apis, name: LLM APIs, category: ai, aliases: [openai, anthropic, claude, gemini, ollama]}
+  - {slug: langchain, name: LangChain, category: ai, aliases: [langgraph, llamaindex]}
+  - {slug: ai_agents, name: AI agents, category: ai, aliases: [agentic, ai agents, ai agent, agentic ai, model context protocol]}
+  - {slug: embeddings, name: Embeddings, category: ai}
+  - {slug: vector_db, name: Vector databases, category: ai, aliases: [vector database, vector databases, pgvector, pinecone, weaviate, qdrant, faiss]}
+  - {slug: llm_evaluation, name: LLM evaluation, category: ai, aliases: [evals, llm evaluation, evaluation frameworks]}
+  - {slug: machine_learning, name: Machine learning, category: ai, aliases: [machine learning, ml]}
+  - {slug: deep_learning, name: Deep learning, category: ai, aliases: [deep learning, neural networks]}
+  - {slug: pytorch, name: PyTorch, category: ai}
+  - {slug: tensorflow, name: TensorFlow, category: ai, aliases: [keras]}
+  - {slug: mlops, name: MLOps, category: ai, aliases: [ml ops, model serving, kubeflow, mlflow]}
+  - {slug: statistics, name: Statistics, category: ai, aliases: [statistical modeling, statistical modelling]}
+  # testing and quality
+  - {slug: test_automation, name: Test automation, category: quality, aliases: [selenium, playwright, cypress, automation testing, test automation]}
+  - {slug: unit_testing, name: Unit testing, category: quality, aliases: [junit, mockito, pytest, jest, tdd]}
+  # security
+  - {slug: appsec, name: Application security, category: security, aliases: [application security, owasp, threat modeling, threat modelling]}
+  - {slug: oauth, name: OAuth and OIDC, category: security, aliases: [oidc, openid connect, jwt, keycloak]}
+  # leadership
+  - {slug: mentoring, name: Mentoring, category: leadership, aliases: [mentorship]}
+  - {slug: people_management, name: People management, category: leadership, aliases: [people management, people manager, direct reports, performance reviews]}
+  - {slug: hiring, name: Hiring, category: leadership, aliases: [hiring decisions, build the team, building teams, grow the team], match_name: false}
+  - {slug: product_analytics, name: Product analytics, category: practice, aliases: [a/b testing, experimentation, amplitude, mixpanel]}
+
+equivalences:
+  - [aws, gcp, 0.6]
+  - [aws, azure, 0.6]
+  - [azure, gcp, 0.6]
+  - [java, kotlin, 0.7]
+  - [java, scala, 0.5]
+  - [csharp, java, 0.5]
+  - [postgresql, mysql, 0.7]
+  - [kafka, rabbitmq, 0.6]
+  - [angular, react, 0.5]
+  - [react, vue, 0.6]
+  - [pytorch, tensorflow, 0.7]
+  - [django, fastapi, 0.6]
+  - [fastapi, flask, 0.7]
+  - [docker, kubernetes, 0.4]
+
+families:
+  - slug: backend_engineering
+    name: Backend Engineering
+    category: engineering
+    leadership: none
+    titles:
+      canonical: [backend engineer, backend developer, software engineer backend, server engineer]
+      synonym: [back end engineer, back end developer, backend software engineer, server side engineer, api engineer]
+      excluded: [sales engineer, support engineer, customer engineer, field engineer, value engineer, customer success engineer]
+    skills:
+      required: [rest_api, sql]
+      common: [java, go, python, kotlin, nodejs, microservices, postgresql, kafka, system_design]
+      optional: [docker, kubernetes, aws, grpc, redis]
+
+  - slug: java_backend
+    name: Java Backend
+    category: engineering
+    parent: backend_engineering
+    leadership: none
+    titles:
+      canonical: [java developer, java engineer, java backend engineer, java backend developer]
+      synonym: [java software engineer, software engineer java, java spring boot developer, java microservices developer, j2ee developer, backend engineer java]
+    skills:
+      required: [java, spring_boot]
+      common: [spring, hibernate, jpa, microservices, rest_api, sql, kafka]
+      optional: [kotlin, docker, kubernetes, aws]
+    exclusions:
+      - {pattern: javascript, kind: title_phrase}
+
+  - slug: full_stack
+    name: Full Stack Engineering
+    category: engineering
+    leadership: none
+    titles:
+      canonical: [full stack engineer, full stack developer, fullstack engineer, fullstack developer]
+      synonym: [full stack software engineer, fullstack software engineer, software engineer full stack]
+    skills:
+      required: [javascript, rest_api]
+      common: [typescript, react, nodejs, sql, html_css, java, python]
+      optional: [nextjs, angular, vue, docker, aws]
+
+  - slug: frontend
+    name: Frontend Engineering
+    category: engineering
+    leadership: none
+    titles:
+      canonical: [frontend engineer, frontend developer, ui engineer]
+      synonym: [front end engineer, front end developer, ui developer, react developer, react engineer, angular developer, web developer, javascript developer]
+    skills:
+      required: [javascript, html_css]
+      common: [typescript, react, angular, vue, nextjs]
+      optional: [graphql, unit_testing]
+
+  - slug: product_engineering
+    name: Product Engineering
+    category: engineering
+    parent: full_stack
+    leadership: none
+    titles:
+      canonical: [product engineer]
+      synonym: [software engineer product, product software engineer]
+    skills:
+      required: [javascript]
+      common: [typescript, react, nodejs, sql, product_analytics]
+      optional: [python, aws]
+
+  - slug: tech_lead
+    name: Technical Lead
+    category: engineering
+    leadership: optional
+    titles:
+      canonical: [tech lead, technical lead, lead engineer, lead software engineer]
+      synonym: [java lead, lead java developer, lead backend engineer, backend lead, lead developer, team lead engineering, engineering lead, associate technical lead, technical team lead, software engineering lead]
+    skills:
+      required: [system_design]
+      common: [mentoring, microservices, java, python, go, rest_api]
+      optional: [hiring, aws, kubernetes]
+
+  - slug: staff_principal
+    name: Staff / Principal Engineering
+    category: engineering
+    leadership: optional
+    titles:
+      canonical: [staff engineer, principal engineer, staff software engineer, principal software engineer]
+      synonym: [senior staff engineer, senior staff software engineer, distinguished engineer, member of technical staff, principal member of technical staff, staff backend engineer, principal backend engineer]
+    skills:
+      required: [system_design]
+      common: [microservices, mentoring, java, go, python, kubernetes]
+      optional: [aws, kafka]
+
+  - slug: mobile
+    name: Mobile Engineering
+    category: engineering
+    leadership: none
+    titles:
+      canonical: [ios engineer, android engineer, mobile engineer]
+      synonym: [ios developer, android developer, mobile developer, mobile application developer, react native developer, flutter developer]
+    skills:
+      required: []
+      common: [swift, kotlin, ios, android, react_native, flutter]
+      optional: []
+
+  - slug: engineering_manager
+    name: Engineering Manager
+    category: engineering_management
+    leadership: required
+    titles:
+      canonical: [engineering manager, software engineering manager, software development manager]
+      synonym: [manager software engineering, manager engineering, development manager, engineering team manager, senior engineering manager, sdm, technical engineering manager]
+    skills:
+      required: [people_management]
+      common: [hiring, mentoring, system_design]
+      optional: [java, python, aws]
+
+  - slug: eng_director
+    name: Director of Engineering
+    category: engineering_management
+    leadership: required
+    titles:
+      canonical: [director of engineering, head of engineering, engineering director]
+      synonym: [director engineering, director software engineering, senior director engineering, vp engineering, vice president engineering, vp of engineering, head of software engineering, head of platform engineering]
+    skills:
+      required: [people_management]
+      common: [hiring, system_design]
+      optional: []
+
+  - slug: ai_engineering
+    name: AI Engineering
+    category: data_ai
+    leadership: none
+    titles:
+      canonical: [ai engineer, applied ai engineer, genai engineer, generative ai engineer]
+      synonym: [ai software engineer, software engineer ai, agentic ai engineer, ai agent engineer, ai agents engineer, ai developer, gen ai engineer, ai application engineer, ai solutions engineer]
+    skills:
+      required: [python, llm]
+      common: [rag, llm_apis, ai_agents, langchain, embeddings, vector_db, llm_evaluation]
+      optional: [fastapi, docker, aws]
+
+  - slug: llm_engineering
+    name: LLM Engineering
+    category: data_ai
+    parent: ai_engineering
+    leadership: none
+    titles:
+      canonical: [llm engineer]
+      synonym: [prompt engineer, llm application engineer, llm software engineer, nlp engineer, conversational ai engineer]
+    skills:
+      required: [llm]
+      common: [embeddings, vector_db, rag, llm_apis, python, llm_evaluation]
+      optional: [langchain]
+
+  - slug: ai_platform
+    name: AI Platform Engineering
+    category: data_ai
+    parent: ai_engineering
+    leadership: none
+    titles:
+      canonical: [ai platform engineer, ml platform engineer]
+      synonym: [machine learning platform engineer, ai infrastructure engineer, ml infrastructure engineer, mlops engineer]
+    skills:
+      required: [kubernetes]
+      common: [mlops, python, docker, aws, gcp]
+      optional: [llm, terraform]
+
+  - slug: ml_engineering
+    name: Machine Learning Engineering
+    category: data_ai
+    leadership: none
+    titles:
+      canonical: [machine learning engineer, ml engineer]
+      synonym: [applied scientist, machine learning scientist, deep learning engineer, computer vision engineer, research engineer machine learning]
+    skills:
+      required: [python, machine_learning]
+      common: [pytorch, tensorflow, deep_learning, statistics, mlops]
+      optional: [spark, sql]
+
+  - slug: data_engineering
+    name: Data Engineering
+    category: data_ai
+    leadership: none
+    titles:
+      canonical: [data engineer, analytics engineer]
+      synonym: [big data engineer, data platform engineer, etl developer, etl engineer, data pipeline engineer]
+    skills:
+      required: [sql]
+      common: [spark, airflow, dbt, python, etl, snowflake, bigquery, kafka]
+      optional: [aws, gcp, scala]
+
+  - slug: data_science
+    name: Data Science
+    category: data_ai
+    leadership: none
+    titles:
+      canonical: [data scientist]
+      synonym: [data science engineer, decision scientist, data analyst, business analyst, analytics manager, product analyst]
+    skills:
+      required: [statistics]
+      common: [python, r_lang, sql, machine_learning]
+      optional: []
+
+  - slug: cloud_engineering
+    name: Cloud Engineering
+    category: infrastructure_cloud
+    leadership: none
+    titles:
+      canonical: [cloud engineer, cloud infrastructure engineer]
+      synonym: [aws engineer, azure engineer, gcp engineer, cloud developer, infrastructure engineer, cloud platform engineer]
+    skills:
+      required: []
+      common: [aws, gcp, azure, terraform, iac, kubernetes, linux]
+      optional: [docker, ci_cd]
+
+  - slug: devops_sre
+    name: DevOps / SRE
+    category: infrastructure_cloud
+    leadership: none
+    titles:
+      canonical: [devops engineer, site reliability engineer, platform engineer]
+      synonym: [sre, reliability engineer, build engineer, release engineer, devsecops engineer, production engineer, systems engineer]
+    skills:
+      required: []
+      common: [kubernetes, ci_cd, observability, terraform, docker, linux, aws]
+      optional: [go, python]
+
+  - slug: solutions_architect
+    name: Solutions Architecture
+    category: architecture
+    leadership: optional
+    titles:
+      canonical: [solutions architect, solution architect, cloud solutions architect]
+      synonym: [technical solutions architect, presales architect, cloud architect, solutions engineer]
+    skills:
+      required: []
+      common: [aws, azure, gcp, system_design]
+      optional: []
+
+  - slug: software_architect
+    name: Software Architecture
+    category: architecture
+    leadership: optional
+    titles:
+      canonical: [software architect, enterprise architect]
+      synonym: [technical architect, application architect, java architect, backend architect, systems architect, principal architect, lead architect]
+    skills:
+      required: [system_design]
+      common: [microservices, java, event_driven, aws]
+      optional: []
+
+  - slug: qa_sdet
+    name: QA / SDET
+    category: quality
+    leadership: none
+    titles:
+      canonical: [qa engineer, sdet, test automation engineer]
+      synonym: [quality assurance engineer, software engineer in test, software development engineer in test, test engineer, automation engineer, qa automation engineer, quality engineer, qa analyst, test lead]
+    skills:
+      required: [test_automation]
+      common: [unit_testing, java, python, javascript]
+      optional: [ci_cd]
+
+  - slug: security_engineering
+    name: Security Engineering
+    category: security
+    leadership: none
+    titles:
+      canonical: [security engineer, appsec engineer, application security engineer]
+      synonym: [product security engineer, cloud security engineer, information security engineer, cybersecurity engineer, security analyst, detection engineer, offensive security engineer, penetration tester]
+    skills:
+      required: [appsec]
+      common: [oauth, aws, linux, python]
+      optional: []

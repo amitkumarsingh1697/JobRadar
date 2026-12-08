@@ -6,6 +6,16 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.1 — Role families and skills of jobs (8 Dec 2026)
+
+### Added
+- Every job now records the role families it belongs to (for example Java backend, engineering manager or AI engineering) and the skills it asks for, each marked required, preferred or mentioned with the line it came from. The list of families and skills is a reviewed data file, `domain/taxonomy_v1.yaml`.
+- `jobradar roles classify "<title>"` shows how a title is classified; `jobradar roles stats` counts jobs per family.
+- `jobradar db upgrade` classifies existing jobs, and `jobradar db verify-v2` checks that every job was classified.
+
+### Not changed
+- Scores and eligibility still use the current rules until the new matching is shown to agree (M3.4).
+
 ## M2.5c — Shadow comparison of open jobs (8 Dec 2026)
 
 ### Added

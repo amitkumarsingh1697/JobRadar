@@ -5,6 +5,19 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.1 — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,599 passed**, 4 failed, 1 skipped | The 4 failures were in `test_migrations_v2.py`, which still expected head 0017b. Fixed the constant; the file then passed (11) |
+| pytest, `JR_MODE=saas` | **1,599 passed**, 4 failed, 1 skipped | Same 4 tests, same cause; after the fix the file passed (11) |
+| Totals after the fix | 1,603 passed, 1 skipped per mode | Full suites plus the re-run file |
+| New: `unit/test_taxonomy.py` | 35 tests | 70 labelled titles meet precision ≥ 0.92 and recall ≥ 0.85 (all 70 match); invalid taxonomies refused (10 cases); excluded titles; longer phrase wins; exact vs synonym confidence; skills fallback and no inferred leadership; family exclusions; skill sections, evidence, aliases; seniority (15 cases) |
+| New: `integration/test_taxonomy.py` | 4 tests | Seeded reference rows; collection writes families and skills with evidence; backfill and `verify-v2` Roles; `sync` only applies a newer version |
+| `alembic check` after 0017c; downgrade to 0017b and upgrade again | Pass | |
+| Rehearsal on the 20k synthetic instance | Pass | 0017b → 0017c, backfill 20,605 jobs in about 100 s, `verify-v2` Roles pass |
+
 ## M2.5c — 8 Dec 2026
 
 | Test | Result | Notes |
