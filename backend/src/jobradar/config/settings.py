@@ -65,6 +65,11 @@ class Settings(BaseSettings):
         description="Exports and reports are written here (git-ignored, owner-only files).",
     )
     auto_export: bool = True
+    fx_daily: bool | None = Field(
+        default=None,
+        description="Fetch ECB reference rates every working day (free, public). "
+        "Unset: on in SaaS, off in the personal edition (`jobradar fx refresh` on demand).",
+    )
     llm_base_url: str = Field(
         default="http://localhost:11434",
         description="Local Ollama server. From Docker use http://host.docker.internal:11434.",

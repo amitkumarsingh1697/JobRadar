@@ -35,6 +35,8 @@ export interface Job {
   india_eligibility: IndiaEligibility;
   location_tier: number | null;
   verification_state: string;
+  /** CANONICAL §3: discovered, open_unverified, open_verified, stale, removed_from_source, closed, expired … */
+  lifecycle_status?: string;
   /** Kept for older consumers; other_postings carries the details. */
   similar_ids: string[];
   application_status: AppStatus | null;
@@ -375,4 +377,43 @@ export interface GmailStatus {
   last_error: string | null;
   filters: { senders?: string[]; label?: string | null; lookback_days?: number } & Record<string, unknown>;
   pending_review: number;
+}
+
+export type SourceHealth = "unknown" | "ok" | "degraded" | "failing" | "recovered";
+export type Freshness = "fresh" | "stale" | "never";
+
+/** An employer's board on a provider (GET /admin/employer-sources). */
+export interface EmployerSource {
+  id: string;
+  employer: string;
+  employer_id: string;
+  provider: string;
+  board_token: string;
+  status: string;
+  permission_status: string;
+  health: SourceHealth;
+  refresh_minutes: number;
+  next_due_at: string | null;
+  last_attempt_at: string | null;
+  last_complete_success_at: string | null;
+  consecutive_failures: number;
+  last_job_count: number | null;
+  fresh: Freshness;
+}
+
+export interface ProviderHealth {
+  provider: string;
+  sources: number;
+  health: Partial<Record<SourceHealth, number>>;
+  fresh: number;
+  stale: number;
+  never: number;
+  failing: string[];
+  last_complete_success_at: string | null;
+}
+
+export interface SourceHealthSummary {
+  providers: ProviderHealth[];
+  runs_last_24h: Record<string, number>;
+  generated_at: string;
 }

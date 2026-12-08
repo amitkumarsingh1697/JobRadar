@@ -304,7 +304,8 @@ Release R0 (self-hosted v2 foundation) is in use on the Mac. Gate 1 closes when 
 | M2.4a | Done (§16): compensation per job (structured field, then posting text) with FX rates from the owner or the ECB daily file, USD equivalents with the rate kept, upgrade backfill and `verify-v2` check | 0017a (`job_compensation`, `fx_rate`) |
 | M2.4b | Done (§17): 249 countries and named regions, every posting location parsed, remote scope with evidence (G-1, G-2, restriction beats worldwide), visa and relocation, backfill and `verify-v2` check | 0017b |
 | M2.5a | Done (§19): admin APIs for employer sources, source runs and source health; refresh now, pause/resume/retire, refresh interval; SaaS operations admin-only | None |
-| M2.5b | Source-health page and freshness and lifecycle badges in the app; daily FX refresh with a stale-rate health event; shadow comparison of v1 and v2 open-job sets on the Mac for one week | None |
+| M2.5b | Done (§20): Sources tab (health, freshness, refresh now, pause/resume), job lifecycle badge, daily FX fetch with stale-rate events | None |
+| M2.5c | Shadow comparison of v1 and v2 open-job sets on the Mac for one week, then the Gate 2 review | None |
 
 Every migration step needs Amit's go before it runs on the Mac (decision card), as in M1.
 
@@ -555,4 +556,28 @@ Every migration step needs Amit's go before it runs on the Mac (decision card), 
 | C Security | Pass | SaaS role check on every Operations route (test), CSRF on writes, input bounds, audit on every write |
 | D Documentation | Pass | Status, traceability, test report, changelog, known issues |
 | E Operational | Pass | No migration; the Mac needs only pull and restart. The owner gains the new admin routes |
+
+## 20. M2.5b — Source health in the app, lifecycle badge, daily FX (no migration)
+
+| | |
+|---|---|
+| Objective | Operators see source health and freshness in the app; a job that may be gone says so; FX rates stay current without a person (PRD-SOURCE-*, CANONICAL §3, WF-FX, TC-SAL-08) |
+| Backlog items | EB-068 (Operations area, Sources view), EB-024 (FX schedule) |
+| Implemented | **Automation → Sources** (shown when `source_admin` is offered): a card per provider (sources, fresh/stale/never, failing and degraded counts, last full fetch), a filterable table of employer sources with health and freshness badges, last full fetch with its job count, refresh interval, and Refresh now / Pause / Resume. **Job detail** shows a lifecycle badge for jobs that may be gone: "Not recently confirmed" (stale), "Removed from the board", "Closed", "Expired", "Restricted"; open jobs show none. `JobView.lifecycle_status` is added (additive). **WF-FX:** the scheduler leader queues one `maintenance.fx_fetch` per working day after 15:30 UTC (key `fx:{date}`, never twice, also across restarts); the task fetches ECB rates, re-converts pay and records a `degraded` health event for provider `ecb` when the newest rate is over four days old, or `failure` when the fetch fails (then retries). `JR_FX_DAILY` (default: on in SaaS, off in the personal edition, where `jobradar fx refresh` stays on demand) |
+| Deviations | (1) The stale-rate and failure events reuse the `degraded` and `failure` kinds with provider `ecb` (no migration for a new kind). (2) The lifecycle badge reads `job.lifecycle_status` directly; lists still use v1 columns (KI-13). (3) The shadow comparison moves to M2.5c because it needs a week of Mac runs |
+| Files changed | `frontend/src/features/automation/{SourcesTab,AutomationPage}.tsx`, `frontend/src/features/discover/JobDetail.tsx`, `frontend/src/lib/{types,vocab}.ts`, `frontend/src/router.tsx`, built bundle; `application/{compensation,tasks,worker,runs,dto}.py`, `bootstrap.py`, `config/settings.py`; tests `integration/test_fx_daily.py` (3), `frontend/src/lib/lifecycle.test.ts` (3) |
+| Database changes | None |
+| API changes | Additive: `lifecycle_status` on job views |
+| Tests | Self-hosted 1,560 passed, 1 skipped; SaaS 1,560 passed, 1 skipped; frontend 25 passed; typecheck, lint, build |
+| Remaining | M2.5c shadow comparison and Gate 2 |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | FX queued once per working day after publication, stored, stale and failure events; Sources tab and lifecycle badge (typecheck, unit tests, build) |
+| B Quality | Pass | ruff, mypy strict, import contracts, eslint, tsc; both suites |
+| C Security | Pass | ECB is the existing free public source through SafeFetcher; Sources tab uses the admin-guarded API |
+| D Documentation | Pass | Status, changelog, test report, traceability |
+| E Operational | Pass | No migration; personal edition unchanged except the Sources tab and the badge; the daily FX stays off on the Mac unless `JR_FX_DAILY=true` |
 

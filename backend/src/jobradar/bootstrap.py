@@ -246,6 +246,9 @@ def build_services(settings: Settings | None = None) -> Services:
         with suppress(SQLAlchemyError):  # database down or mid-upgrade: doctor reports it
             ensure_owner(sessions)
 
+    compensation = CompensationService(sessions)
+    fx_daily = settings.fx_daily if settings.fx_daily is not None else not self_hosted
+    fx = FxService(sessions, fetch_ecb=lambda: _fetch_text(fetcher, ECB_DAILY_URL))
     ingestion = IngestionService(
         sessions, runs, adapters, fetcher, evaluation=evaluation,
         saas=not self_hosted, raw_ttl_days=settings.raw_payload_ttl_days,
@@ -283,6 +286,8 @@ def build_services(settings: Settings | None = None) -> Services:
             retention=retention,
             ingestion=ingestion,
             collect_due=not self_hosted,
+            fx=fx if fx_daily else None,
+            compensation=compensation,
         ),
         telegram=telegram,
         notifications=notifications,
@@ -296,9 +301,9 @@ def build_services(settings: Settings | None = None) -> Services:
         ),
         retention=retention,
         apply_assist=apply_assist,
-        compensation=CompensationService(sessions),
+        compensation=compensation,
         geo=GeoService(sessions),
-        fx=FxService(sessions, fetch_ecb=lambda: _fetch_text(fetcher, ECB_DAILY_URL)),
+        fx=fx,
     )
 
 

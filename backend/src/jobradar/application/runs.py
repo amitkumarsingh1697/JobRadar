@@ -1277,6 +1277,7 @@ def _job_view(j: Job, company: str, status: str | None = None) -> JobView:
         experience_max=None if j.experience_max is None else float(j.experience_max),
         seniority=j.seniority,
         employment_type=j.employment_type,
+        lifecycle_status=j.lifecycle_status,
     )
 
 

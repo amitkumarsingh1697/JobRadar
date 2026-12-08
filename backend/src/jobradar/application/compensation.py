@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import case, delete, exists, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -23,10 +24,12 @@ from jobradar.application.actor import Actor
 from jobradar.application.errors import ValidationFailedError
 from jobradar.domain import fx
 from jobradar.domain.compensation import Compensation, from_posting, to_usd
-from jobradar.infrastructure.db.models import FxRate, Job, JobCompensation
+from jobradar.infrastructure.db.models import FxRate, Job, JobCompensation, SourceHealthEvent
 from jobradar.infrastructure.db.session import transaction
 
 BACKFILL_BATCH = 500
+
+STALE_AFTER = timedelta(days=4)  # ECB skips weekends and TARGET holidays
 
 
 def _now() -> datetime:
@@ -168,6 +171,32 @@ class FxService:
             self._store(session, rates)
             audit.record(session, actor, "fx.refresh", "fx_rate", "ecb", rates=len(rates))
         return rates
+
+    def daily(
+        self, actor: Actor, compensation: CompensationService | None = None
+    ) -> dict[str, Any]:
+        """WF-FX: fetch today's ECB rates, re-convert pay, and flag a stale rate.
+
+        A failed fetch records a ``failure`` health event for provider ``ecb`` and raises
+        so the task retries; a newest ECB rate older than ``STALE_AFTER`` records a
+        ``degraded`` event (TC-SAL-08), so the operator sees conversions going old.
+        """
+        try:
+            rates = self.refresh(actor)
+        except ValidationFailedError as exc:
+            self._health("failure", {"error": str(exc)[:300]})
+            raise
+        reconverted = compensation.reconvert() if compensation is not None else 0
+        as_of = rates[0].as_of if rates else None
+        stale = as_of is None or _now().date() - as_of > STALE_AFTER
+        if stale:
+            self._health("degraded", {"reason": "stale_rate", "as_of": str(as_of)})
+        return {"rates": len(rates), "as_of": str(as_of), "reconverted": reconverted,
+                "stale": stale}  # fmt: skip
+
+    def _health(self, kind: str, detail: dict[str, Any]) -> None:
+        with transaction(self._sessions) as session:
+            session.add(SourceHealthEvent(provider_key="ecb", kind=kind, detail=detail))
 
     def latest(self) -> list[fx.Rate]:
         with self._sessions() as session:

@@ -13,12 +13,16 @@ import { Switch } from "@/components/ui/switch";
 import { api, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dateTime, duration, relativeTime } from "@/lib/format";
-import { keys, useRuns, useSchedules } from "@/lib/queries";
+import { keys, useCapabilities, useRuns, useSchedules } from "@/lib/queries";
 import type { Run, Schedule } from "@/lib/types";
 import { cronWords, RUN_STATUS_TONE, SCHEDULE_KIND_LABEL, sourceLabel, TRIGGER_LABEL } from "@/lib/vocab";
 import { ScheduleSheet } from "./ScheduleSheet";
+import { SourcesTab } from "./SourcesTab";
 
-function Tabs({ runs }: { runs: boolean }) {
+type Tab = "searches" | "runs" | "sources";
+
+function Tabs({ current }: { current: Tab }) {
+  const caps = useCapabilities();
   const tab = (to: string, label: string, active: boolean) => (
     <Link
       to={to}
@@ -30,8 +34,9 @@ function Tabs({ runs }: { runs: boolean }) {
   );
   return (
     <div className="flex gap-5 border-b border-border bg-surface-1 px-4 md:px-6">
-      {tab("/automation", "Searches", !runs)}
-      {tab("/automation/runs", "Run history", runs)}
+      {tab("/automation", "Searches", current === "searches")}
+      {tab("/automation/runs", "Run history", current === "runs")}
+      {caps.has("source_admin") && tab("/automation/sources", "Sources", current === "sources")}
     </div>
   );
 }
@@ -283,11 +288,12 @@ function History() {
 }
 
 export function AutomationPage() {
-  const runs = useLocation().pathname.startsWith("/automation/runs");
+  const path = useLocation().pathname;
+  const current: Tab = path.startsWith("/automation/runs") ? "runs" : path.startsWith("/automation/sources") ? "sources" : "searches";
   return (
     <div>
-      <Tabs runs={runs} />
-      {runs ? <History /> : <Searches />}
+      <Tabs current={current} />
+      {current === "runs" ? <History /> : current === "sources" ? <SourcesTab /> : <Searches />}
     </div>
   );
 }

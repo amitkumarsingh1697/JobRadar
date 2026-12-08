@@ -206,6 +206,16 @@ class TaskQueue:
                 row.attempts, row.max_attempts,
             )  # fmt: skip
 
+    def seen(self, idempotency_key: str) -> bool:
+        """True if any task, finished or not, was ever queued with this key."""
+        with self._sessions() as session:
+            return (
+                session.scalar(
+                    select(Task.id).where(Task.idempotency_key == idempotency_key).limit(1)
+                )
+                is not None
+            )
+
     def heartbeat(self, ids: Sequence[uuid.UUID], worker: str) -> int:
         """Renew the leases this worker holds. Returns how many it still holds."""
         if not ids:

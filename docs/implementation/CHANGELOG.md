@@ -4,6 +4,14 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+
+## M2.5b — Source health in the app, lifecycle badge, daily FX (8 Dec 2026)
+
+### Added
+- Automation → Sources: every company board with its health ("Healthy", "Degraded", "Failing") and freshness ("Fresh", "Stale"), when it was last fetched in full, and Refresh now, Pause and Resume.
+- A job that may no longer be open says so on its page: "Not recently confirmed", "Removed from the board", "Closed" or "Expired".
+- SaaS fetches the ECB exchange rates every working day and flags rates older than four days. The personal edition keeps `jobradar fx refresh` on demand; set `JR_FX_DAILY=true` to fetch daily.
+
 ## M2.5a — Source administration APIs (8 Dec 2026)
 
 ### Added
