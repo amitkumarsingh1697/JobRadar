@@ -63,6 +63,7 @@ class UpgradeChecks:
                 self._locations(conn),
                 self._roles(conn),
                 self._career(conn),
+                self._search_prefs(conn),
             ]
         return checks
 
@@ -294,6 +295,27 @@ class UpgradeChecks:
                 "(run `jobradar db upgrade` again)",
             )  # fmt: skip
         return UpgradeCheck("Career profile", PASS, f"{skills} skills on career profiles")
+
+    def _search_prefs(self, conn: Connection) -> UpgradeCheck:
+        """0018c: every user with a preferences document has search settings."""
+        has = conn.scalar(text("SELECT to_regclass('user_search_preference') IS NOT NULL"))
+        if not has:
+            return UpgradeCheck("Preferences", NOT_YET, "arrives with migration 0018c")
+        missing, places = conn.execute(
+            text(
+                "SELECT (SELECT count(*) FROM preference_revision p WHERE p.is_current AND "
+                "p.user_id IS NOT NULL AND NOT EXISTS "
+                "(SELECT 1 FROM user_search_preference s WHERE s.user_id = p.user_id)), "
+                "(SELECT count(*) FROM user_location_preference)"
+            )
+        ).one()
+        if missing:
+            return UpgradeCheck(
+                "Preferences", FAIL,
+                f"{missing} user(s) have a preferences document but no search settings "
+                "(run `jobradar db upgrade` again)",
+            )  # fmt: skip
+        return UpgradeCheck("Preferences", PASS, f"{places} preferred locations")
 
     def _schema(self, conn: Connection) -> UpgradeCheck:
         current = conn.scalar(text("SELECT version_num FROM alembic_version"))

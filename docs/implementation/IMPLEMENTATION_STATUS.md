@@ -756,7 +756,7 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | Database changes | None (`candidate_role` came with 0018b) |
 | API changes | New routes only |
 | Tests | Self-hosted 1,689 passed, 1 skipped; SaaS 1,689 passed, 1 skipped |
-| Remaining | M3.3c preferences split (0018c); web screens for resume, profile and roles; M3.4 matching |
+| Remaining | Web screens for resume, profile and roles; M3.4 matching |
 
 ### Gate status
 
@@ -768,3 +768,26 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | D Documentation | Pass | Status, changelog, test report, traceability |
 | E Operational | Pass | No migration; code-only deploy |
 
+## 29. M3.3c — Where and how you search (migration 0018c)
+
+| | |
+|---|---|
+| Objective | Move the parts of the preferences document that the per-user matcher filters on into per-user tables: preferred countries and cities with priority and arrangement, search settings (remote mode, salary floor in any currency, job types, minimum relevance, maximum job age), and followed or excluded employers (DATA_MODEL §4; PRD-PREF-001..005; API-PREF-01..03, 06..08, 10) |
+| Backlog items | EB-038 (preferences part) |
+| Implemented | Migration 0018c: `user_location_preference` (country FK, optional city, priority 1–3, enabled, arrangements ⊆ remote/hybrid/onsite, relocation, sponsorship and work authorization yes/no/unknown; one row per country and city, city case ignored), `user_search_preference` (one row per user; salary floor needs amount, currency and period together), `user_employer_preference` (follow or exclude); row-level security on all three. `application/search_prefs.py` `SearchPreferenceService`: read all, supported countries, replace locations (at most 30; refused lists change nothing), patch search settings (every field validated), follow/exclude/clear an employer. `db upgrade` copies once from the current preferences document: India with Noida and Gurugram at priority 1 and the rest of NCR at priority 2, the INR floor as a yearly floor (base when fixed pay is preferred), the exclusion age as the maximum job age; in the personal edition, blocked companies become excluded and priority companies followed. `verify-v2` adds a Preferences check. API: `GET /preferences` also returns `locations`, `search` and `employers` (additive); `PUT /preferences/locations`, `PATCH /preferences/search`, `GET /preferences/employers`, `PUT/DELETE /preferences/employers/{employer_id}`, `GET /countries` (capability `preferences`). CLI `jobradar prefs where`, `prefs location`, `prefs search`, `prefs employer` |
+| Deviations | (1) Today's scoring still reads the preferences document; the new tables are read by the per-user matcher in M3.4, so nothing visible changes yet. (2) API-PREF-01's "notifications" and "advanced" parts stay in the document until M5 and M3.4. (3) In SaaS the shared company registry's statuses are not copied into a user's employer choices. (4) Rescoring on change (`match.user_rescore`) comes with M3.4 |
+| Files changed | `migrations/versions/20261210_0018c_user_preferences.py`, `infrastructure/db/models.py`, `application/search_prefs.py`, `application/upgrade_checks.py`, `application/capabilities.py`, `bootstrap.py`, `interfaces/api/app.py`, `interfaces/cli/main.py`; tests `unit/test_search_prefs.py` (11), `integration/test_search_prefs.py` (6), `integration/test_cli.py` (+1), `integration/test_cross_tenant.py` (+1), `integration/test_migrations_v2.py` (head) |
+| Database changes | Three new tables (expand only); downgrade drops them |
+| API changes | New routes; one additive change to `GET /preferences` |
+| Tests | Self-hosted 1,708 passed, 1 skipped; SaaS 1,708 passed, 1 skipped |
+| Remaining | Web screens for resume, profile, roles and preferences; M3.4 matching |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | One-time copy, replace locations, search settings, employer choices, CLI and API flows |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | RLS on the three tables; per-user rows on the owner connection and through the cross-tenant API test; every input bounded |
+| D Documentation | Pass | Status, changelog, test report, traceability, runbook |
+| E Operational | Pending | Mac upgrade 0017c → 0018c needs Amit's go (backup, `db upgrade`, `verify-v2`) |

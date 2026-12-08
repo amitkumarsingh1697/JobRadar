@@ -6,6 +6,15 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.3c — Where and how you search (8 Dec 2026)
+
+### Added
+- Your preferred countries and cities, each with a priority and whether remote, hybrid or on-site work suits you there. `jobradar prefs where` shows them; `prefs location IN --city Pune --priority 2` adds or changes one.
+- Search settings of your own: remote mode, a salary floor in any currency, job types, minimum relevance and maximum job age (`prefs search min_relevance 60`).
+- Follow or exclude an employer for your own search (`prefs employer "Acme" follow`).
+- The same through the web API (`/api/v1/preferences/locations`, `/search`, `/employers`, `/countries`).
+- On upgrade, these are copied once from your current preferences, so nothing changes for matching.
+
 ## M3.3b — Role families for your profile (8 Dec 2026)
 
 ### Added

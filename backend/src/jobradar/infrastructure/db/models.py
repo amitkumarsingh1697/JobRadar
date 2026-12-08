@@ -82,6 +82,9 @@ USER_OWNED: frozenset[str] = frozenset(
         "candidate_certification",
         "candidate_project",
         "candidate_role",
+        "user_location_preference",
+        "user_search_preference",
+        "user_employer_preference",
     }
 )
 
@@ -2346,3 +2349,75 @@ class CandidateRole(Base):
         Index("ix_candidate_role_approved", "role_family_id",
               postgresql_where=text("state = 'approved'")),
     )  # fmt: skip
+
+
+# --------------------------------------------------------- user preferences (0018c)
+
+
+class UserLocationPreference(Base):
+    """A country (or city) the user wants work in (DATA_MODEL §4, PRD-PREF-001)."""
+
+    __tablename__ = "user_location_preference"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    country_code: Mapped[str] = mapped_column(CHAR(2), ForeignKey("country.code"))
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    priority: Mapped[int] = mapped_column(SmallInteger, server_default="1")
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    arrangements: Mapped[list[str]] = mapped_column(
+        server_default=text("'{remote,hybrid,onsite}'::text[]")
+    )
+    willing_to_relocate: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    needs_sponsorship: Mapped[str] = mapped_column(Text, server_default="unknown")
+    work_authorized: Mapped[str] = mapped_column(Text, server_default="unknown")
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("priority BETWEEN 1 AND 3", name="priority"),
+        CheckConstraint("arrangements <@ ARRAY['remote','hybrid','onsite']::text[] "
+                        "AND cardinality(arrangements) > 0", name="arrangements"),
+        CheckConstraint("needs_sponsorship IN ('yes','no','unknown')", name="needs_sponsorship"),
+        CheckConstraint("work_authorized IN ('yes','no','unknown')", name="work_authorized"),
+        Index("ux_user_location_preference_place", "user_id", "country_code",
+              text("lower(coalesce(city, ''))"), unique=True),
+        Index("ix_user_location_preference_country", "country_code",
+              postgresql_where=text("enabled")),
+    )  # fmt: skip
+
+
+class UserSearchPreference(Base):
+    """How the user searches: remote mode, salary floor, job types (PRD-PREF-002..004)."""
+
+    __tablename__ = "user_search_preference"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    remote_mode: Mapped[str] = mapped_column(Text, server_default="any")
+    excluded_locations: Mapped[list[str]] = mapped_column(server_default=text("'{}'::text[]"))
+    timezone_window: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
+    salary_floor_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    salary_floor_currency: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
+    salary_floor_period: Mapped[str | None] = mapped_column(Text, nullable=True)
+    salary_floor_component: Mapped[str] = mapped_column(Text, server_default="base")
+    include_undisclosed_salary: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    employment_types: Mapped[list[str]] = mapped_column(
+        server_default=text("'{full_time}'::text[]")
+    )
+    min_relevance: Mapped[int] = mapped_column(SmallInteger, server_default="50")
+    freshness_max_days: Mapped[int] = mapped_column(SmallInteger, server_default="30")
+    updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())
+
+
+class UserEmployerPreference(Base):
+    """Follow or exclude an employer (PRD-PREF-005)."""
+
+    __tablename__ = "user_employer_preference"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    employer_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("employer.id", ondelete="CASCADE"), primary_key=True
+    )
+    preference: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (CheckConstraint("preference IN ('follow','exclude')", name="preference"),)

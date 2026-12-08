@@ -194,6 +194,12 @@ def db_upgrade(
     imported = services().career.backfill_from_preferences()
     if imported:
         typer.echo(f"Put {imported} skills from your preferences on your career profile.")
+    split = services().search_prefs.backfill_from_preferences()
+    if split.search:
+        typer.echo(
+            f"Copied your search settings, {split.locations} locations and "
+            f"{split.employers} employer choices out of your preferences."
+        )
     typer.echo("Database is at the latest migration; sources synced.")
 
 
@@ -658,6 +664,95 @@ def prefs_set(path: str, value: str) -> None:
 def prefs_history(limit: int = 20) -> None:
     for v in services().preferences.history(limit):
         typer.echo(f"r{v.revision:<4} {_dt(v.created_at)} {v.created_by or '':<9} {v.note or ''}")
+
+
+@prefs_app.command("where")
+def prefs_where() -> None:
+    """Where you search: locations, search settings, followed and excluded employers."""
+    prefs = services().search_prefs.all()
+    if not prefs["locations"]:
+        typer.echo("No locations yet: `jobradar prefs location IN --city Noida`.")
+    for p in prefs["locations"]:
+        place = f"{p['city']}, {p['country_code']}" if p["city"] else p["country_code"]
+        state = "" if p["enabled"] else " (off)"
+        typer.echo(f"P{p['priority']} {place:<28} {'/'.join(p['arrangements'])}{state}")
+    search = prefs["search"]
+    if search:
+        floor = "set" if search["salary_floor_amount"] is not None else "none"
+        kinds = ", ".join(search["employment_types"])
+        typer.echo(
+            f"Remote: {search['remote_mode']}; salary floor: {floor} "
+            f"({search['salary_floor_component']}); types: {kinds}; "
+            f"min relevance {search['min_relevance']}; "
+            f"jobs up to {search['freshness_max_days']} days old"
+        )
+    for e in prefs["employers"]:
+        typer.echo(f"{e['preference']:<8} {e['name']}")
+
+
+@prefs_app.command("location")
+def prefs_location(
+    country: Annotated[str, typer.Argument(help="Two-letter country code, e.g. IN")],
+    city: Annotated[str | None, typer.Option(help="Leave out for the whole country")] = None,
+    priority: Annotated[int, typer.Option(min=1, max=3)] = 1,
+    arrangements: Annotated[
+        str, typer.Option(help="remote,hybrid,onsite")
+    ] = "remote,hybrid,onsite",
+    remove: Annotated[bool, typer.Option("--remove", help="Remove this place")] = False,
+) -> None:
+    """Add, change or remove one preferred location."""
+    svc = services().search_prefs
+    keep = [{k: v for k, v in p.items() if k != "id"} for p in svc.all()["locations"]]
+    key = (country.upper(), (city or "").casefold())
+    keep = [p for p in keep if (p["country_code"], (p["city"] or "").casefold()) != key]
+    if not remove:
+        kinds = [a.strip() for a in arrangements.split(",") if a.strip()]
+        keep.append(
+            {"country_code": country, "city": city, "priority": priority, "arrangements": kinds}
+        )
+    try:
+        rows = svc.put_locations(ACTOR, keep)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"{len(rows)} preferred locations.")
+
+
+@prefs_app.command("search")
+def prefs_search(
+    field: str,
+    value: Annotated[str, typer.Argument(help='JSON, e.g. 60, true, "remote_only", ["full_time"]')],
+) -> None:
+    """Change one search setting, e.g. `jobradar prefs search min_relevance 60`."""
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        parsed = value  # a bare word such as remote_only
+    try:
+        services().search_prefs.patch_search(ACTOR, {field: parsed})
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"Updated {field}.")
+
+
+@prefs_app.command("employer")
+def prefs_employer(
+    employer: Annotated[str, typer.Argument(help="Employer name or id")],
+    choice: Annotated[str, typer.Argument(help="follow, exclude or clear")],
+) -> None:
+    """Follow or exclude an employer for your own search, or clear the choice."""
+    svc = services().search_prefs
+    try:
+        eid = svc.employer_id_for(employer)
+        if choice == "clear":
+            svc.clear_employer(ACTOR, eid)
+        else:
+            svc.set_employer(ACTOR, eid, choice)
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(f"{employer}: {choice}.")
 
 
 # ---------------------------------------------------------------- export

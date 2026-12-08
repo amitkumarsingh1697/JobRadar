@@ -265,3 +265,23 @@ def test_saas_mode_is_refused_by_config_check_and_api(monkeypatch: pytest.Monkey
         config.get_settings.cache_clear()
     assert check.exit_code == 1 and "JR_MODE: SaaS mode is not available yet" in check.output
     assert api.exit_code == 2 and "Not starting" in api.output
+
+
+@pytest.mark.personal
+def test_prefs_where_location_search_employer(cli: None) -> None:
+    out = invoke("prefs", "where")
+    assert "No locations yet" in out
+    assert "1 preferred locations" in invoke("prefs", "location", "IN")
+    invoke("prefs", "location", "IN", "--city", "Pune", "--priority", "2",
+           "--arrangements", "hybrid,onsite")  # fmt: skip
+    invoke("prefs", "search", "min_relevance", "65")
+    invoke("prefs", "search", "remote_mode", "remote_preferred")
+    out = invoke("prefs", "where")
+    assert "P2 Pune, IN" in out and "hybrid/onsite" in out and "min relevance 65" in out
+    assert "salary floor" in out and "remote_preferred" in out
+    out = invoke("prefs", "location", "IN", "--city", "pune", "--remove")
+    assert "1 preferred locations" in out
+    bad = runner.invoke(app, ["prefs", "search", "min_relevance", "500"])
+    assert bad.exit_code != 0
+    bad = runner.invoke(app, ["prefs", "employer", "Nobody Inc", "follow"])
+    assert bad.exit_code != 0
