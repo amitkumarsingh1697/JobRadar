@@ -84,6 +84,13 @@ LABELLED: list[tuple[str, set[str]]] = [
     ("Software Engineer", set()),
     ("Senior Software Engineer", set()),
     ("Mechanical Engineer", set()),
+    # From the Mac's real postings (8 Dec 2026), wrong in taxonomy v1.
+    ("Internal Audit Intern", set()),
+    ("New Business Enterprise Account Executive (Public Sector)", set()),
+    ("People Systems Engineer", set()),
+    ("Java Backend Engineer", {"java_backend", "backend_engineering"}),
+    ("Senior Security Engineer, Network & Zero Trust", {"security_engineering"}),
+    ("Staff+ Software Engineer, Inference Velocity", {"staff_principal"}),
 ]
 
 
@@ -105,7 +112,7 @@ def test_labelled_titles_meet_the_accuracy_targets() -> None:
 
 def test_release_taxonomy_is_valid_and_covers_the_owner_families() -> None:
     tax = T.load()
-    assert tax.version == 1
+    assert tax.version == 2
     # DEC-04.1: full-stack, EM, staff/principal, AI/ML and agentic-AI families exist.
     for slug in ("full_stack", "engineering_manager", "staff_principal", "ai_engineering",
                  "llm_engineering", "ml_engineering", "java_backend", "tech_lead"):  # fmt: skip
@@ -210,6 +217,27 @@ def test_skills_fallback_only_when_the_title_names_no_family() -> None:
     assert "engineering_manager" not in families
     # A title that names a family ignores the skills.
     assert {m.family for m in T.classify("Data Engineer", skills)} == {"data_engineering"}
+
+
+def test_skills_never_classify_non_engineering_titles_or_levels() -> None:
+    desc = (
+        "Requirements:\nPython, LLMs, RAG, LangChain, embeddings, AWS, Kubernetes, Terraform\n"
+        "System design and microservices, mentoring"
+    )
+    for title in ("Internal Audit Intern", "Account Executive", "Senior Recruiter"):
+        assert T.classify(title, T.extract_skills(title, desc)) == []
+    families = {
+        m.family for m in T.classify("Software Engineer, Payin", T.extract_skills("x", desc))
+    }
+    assert families
+    assert families.isdisjoint(
+        {"tech_lead", "staff_principal", "software_architect", "solutions_architect",
+         "engineering_manager"}
+    )  # fmt: skip
+    # At most two families from a skills list (each may bring its parent).
+    tax = T.load()
+    leaves = {f for f in families if not any(f in tax.ancestors(o) for o in families)}
+    assert len(leaves) <= T.SKILLS_FALLBACK_MAX
 
 
 def test_family_exclusion_drops_the_family() -> None:

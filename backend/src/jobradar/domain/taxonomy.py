@@ -88,6 +88,7 @@ class Family:
     titles: tuple[Title, ...]
     skills: dict[str, str]  # skill slug -> importance
     exclusions: tuple[tuple[str, str], ...]  # (pattern, kind)
+    title_only: bool = False  # never inferred from a skills list (seniority/role levels)
 
     @property
     def id(self) -> uuid.UUID:
@@ -204,6 +205,7 @@ def parse(document: dict[str, Any]) -> Taxonomy:
             titles=titles,
             skills=fam_skills,
             exclusions=exclusions,
+            title_only=bool(raw.get("title_only", False)),
         )
     for family in families.values():
         if family.parent is not None and family.parent not in families:
@@ -349,6 +351,22 @@ def extract_skills(
 
 # --------------------------------------------------------------------------- titles
 
+SKILLS_FALLBACK_MAX = 2
+_ENGINEERING_WORDS = frozenset(
+    {"engineer", "engineering", "developer", "programmer", "software", "sde", "swe", "devops",
+     "sre", "coder", "technologist"}
+)  # fmt: skip
+_NON_ENGINEERING = re.compile(
+    r"\b(sales|account executive|account manager|recruit\w*|talent|audit\w*|accountant|"
+    r"marketing|people|hr|human resources|customer success|support|legal|finance|"
+    r"business development|partnerships?)\b"
+)
+
+
+def _engineering_title(words: tuple[str, ...]) -> bool:
+    """Only a software-engineering title may be classified from its skills list."""
+    return bool(_ENGINEERING_WORDS & set(words)) and not _NON_ENGINEERING.search(" ".join(words))
+
 
 def _find(words: tuple[str, ...], phrase: tuple[str, ...]) -> int:
     n = len(phrase)
@@ -400,20 +418,24 @@ def classify(
         current = best.get(t.family)
         if current is None or conf > current.confidence:
             best[t.family] = Mapping(t.family, conf, method, t, t.title)
-    if not best and skills:
+    if not best and skills and _engineering_title(words):
         have = {h.skill for h in skills if h.importance != "mentioned"} or {h.skill for h in skills}
+        scored: list[tuple[int, str, list[str]]] = []
         for family in tax.families.values():
             if not family.required and not family.common:
                 continue
-            if family.leadership == "required":
-                continue  # leadership is never inferred from a skills list
+            if family.leadership == "required" or family.title_only:
+                continue  # levels and leadership are never inferred from a skills list
             if not family.required <= have:
                 continue
             common = family.common & have
             needed = 1 if family.required else 3
             if len(common) >= needed:
                 hit = sorted(family.required | common)
-                best[family.slug] = Mapping(family.slug, 0.6, "skills", None, ", ".join(hit))
+                scored.append((len(hit), family.slug, hit))
+        # The best two families only: a long skills list is not five different jobs.
+        for _, slug, hit in sorted(scored, key=lambda x: (-x[0], x[1]))[:SKILLS_FALLBACK_MAX]:
+            best[slug] = Mapping(slug, 0.6, "skills", None, ", ".join(hit))
     # Families whose exclusions the title names are dropped.
     folded = fold(title)
     for slug in list(best):
