@@ -791,3 +791,36 @@ Self-hosted keeps v1 evaluation until M3.4's shadow comparison shows the new mat
 | C Security | Pass | RLS on the three tables; per-user rows on the owner connection and through the cross-tenant API test; every input bounded |
 | D Documentation | Pass | Status, changelog, test report, traceability, runbook |
 | E Operational | Pending | Mac upgrade 0017c → 0018c needs Amit's go (backup, `db upgrade`, `verify-v2`) |
+
+## 30. M3.4a — Matching engine (no migration)
+
+M3.4 is split so each step can be checked before the next (plan; EB-036):
+
+| Step | Content | Migration |
+|---|---|---|
+| M3.4a | Pure engine: eligibility rules, relevance components with coverage, preference fit, rank, band, confidence, salary status, template explanations | None |
+| M3.4b | Matching service on the stored facts; results kept as score history beside the v1 scores (shadow), `jobradar match` CLI and a comparison report | 0018d (`job_match_score`, explanation columns) |
+| M3.4c | Triggers: new jobs per batch with candidate selection, rescoring on profile, role and preference changes (debounced tasks) | None planned |
+| M3.4d | Switch the owner's views to the new matches once the comparison is reviewed; needs Amit's go because it changes what he sees | None planned |
+
+| | |
+|---|---|
+| Objective | The matching of JOB_MATCHING_ENGINE §1–§6 as pure functions, so the rules can be tested without a database (PRD-MATCH-002..004, 006..008) |
+| Backlog items | EB-036 (engine part) |
+| Implemented | `domain/matching.py`: inputs `Candidate` (skills with tier, last use and whether usable; approved families with priority, seniority range and excluded titles; rejected families; seniority, experience, leadership), `Wants` (places with priority, arrangements, relocation and sponsorship; remote mode; excluded places; salary floor; employment types; freshness; followed and excluded employers) and `Posting` (skills by importance, family mappings, experience, type, lifecycle, offices, arrangement, remote scope, visa, pay). **Eligibility**: location/remote scope, authorization, seniority (≥ 2 levels outside fails), employment type, exclusions (employer, title, place), lifecycle, freshness; any fail → ineligible, location unknown → unknown, authorization unknown → likely eligible; missing data never fails. **Relevance** (version `m2.0`): core skills (required 1.0, preferred 0.4, mentioned 0.15; child skill counts for its parent; equivalents capped at 0.7; skills last used over 5 years ago 0.6; unconfirmed resume skills 0.5), role alignment (approved 1.0, related 0.7, skills-only 0.5, rejected 0.2), seniority and years, technical depth (architecture and practice skills), leadership (only when the family or posting asks); coverage-aware mean, low evidence below 60 %. **Preference fit**: location priority 40 %, arrangement 25 %, salary 25 % (SALARY_INTELLIGENCE §6 statuses; undisclosed neutral), employer 10 %. **Rank** = 0.75 × relevance pulled toward 50 by missing evidence + 0.25 × fit. Explanations are template keys with facts (`render`) |
+| Deviations | (1) `domain` and `education_certs` are always unknown: postings have no extracted domain or degree yet, so they are excluded rather than scored 0. (2) Seniority uses one scale across ladders (lead 3.5, manager = staff) for distances. (3) A user with no location rows gets location "unknown", not ineligible. (4) No golden-set calibration yet (§9): weights are the spec's hypotheses; the comparison with v1 in M3.4b is the first check |
+| Files changed | `domain/matching.py`; tests `unit/test_matching.py` (48) |
+| Database changes | None |
+| API changes | None |
+| Tests | Unit suite 997 passed (48 new); integration suites run in CI only (no database code changed) |
+| Remaining | M3.4b–d |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | 17 eligibility cases, relevance components, salary statuses, fit, explanations |
+| B Quality | Pass | ruff, mypy strict, import contracts |
+| C Security | Pass | Pure code; no new inputs |
+| D Documentation | Pass | Status, changelog, test report, traceability |
+| E Operational | Pass | Nothing to deploy beyond code; nothing visible changes |

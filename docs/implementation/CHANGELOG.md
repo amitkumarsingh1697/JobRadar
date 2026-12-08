@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.4a — Matching engine (8 Dec 2026)
+
+### Added
+- The rules for per-user matching, not yet used: whether you can apply (location, remote scope, sponsorship, seniority, job type, your exclusions, open and recent), how well the requirements meet your profile, how well the job fits what you want, and the reasons behind each, kept apart. Nothing you see changes yet.
+
 ## M3.3c — Where and how you search (8 Dec 2026)
 
 ### Added
