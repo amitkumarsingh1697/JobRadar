@@ -43,7 +43,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
         <div className="grid gap-6 sm:grid-cols-2">
           <div className="space-y-5">
             <Rows title="General" rows={GENERAL} />
-            <Rows title="Discover" rows={DISCOVER} />
+            <Rows title="Jobs" rows={DISCOVER} />
           </div>
           <Rows title="Go to" rows={nav} />
         </div>

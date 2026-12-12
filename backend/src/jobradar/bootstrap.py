@@ -42,6 +42,7 @@ from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
 from jobradar.application.resumes import PERSONAL_LIMITS, SAAS_LIMITS, ResumeService
 from jobradar.application.retention import RetentionService
+from jobradar.application.review import ReviewService
 from jobradar.application.roles import RoleService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import ScheduleService
@@ -111,6 +112,7 @@ class Services:
     matching: MatchService
     search: SearchService
     feed: FeedService
+    review: ReviewService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -341,6 +343,9 @@ def build_services(settings: Settings | None = None) -> Services:
         matching=matching,
         search=search,
         feed=FeedService(sessions, search),
+        review=ReviewService(
+            sessions, personal=self_hosted, unclear_jobs=lambda: runs.job_counts().review
+        ),
         fx=fx,
     )
 

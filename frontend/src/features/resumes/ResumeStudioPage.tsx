@@ -71,7 +71,7 @@ function TailorPanel() {
       <div className="space-y-4 p-4">
         {options.length === 0 ? (
           <p className="text-sm text-muted">
-            Save a job in <Link to="/jobs" className="text-accent hover:underline">Discover</Link> to tailor documents for it here, or use the Application tab on any job.
+            Save a job in <Link to="/jobs" className="text-accent hover:underline">Jobs</Link> to tailor documents for it here, or use the Application tab on any job.
           </p>
         ) : (
           <div>
@@ -118,7 +118,7 @@ function ResumeStudio() {
   return (
     <div className="mx-auto max-w-[1440px] space-y-5 p-4 md:p-6">
       <div>
-        <h1 className="text-xl font-semibold">Resume Studio</h1>
+        <h1 className="text-xl font-semibold">Tailored documents</h1>
         <p className="mt-0.5 text-sm text-muted">Resumes and cover letters tailored per job, built only from claims you approved.</p>
       </div>
       <div className="grid gap-5 lg:grid-cols-12">

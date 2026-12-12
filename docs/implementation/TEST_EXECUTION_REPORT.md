@@ -5,6 +5,18 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M4.5b, M4.5c, M4.6a — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator; frontend tsc, lint, vitest (22), build | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,872 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,872 passed**, 1 skipped | |
+| New: `integration/test_review.py` | 2 passed (both modes) | Four categories in order, empty queue, possible duplicates, applications waiting over 14 days, totals |
+| New: `integration/test_api.py::test_missing_data_key_is_a_clear_503` | Pass | |
+| New: `frontend ProfilePage.test.ts` | 2 passed | |
+| Browser (Playwright, SaaS edition over https) | Pass | New navigation; Profile: upload a text resume, fill profile, add a skill, sections with "not confirmed" badges; Home: review queue first |
+
 ## M4.5a — 12 Dec 2026
 
 | Test | Result | Notes |

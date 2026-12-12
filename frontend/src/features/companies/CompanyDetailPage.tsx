@@ -13,6 +13,7 @@ import { useBrand, useJobs } from "@/lib/queries";
 import { STATUS_LABEL, STATUS_TONE as APP_TONE } from "@/lib/vocab";
 import { COMPANY_STATUS_LABEL, INDIA, REJECT_REASONS, STATUS_TONE, useCompany, type CompanyDetail } from "./api";
 import { DecisionMenu } from "./DecisionMenu";
+import { FollowControl } from "./FollowControl";
 
 const PART_LABEL: Record<string, string> = {
   tech_stack: "Tech stack fit",
@@ -156,7 +157,10 @@ export function CompanyDetailPage() {
             )}
           </div>
         </div>
-        <DecisionMenu company={c} size="md" />
+        <div className="flex flex-wrap items-center gap-2">
+          <FollowControl companyId={c.id} name={c.name} />
+          <DecisionMenu company={c} size="md" />
+        </div>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -199,7 +203,7 @@ export function CompanyDetailPage() {
             action={
               (jobs.data?.length ?? 0) > 0 ? (
                 <Link to={`/jobs?view=all&q=${encodeURIComponent(c.name.slice(0, 100))}`} className="text-sm text-muted hover:text-fg">
-                  Open in Discover
+                  Open in Jobs
                 </Link>
               ) : undefined
             }

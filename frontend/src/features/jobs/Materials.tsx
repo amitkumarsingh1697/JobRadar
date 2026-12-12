@@ -48,7 +48,7 @@ export function JobMaterials({ jobId, materials }: { jobId: string; materials: M
         <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
           Resumes are built only from your approved claim profile, and none is approved yet. Approve one in{" "}
           <a href="/resumes" className="text-accent hover:underline">
-            Resume Studio
+            Tailored documents
           </a>
           .
         </p>

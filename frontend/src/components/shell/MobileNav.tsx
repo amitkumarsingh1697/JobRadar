@@ -7,9 +7,9 @@ import { SETTINGS_NAV, useNav } from "./nav";
 /** Bottom tab bar below 768 px: the four daily destinations + More. */
 export function MobileNav() {
   const navigate = useNavigate();
-  const { primary } = useNav();
+  const { primary, operations } = useNav();
   const MAIN = primary.slice(0, 4);
-  const MORE = [...primary.slice(4), SETTINGS_NAV];
+  const MORE = [...primary.slice(4), ...operations, SETTINGS_NAV];
   return (
     <nav
       aria-label="Pages"

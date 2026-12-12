@@ -1046,3 +1046,42 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | Tests | `integration/test_listing.py` (4), `integration/test_api.py::test_jobs_api_lists_each_posting_on_its_own`, `integration/test_telegram.py::test_each_posting_is_its_own_job_in_telegram`; browser check of the job page |
 | Remaining | M4.5b navigation and Home |
 
+## 45. M4.5b — Navigation on three layers and an in-app Profile (no migration)
+
+| | |
+|---|---|
+| Objective | The everyday navigation of DEC-10.5 / ADR-V2-023 and a Profile screen on the M3 career-profile and resume APIs |
+| Backlog / requirements | EB-041 (part), EB-038 (screens), PRD-UX-003, PRD-UX-012, PRD-PROFILE-007 |
+| Implemented | `nav.ts`: Home, Jobs, Applications, Companies, Profile (layer 1); Operations (`/automation`, layer 2) sits apart at the bottom of the sidebar and in the phone "More" menu; Settings in both the sidebar and the account menu. Labels: Overview → Home, Discover → Jobs, Automation → Operations, Resume Studio → Tailored documents (under Profile). `features/profile/ProfilePage.tsx`: resumes (upload PDF/DOCX/TXT ≤ 5 MB, use, fill profile from it, download, delete), About you (headline, level, years, summary; provenance badge per field; save with If-Match; 412 explained), skills by tier (add, remove; unconfirmed marked), experience, education, certifications, projects (remove), confirm. `api.upload` (multipart with CSRF), `api.patchWith`. API: `DataKeyError` now answers 503 `data_key_unavailable` with the fix, instead of a 500 |
+| Deviations | Advanced (weights, scoring rules, discovery controls) stays in Settings → Match score and Operations until EB-067. Operations is a sidebar item, not a Settings sub-page, so nothing moves behind an extra click. Editing a single experience entry in place comes with M4.6 |
+| Database changes | None |
+| API changes | Additive (new error code) |
+| Tests | `integration/test_api.py::test_missing_data_key_is_a_clear_503`, `frontend ProfilePage.test.ts`; browser check: upload, fill profile, add skill, sections render |
+| Remaining | M4.5c Home and the review queue |
+
+## 46. M4.5c — Home with the review queue (no migration)
+
+| | |
+|---|---|
+| Objective | Home as an action page (PRD-UX-013) with a review queue that holds only items needing a human (PRD-UX-014) |
+| Backlog / requirements | EB-069, EB-070, EB-074 (review-queue item), TC-UX-12, TC-UX-13 |
+| Implemented | `application/review.py` `ReviewService.queue()`: **Needs my decision** (pending Gmail suggestions and discovered companies, personal edition only; unconfirmed profile skills), **Needs verification** (jobs where eligibility is unclear, the same count as the Jobs "Needs review" view; possible duplicates among the user's matched jobs), **System issue** (Gmail sign-in expired, personal edition), **Awaiting a reply** (applications at "applied" for over 14 days). Each item has a count, a sentence and the screen that resolves it. `GET /api/v2/review` (capability `job_search`). Home shows the queue first; the email alert moved into the queue |
+| Deviations | Source-sync problems stay on the Operations panel (admin in SaaS) until notifications land in M5. The 14-day threshold is fixed until notification preferences exist |
+| Database changes | None |
+| API changes | Additive |
+| Tests | `integration/test_review.py` (2, both modes); browser check of Home |
+| Remaining | M4.6 applications, companies, profile links |
+
+## 47. M4.6a — Follow or hide a company (no migration)
+
+| | |
+|---|---|
+| Objective | Your own follow / hide choice on the company page (Companies workspace, EB-071 part) |
+| Backlog / requirements | EB-071 (part), PRD-EMP-007 |
+| Implemented | `features/companies/FollowControl.tsx` on the company page: Follow / Following and Hide / Hidden, backed by the M3.3c `/api/v1/preferences/employers/{id}` (PUT, DELETE). Matching already reads these choices, so a hidden company leaves your matches after the next rescore. The shared company review (approve, watch, reject) is unchanged |
+| Deviations | Explore careers page, locations and roles per company come with the Companies list rework |
+| Database changes | None |
+| API changes | None |
+| Tests | Covered by the M3.3c preference tests; frontend tsc and lint |
+| Remaining | M4.6b profile links (portfolio) |
+

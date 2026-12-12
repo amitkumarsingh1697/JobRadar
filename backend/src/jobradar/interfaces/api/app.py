@@ -58,6 +58,7 @@ from jobradar.bootstrap import Services
 from jobradar.config.brand import brand_from
 from jobradar.config.settings import Mode
 from jobradar.domain import job_filter
+from jobradar.infrastructure.crypto import DataKeyError
 from jobradar.infrastructure.db.scope import set_request_scope
 from jobradar.infrastructure.security.client import client_ip, parse_networks
 
@@ -494,6 +495,18 @@ def create_app(services: Services) -> FastAPI:
             status = 409 if isinstance(exc, ConflictError) else 400
         return _error(status, exc.code, str(exc) or exc.code, _rid(request))
 
+    @app.exception_handler(DataKeyError)
+    async def _no_key(request: Request, exc: DataKeyError) -> JSONResponse:
+        # Encrypted storage (resumes, tokens) needs the server's data key; say so plainly.
+        log.error("api.data_key", request_id=_rid(request))
+        return _error(
+            503,
+            "data_key_unavailable",
+            "Encrypted storage isn't set up on this server. "
+            "Run `jobradar secrets init` once, then try again.",
+            _rid(request),
+        )
+
     @app.exception_handler(RequestValidationError)
     async def _invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
         details = [
@@ -779,6 +792,11 @@ def create_app(services: Services) -> FastAPI:
     def feed_facets(request: Request, session: Owner) -> dict[str, Any]:
         """API-JOB-03: counts per facet value for the current filters."""
         return {"facets": services.feed.facets(_filters(request))}
+
+    @app.get(f"{API2}/review")
+    def review_queue(session: Owner) -> dict[str, Any]:
+        """API-NOTIF-01 (PRD-UX-014): only what needs a human, in four categories."""
+        return dict(jsonable_encoder(services.review.queue()))
 
     @app.get(f"{API2}/jobs/{{job_id}}")
     def job_detail_v2(

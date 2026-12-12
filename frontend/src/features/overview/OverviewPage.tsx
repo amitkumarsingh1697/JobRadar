@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, Bookmark, CalendarClock, CheckCircle2, Clock, Compass, Mail, Play, Sparkles, Workflow } from "lucide-react";
+import { AlertTriangle, ArrowRight, Bookmark, CalendarClock, CheckCircle2, Clock, Compass, Play, Sparkles, Workflow } from "lucide-react";
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { StatusDot } from "@/components/ui/badge";
@@ -12,9 +12,10 @@ import { useSetStatus } from "@/features/jobs/useSetStatus";
 import { cn } from "@/lib/cn";
 import { dateTime, duration, experience, relativeTime, salary, shortDate } from "@/lib/format";
 import { lastDiscoverVisit } from "@/lib/local";
-import { useApplications, useJobCounts, useJobs, usePendingEmails, useProfile, useRuns, useSchedules } from "@/lib/queries";
+import { useApplications, useJobCounts, useJobs, useProfile, useRuns, useSchedules } from "@/lib/queries";
 import type { Application, Job } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
+import { ReviewQueue } from "./ReviewQueue";
 import { ACTIVE_STATUSES, locationFit, PIPELINE, RUN_STATUS_TONE, STATUS_LABEL, stageOf, TRIGGER_LABEL } from "@/lib/vocab";
 
 function greeting(hour: number): string {
@@ -64,7 +65,7 @@ function TopOpportunities() {
       icon={<Sparkles />}
       action={
         <Link to="/jobs" className="text-sm text-muted hover:text-fg">
-          {counts.data ? `All ${counts.data.top} in Discover →` : "Open Discover →"}
+          {counts.data ? `All ${counts.data.top} in Jobs →` : "Open Jobs →"}
         </Link>
       }
     >
@@ -145,7 +146,7 @@ function AutomationPanel() {
   const pipelineRuns = (runs.data ?? []).filter((r) => r.kind === "pipeline");
   const last = pipelineRuns.find((r) => r.status !== "running" && r.status !== "queued");
   return (
-    <Panel title="Automation" icon={<Workflow />} action={<Link to="/automation" className="text-sm text-muted hover:text-fg">Manage →</Link>}>
+    <Panel title="Operations" icon={<Workflow />} action={<Link to="/automation" className="text-sm text-muted hover:text-fg">Manage →</Link>}>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 text-sm">
         <div>
           <dt className="text-faint">Active searches</dt>
@@ -233,7 +234,6 @@ export function OverviewPage() {
   const counts = useJobCounts(lastDiscoverVisit());
   const runs = useRuns(6);
   const schedules = useSchedules();
-  const emails = usePendingEmails();
   const profile = useProfile();
   const tracked = (apps.data ?? []).filter((a) => a.status !== "new" && a.status !== "skipped");
   const due = tracked.filter((a) => ACTIVE_STATUSES.includes(a.status) && (a.status === "follow_up_due" || (a.follow_up_at && Date.parse(a.follow_up_at) <= now)));
@@ -244,8 +244,6 @@ export function OverviewPage() {
   const alerts: Alert[] = [];
   if (due.length)
     alerts.push({ key: "fu", icon: <CalendarClock className="text-warning" />, text: `${due.length} follow-up${due.length === 1 ? " is" : "s are"} due`, to: "/applications?followup=due", cta: "Review" });
-  if (emails.data?.length)
-    alerts.push({ key: "mail", icon: <Mail className="text-warning" />, text: `${emails.data.length} email${emails.data.length === 1 ? " suggests" : "s suggest"} an application update`, to: "/applications/inbox", cta: "Review" });
   if (lastRun && (lastRun.status === "failed" || lastRun.status === "partial"))
     alerts.push({
       key: "run",
@@ -271,6 +269,8 @@ export function OverviewPage() {
         <p className="mt-0.5 text-sm text-muted">{summary.join(" · ")}</p>
       </div>
 
+      <ReviewQueue />
+
       {alerts.length > 0 ? (
         <ul className="divide-y divide-border rounded-md border border-warning/30 bg-warning/5">
           {alerts.map((a) => (
@@ -286,7 +286,7 @@ export function OverviewPage() {
       ) : (
         apps.isSuccess && (
           <p className="flex items-center gap-2 text-sm text-muted">
-            <CheckCircle2 className="size-4 text-success" aria-hidden /> Nothing needs your attention right now.
+            <CheckCircle2 className="size-4 text-success" aria-hidden /> No follow-ups due and the last search went fine.
           </p>
         )
       )}
