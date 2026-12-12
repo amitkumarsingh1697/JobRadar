@@ -925,3 +925,18 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | API changes | None |
 | Tests | `test_matching.py` and `test_cli.py` 28 passed in each edition; full suites in CI |
 | Remaining | Run on the Mac and share the lists with Amit; M3.4d on his go |
+
+## 36. M3.4g — Fixes from the first side-by-side review (no migration)
+
+| | |
+|---|---|
+| Objective | Fix what the owner's first `match review` on the Mac showed (12 Dec) |
+| Backlog items | EB-036, EB-024, EB-035, EB-038 |
+| Findings | (1) Remote jobs whose title limits them to one country ("… \| USA \| Remote", "US Remote", "(Chile)", "Remote @ Florida", "West Coast Preferred") were read as worldwide from the description. (2) "Business Development Manager" mapped to Engineering Manager through the synonym "development manager". (3) Re-reading a resume after the M3.2c reader fix added the corrected jobs beside the old readings (10 jobs instead of 6). (4) The same posting listed twice gets two verdicts (two job rows): duplicate postings are EB-074 (M4) |
+| Implemented | `domain/geo.title_places`: whole title chunks (split on `\|`, brackets, `@`, `/`, commas, " - ", and the words remote/based) that name a country, region, US state or a US coast restrict a remote job; they are added before the description is read, so they beat worldwide wording (TC-GEO-02). `remote_scope(..., title=)`; `application/geo` passes the title; `PROCESSING_VERSION` 3. Taxonomy v3: `engineering_manager` excludes business, sales, partner, market and channel development manager titles. `CareerService.apply_resume`: entries this same resume gave before that the new reading no longer gives are removed, unless the user edited, confirmed or removed them; `ApplyResult.dropped`, printed by `career from-resume` |
+| Deviations | (4) left to EB-074 as planned |
+| Files changed | `domain/geo.py`, `domain/taxonomy_v1.yaml`, `application/geo.py`, `application/career.py`, `interfaces/cli/main.py`; tests `unit/test_geo.py` (+12), `unit/test_taxonomy.py` (+1), `integration/test_career.py` (+1) |
+| Database changes | None (data: `db upgrade` rereads locations and reclassifies jobs) |
+| API changes | None (`from-resume` API result unchanged) |
+| Tests | Self-hosted 1,815 passed, 1 skipped; SaaS 1,815 passed, 1 skipped |
+| Remaining | Mac: pull, `db upgrade` (reread + reclassify, no schema change), restart, `career from-resume`, `match run`, `match review` |

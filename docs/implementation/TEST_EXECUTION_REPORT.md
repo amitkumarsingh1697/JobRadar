@@ -5,6 +5,17 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.4g — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,815 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,815 passed**, 1 skipped | |
+| New: `unit/test_geo.py` title restrictions | +12 cases | Country, state, coast and region chunks in titles; ordinary words never count; a title restriction beats "work from anywhere" |
+| New: `unit/test_taxonomy.py::test_business_development_is_not_engineering_management` | Pass | Taxonomy v3 |
+| New: `integration/test_career.py::test_a_better_reading_replaces_the_old_one` | Pass | Old readings of the same resume dropped; user-edited entry kept |
+
 ## M3.4f — 12 Dec 2026
 
 | Test | Result | Notes |

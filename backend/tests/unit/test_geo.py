@@ -144,6 +144,35 @@ def test_relocation(text: str, result: str) -> None:  # TC-GEO-06
     assert relocation(text) == result
 
 
+@pytest.mark.parametrize(
+    ("title", "values"),
+    [
+        ("Engineering Manager - Infrastructure | USA | Remote", {"US"}),
+        ("Senior Software Engineer (Java) - US Remote", {"US"}),
+        ("EM, Quality (Hybrid @ Bellevue or Remote @ Florida)", {"US"}),
+        ("Senior Software Engineer (Chile)", {"CL"}),
+        ("Manager, Infrastructure & Platform (West Coast Preferred)", {"US"}),
+        ("Staff Engineer, Identity & AI Platform - India", {"IN"}),
+        ("Staff Engineer, Payments (Remote, EMEA)", {"EMEA"}),
+        ("Software Engineer, Data", set()),
+        ("Senior Full Stack Developer (React/Node)", set()),
+        ("Java Developer", set()),
+        ("Engineer - Remote", set()),
+    ],
+)
+def test_title_restrictions(title: str, values: set[str]) -> None:  # M3.4g
+    from jobradar.domain.geo import title_places
+
+    assert {e.value for e in title_places(title)} == values
+
+
+def test_title_restriction_beats_worldwide_wording() -> None:  # M3.4g, TC-GEO-02
+    got = remote_scope("remote", ["Anywhere in the World"], [], "Work from anywhere.",
+                       "Engineering Manager | USA | Remote")  # fmt: skip
+    assert (got.scope, {e.value for e in got.eligibility}) == ("countries", {"US"})
+    assert got.eligibility[0].evidence.startswith("title: ")
+
+
 def test_state_name_keeps_the_state() -> None:
     (place,) = parse_location("Remote - California")
     assert (place.country_code, place.region) == ("US", "CA")

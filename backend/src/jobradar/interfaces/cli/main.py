@@ -2371,6 +2371,9 @@ def career_from_resume(
         typer.echo(f"Added {len(labels)} {section}: {', '.join(labels)[:300]}")
     for section, labels in r.updated.items():
         typer.echo(f"Refreshed {len(labels)} {section}")
+    for section, labels in r.dropped.items():
+        typer.echo(f"Removed {len(labels)} earlier readings of this resume ({section}): "
+                   f"{', '.join(labels)[:300]}")  # fmt: skip
     if r.header:
         typer.echo(f"Filled: {', '.join(r.header)}")
     typer.echo(f"Kept {r.kept} items you entered, confirmed or removed. Profile v{r.version}.")

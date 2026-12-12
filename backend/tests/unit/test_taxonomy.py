@@ -112,7 +112,7 @@ def test_labelled_titles_meet_the_accuracy_targets() -> None:
 
 def test_release_taxonomy_is_valid_and_covers_the_owner_families() -> None:
     tax = T.load()
-    assert tax.version == 2
+    assert tax.version == 3
     # DEC-04.1: full-stack, EM, staff/principal, AI/ML and agentic-AI families exist.
     for slug in ("full_stack", "engineering_manager", "staff_principal", "ai_engineering",
                  "llm_engineering", "ml_engineering", "java_backend", "tech_lead"):  # fmt: skip
@@ -185,6 +185,13 @@ def test_invalid_taxonomies_are_refused(change: Any, message: str) -> None:
 def test_excluded_title_maps_to_nothing_even_with_matching_skills() -> None:
     skills = T.extract_skills("Sales Engineer", "Requirements:\nJava, Spring Boot, Kafka")
     assert T.classify("Sales Engineer", skills) == []
+
+
+def test_business_development_is_not_engineering_management() -> None:  # v3, M3.4g
+    assert T.classify("Enterprise Business Development Manager, India") == []
+    assert T.classify("Sales Development Manager") == []
+    assert {m.family for m in T.classify("Software Development Manager")} == {"engineering_manager"}
+    assert T.load().version == 3
 
 
 def test_longer_phrase_of_another_family_wins() -> None:

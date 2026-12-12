@@ -6,6 +6,13 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.4g — Fixes from your review (12 Dec 2026)
+
+### Fixed
+- A remote job whose title names one country ("USA | Remote", "(Chile)", "Remote @ Florida") is limited to that country, even when the description says "from anywhere".
+- Business development manager roles are no longer treated as engineering management.
+- Re-reading your resume replaces the old reading instead of adding duplicate jobs. Anything you edited stays.
+
 ## M3.4f — Compare the two top lists (12 Dec 2026)
 
 ### Added

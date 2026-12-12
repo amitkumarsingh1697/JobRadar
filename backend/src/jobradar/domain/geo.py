@@ -223,11 +223,34 @@ def _snippet(text: str, m: re.Match[str]) -> str:
     return " ".join(text[max(0, m.start() - 40) : m.end() + 40].split())[:300]
 
 
+_TITLE_CHUNKS = re.compile(r"\s*(?:[|()\[\],@/]|\s[-–—]\s|\b(?:remote|based)\b)\s*", re.I)
+_COASTS = re.compile(r"^(?:us\s+)?(?:west|east)\s+coast(?:\s+preferred)?$", re.I)
+
+
+def title_places(title: str) -> list[Eligibility]:
+    """Places a job title restricts the role to: "Engineer | USA | Remote", "US Remote",
+    "Engineer (Chile)", "Remote @ Florida", "West Coast Preferred" (M3.4g). Only whole
+    chunks that name a country, region or US state count, so ordinary words never do."""
+    found: list[Eligibility] = []
+    for chunk in _TITLE_CHUNKS.split(title or ""):
+        piece = chunk.strip(" -–—:.")
+        if not piece:
+            continue
+        if (code := _region(piece)) is not None:
+            found.append(Eligibility("region", code, f"title: {title}"[:300], 0.85))
+        elif (country := _country(piece)) is not None:
+            found.append(Eligibility("country", country, f"title: {title}"[:300], 0.85))
+        elif piece.lower() in US_STATE_NAMES or _COASTS.match(piece):
+            found.append(Eligibility("country", "US", f"title: {title}"[:300], 0.85))
+    return found
+
+
 def remote_scope(
     remote_type: str,
     locations: list[str],
     allowed_regions: list[str] | None = None,
     description: str = "",
+    title: str = "",
 ) -> Scope:
     places = [p for raw in locations for p in parse_location(raw)]
     arrangement = remote_type if remote_type in ARRANGEMENTS else "unknown"
@@ -243,6 +266,8 @@ def remote_scope(
         if e is not None:
             found.setdefault((e.kind, e.value), e)
 
+    for restriction in title_places(title):  # the employer's own words in the title
+        add(restriction)
     for p in places:
         if p.kind != "remote_eligibility":
             continue

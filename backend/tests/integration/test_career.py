@@ -12,12 +12,13 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.actor import Actor
@@ -26,7 +27,12 @@ from jobradar.application.errors import ConflictError, NotFoundError, Validation
 from jobradar.application.upgrade_checks import FAIL, PASS, UpgradeChecks
 from jobradar.bootstrap import Services
 from jobradar.infrastructure.crypto import init_data_key
-from jobradar.infrastructure.db.models import AppUser, CandidateProfileVersion, CandidateSkill
+from jobradar.infrastructure.db.models import (
+    AppUser,
+    CandidateExperience,
+    CandidateProfileVersion,
+    CandidateSkill,
+)
 from jobradar.infrastructure.db.scope import user_scope
 from jobradar.interfaces.api.app import create_app
 from tests.fixtures.resumes import golden_set
@@ -75,6 +81,31 @@ def test_profile_from_a_resume(svc: Services) -> None:  # TC-PRO-01, TC-PRO-02
     # Applying the same resume again changes nothing new.
     again = svc.career.apply_resume(ACTOR)
     assert not again.added
+
+
+def test_a_better_reading_replaces_the_old_one(
+    svc: Services, sessions: sessionmaker[Session]
+) -> None:  # M3.4g: a reader fix must not leave duplicates
+    rid = _upload(svc)
+    svc.career.apply_resume(ACTOR, rid)
+    jobs = svc.career.profile()["experience"]
+    assert len(jobs) >= 2
+    stale, edited = jobs[0], jobs[1]
+    with sessions.begin() as s:  # as an older reader would have written them
+        s.execute(
+            update(CandidateExperience)
+            .where(CandidateExperience.id == uuid.UUID(stale["id"]))
+            .values(title="Old Reading Engineer   Mumbai", employer_name=None)
+        )
+        s.execute(update(CandidateExperience)
+                  .where(CandidateExperience.id == uuid.UUID(edited["id"]))
+                  .values(title="My Own Title", provenance="user_entered"))  # fmt: skip
+    r = svc.career.apply_resume(ACTOR, rid)
+    assert r.dropped["experience"] == ["Old Reading Engineer   Mumbai"]
+    titles = [e["title"] for e in svc.career.profile()["experience"]]
+    assert "Old Reading Engineer   Mumbai" not in titles
+    assert stale["title"] in titles  # read again, correctly
+    assert "My Own Title" in titles  # what the user touched stays
 
 
 def test_user_facts_win_and_removed_items_stay_removed(svc: Services) -> None:  # TC-PRO-04

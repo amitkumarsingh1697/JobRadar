@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -94,6 +94,7 @@ class ApplyResult:
     updated: dict[str, list[str]]  # section -> labels refreshed (still unconfirmed)
     kept: int  # items left alone because the user entered, confirmed or removed them
     header: list[str]  # header fields filled or refreshed
+    dropped: dict[str, list[str]] = field(default_factory=dict)  # stale readings removed
 
 
 def _num(value: Any) -> Any:
@@ -190,6 +191,7 @@ class CareerService:
             prof = self._profile(session, create=True)
             added: dict[str, list[str]] = {}
             updated: dict[str, list[str]] = {}
+            dropped: dict[str, list[str]] = {}
             kept = 0
             header: list[str] = []
             prov = dict(prof.field_provenance or {})
@@ -254,8 +256,23 @@ class CareerService:
                             setattr(row, k, v)
                         row.source_resume_id = resume.id
                         updated.setdefault(section, []).append(label)
+                # M3.4g: an earlier reading of this same resume that the new reading no
+                # longer gives (a reader fix) is dropped, unless the user touched it.
+                fresh = {career.entry_key(section, item) for item in items}
+                for key, row in list(by_key.items()):
+                    if (
+                        key not in fresh
+                        and row.provenance == "resume_extracted"
+                        and row.source_resume_id == resume.id
+                        and not row.removed_by_user
+                        and row in rows
+                    ):
+                        session.delete(row)
+                        dropped.setdefault(section, []).append(
+                            _label(section, _row(row, VIEW_FIELDS[section]))
+                        )
             session.flush()
-            changed = bool(added or updated or header)
+            changed = bool(added or updated or header or dropped)
             if changed:
                 self._bump(session, prof, f"Read from resume {resume.label}"[:200])
             audit.record(
@@ -263,7 +280,7 @@ class CareerService:
                 added=sum(len(v) for v in added.values()),
                 updated=sum(len(v) for v in updated.values()), kept=kept,
             )  # fmt: skip
-            return ApplyResult(prof.version, added, updated, kept, header)
+            return ApplyResult(prof.version, added, updated, kept, header, dropped)
 
     # ------------------------------------------------------------------ header
 

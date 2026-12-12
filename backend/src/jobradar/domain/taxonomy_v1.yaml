@@ -8,7 +8,7 @@
 # words removed. `canonical` and `synonym` phrases must appear as whole words, in order.
 # An `excluded` title means "this is not a role we classify into this family": a job whose
 # title names one is mapped to no family at all (e.g. "sales engineer").
-version: 2  # v2 (M3.1b): title-only families, skills fallback gated on engineering titles
+version: 3  # v3 (M3.4g): business and sales "development manager" titles are not engineering managers
 
 categories:
   - {slug: engineering, name: Engineering}
@@ -254,6 +254,7 @@ families:
     titles:
       canonical: [engineering manager, software engineering manager, software development manager]
       synonym: [manager software engineering, manager engineering, development manager, engineering team manager, senior engineering manager, sdm, technical engineering manager]
+      excluded: [business development manager, business development, sales development manager, partner development manager, market development manager, channel development manager]
     skills:
       required: [people_management]
       common: [hiring, mentoring, system_design]
