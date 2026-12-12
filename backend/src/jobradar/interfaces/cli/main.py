@@ -194,6 +194,11 @@ def db_upgrade(
     imported = services().career.backfill_from_preferences()
     if imported:
         typer.echo(f"Put {imported} skills from your preferences on your career profile.")
+    months = services().career.backfill_experience_from_preferences()
+    if months is not None:
+        typer.echo(
+            f"Put {months / 12:g} years of experience from your preferences on your profile."
+        )
     families = services().roles.backfill_from_preferences()
     if families:
         typer.echo(f"Approved {families} role families from your role targets.")
@@ -1362,6 +1367,13 @@ def api(
             fg=typer.colors.YELLOW,
             err=True,
         )
+    from jobradar.observability import files  # noqa: PLC0415
+
+    limits = files.raise_limit()  # launchd starts agents with only 256 (KI-16)
+    if limits is not None:
+        typer.echo(f"Open-file limit: {limits[0]}")
+    watch = files.FileWatch(settings.data_dir)
+    watch.start()
     bot = None
     svc.apply_assist.recover()  # a browser window never survives a restart
     if scheduler:
@@ -1383,6 +1395,7 @@ def api(
             server_header=False,
         )
     finally:
+        watch.stop()
         if bot is not None:
             bot.stop()
         svc.worker.stop()

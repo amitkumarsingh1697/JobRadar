@@ -101,6 +101,9 @@ def healthy_extras(sessions: sessionmaker[Session], data_dir: Path) -> None:
     folder = data_dir / "backups"
     folder.mkdir(parents=True)
     (folder / f"jobradar-{NOW - timedelta(hours=9):%Y%m%dT%H%M%SZ}.jrbk").write_bytes(b"x")
+    (data_dir / "open_files.json").write_text(
+        f'{{"at": "{(NOW - timedelta(minutes=3)).isoformat()}", "open": 40, "limit": 4096}}'
+    )
     with sessions.begin() as s:
         s.execute(text("INSERT INTO audit_event (at, actor_kind, actor_ref, action, target_type,"
                        " target_id, details) VALUES (:at, 'system', 'worker', 'backup.verified',"
@@ -117,7 +120,7 @@ def test_everything_healthy(sessions: sessionmaker[Session], data_dir: Path) -> 
     checks = doctor.run()
     assert [c.name for c in checks] == ["Config", "Database", "Data isolation", "Data key",
         "Web server", "Schedules", "Backups", "Telegram", "Gmail", "Local model",
-        "Disk space"]  # fmt: skip
+        "Disk space", "Open files"]  # fmt: skip
     isolation = by_name(checks)["Data isolation"]
     assert isolation.level == SKIP and "single-user" in isolation.detail
     assert all(c.level == OK for c in checks if c is not isolation)

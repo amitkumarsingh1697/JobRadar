@@ -66,6 +66,8 @@ RANK: dict[str, float] = {
 LEADERSHIP_RANK = {"none": 0, "mentor": 1, "tech_lead": 2, "people_manager": 3,
                    "manager_of_managers": 4}  # fmt: skip
 MANAGER_LEVELS = frozenset({"manager", "senior_manager", "director", "executive"})
+YEARS_TO_LEVEL = ((1.0, "intern"), (2.5, "junior"), (5.0, "mid"), (9.0, "senior"),
+                  (13.0, "staff"))  # fmt: skip
 
 _EMPLOYMENT = {
     "full_time": ("full time", "fulltime", "full-time", "permanent", "regular"),
@@ -325,33 +327,55 @@ def _place_for(w: Wants, country: str | None, city: str | None) -> Place | None:
     return min(best, key=lambda pl: pl.priority) if best else None
 
 
+def _office_match(w: Wants, p: Posting) -> tuple[Place, Office] | None:
+    for office in p.offices:
+        if office.country and (place := _place_for(w, office.country, office.city)):
+            return place, office
+    return None
+
+
 def _location(w: Wants, p: Posting, reasons: list[Reason]) -> tuple[str, Place | None]:
-    home = w.residence
     if p.arrangement == "remote":
-        if home is None:
-            return UNKNOWN, None
-        regions = w.country_regions.get(home.country, frozenset())
-        if p.remote_scope == "worldwide":
-            reasons.append(Reason("eligibility.location.remote_worldwide"))
+        mine: list[Reason] = []
+        state, place = _remote(w, p, mine)
+        if state != PASS and (hit := _office_match(w, p)) is not None:
+            # A remote job that also names an office in one of your places (M3.4e)
+            reasons.append(Reason("eligibility.location.office", {"place": _place_name(hit[1])}))
+            return PASS, hit[0]
+        reasons.extend(mine)
+        return state, place
+    return _onsite(w, p, reasons)
+
+
+def _remote(w: Wants, p: Posting, reasons: list[Reason]) -> tuple[str, Place | None]:
+    home = w.residence
+    if home is None:
+        return UNKNOWN, None
+    regions = w.country_regions.get(home.country, frozenset())
+    if p.remote_scope == "worldwide":
+        reasons.append(Reason("eligibility.location.remote_worldwide"))
+        return PASS, home
+    if p.remote_scope == "countries" and p.remote_countries:
+        if home.country in p.remote_countries:
+            reasons.append(Reason("eligibility.location.remote_country",
+                                  {"country": home.country}))  # fmt: skip
             return PASS, home
-        if p.remote_scope == "countries" and p.remote_countries:
-            if home.country in p.remote_countries:
-                reasons.append(Reason("eligibility.location.remote_country",
-                                      {"country": home.country}))  # fmt: skip
-                return PASS, home
-            reasons.append(Reason("eligibility.location.remote_elsewhere",
-                                  {"countries": sorted(p.remote_countries)}))  # fmt: skip
-            return FAIL, None
-        if p.remote_scope == "region" and p.remote_regions:
-            if regions & p.remote_regions:
-                reasons.append(Reason("eligibility.location.remote_region",
-                                      {"regions": sorted(regions & p.remote_regions)}))  # fmt: skip
-                return PASS, home
-            reasons.append(Reason("eligibility.location.remote_elsewhere",
-                                  {"countries": sorted(p.remote_regions)}))  # fmt: skip
-            return FAIL, None
-        reasons.append(Reason("eligibility.location.remote_unknown"))
-        return UNKNOWN, home
+        reasons.append(Reason("eligibility.location.remote_elsewhere",
+                              {"countries": sorted(p.remote_countries)}))  # fmt: skip
+        return FAIL, None
+    if p.remote_scope == "region" and p.remote_regions:
+        if regions & p.remote_regions:
+            reasons.append(Reason("eligibility.location.remote_region",
+                                  {"regions": sorted(regions & p.remote_regions)}))  # fmt: skip
+            return PASS, home
+        reasons.append(Reason("eligibility.location.remote_elsewhere",
+                              {"countries": sorted(p.remote_regions)}))  # fmt: skip
+        return FAIL, None
+    reasons.append(Reason("eligibility.location.remote_unknown"))
+    return UNKNOWN, home
+
+
+def _onsite(w: Wants, p: Posting, reasons: list[Reason]) -> tuple[str, Place | None]:
     countries = [o for o in p.offices if o.country]
     if not countries:
         reasons.append(Reason("eligibility.location.unknown"))
@@ -403,7 +427,18 @@ def _user_range(c: Candidate, p: Posting) -> tuple[float, float] | None:
     if c.seniority in RANK:
         r = RANK[c.seniority]
         return r, r + 1 if c.seniority not in MANAGER_LEVELS else r
+    if c.experience_months is not None:  # M3.4e: no stated level, so read it from years
+        r = RANK[level_for_years(c.experience_months / 12)]
+        return r, r + 1
     return None
+
+
+def level_for_years(years: float) -> str:
+    """An individual-contributor level for this many years, when nothing else says."""
+    for limit, level in YEARS_TO_LEVEL:
+        if years < limit:
+            return level
+    return "principal"
 
 
 def _distance(level: float, span: tuple[float, float]) -> float:

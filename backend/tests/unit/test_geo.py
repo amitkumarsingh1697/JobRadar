@@ -44,6 +44,18 @@ def test_locations(raw: str, expected: list[tuple[str | None, str | None, str | 
         ("Remote - Europe", None, "EUROPE"),
         ("Remote", None, None),
         ("Anywhere", None, None),
+        # M3.4e: labels seen on the Mac that gave no country before
+        ("US - Remote Zone 1 (Job Requisitions Only", "US", None),
+        ("UK - Remote Zone 1", "GB", None),
+        ("USA - Remote - CA", "US", None),
+        ("Remote - California", "US", None),
+        ("Remote - Texas", "US", None),
+        ("Remote-Friendly US", "US", None),
+        ("Republic of Ireland (Remote", "IE", None),
+        ("Latin America [Remote", None, "LATAM"),
+        ("Remote in Germany", "DE", None),
+        ("Remote, join us", None, None),  # a lower-case "us" is a word, not a country
+        ("Anywhere in the World", None, None),
     ],
 )
 def test_remote_locations(raw: str, country: str | None, region: str | None) -> None:
@@ -75,7 +87,13 @@ SCOPES = [
     # TC-GEO-02: a restriction beats worldwide wording
     (["Remote"], "Work from anywhere! Must be located in Brazil.", "countries", {"BR"}),
     (["Remote - Anywhere"], "Must be based in the United Kingdom.", "countries", {"GB"}),
-]
+    # M3.4e: where the company sits is not who may apply (WWR "Headquarters:" line)
+    (["Anywhere in the World"], "Headquarters: Remote, US\nURL: https://x.example\nHi.",
+     "worldwide", {"*"}),
+    (["Remote"], "HQ: London, UK\nOpen to candidates in India.", "countries", {"IN"}),
+    (["Anywhere in the World"], "Headquarters: Austin\nMust be based in the US.",
+     "countries", {"US"}),
+]  # fmt: skip
 
 
 @pytest.mark.parametrize(("locations", "text", "scope", "values"), SCOPES)
@@ -124,6 +142,11 @@ def test_visa(text: str, visa: str) -> None:  # TC-GEO-06
 )
 def test_relocation(text: str, result: str) -> None:  # TC-GEO-06
     assert relocation(text) == result
+
+
+def test_state_name_keeps_the_state() -> None:
+    (place,) = parse_location("Remote - California")
+    assert (place.country_code, place.region) == ("US", "CA")
 
 
 def test_reference_data() -> None:

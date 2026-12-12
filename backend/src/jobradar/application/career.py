@@ -537,6 +537,32 @@ class CareerService:
                 self._bump(session, prof, "Imported skills from preferences")
             return written
 
+    def backfill_experience_from_preferences(self) -> int | None:
+        """Personal edition: the years in today's preferences become the profile's total
+        experience, when the profile has none (M3.4e). Returns the months written, or
+        None when nothing changed. Safe to call on every ``db upgrade``."""
+        with transaction(self._sessions) as session:
+            if scoped_user_id(session) is None:
+                return None
+            body = session.scalar(
+                select(PreferenceRevision.body).where(
+                    mine(session, PreferenceRevision.user_id), PreferenceRevision.is_current
+                )
+            )
+            if not body:
+                return None
+            prof = self._profile(session, create=True, lock=True)
+            if prof.total_experience_months is not None:
+                return None
+            months = round(Preferences.model_validate(body).experience.target_years * 12)
+            prof.total_experience_months = months
+            prov = dict(prof.field_provenance or {})
+            prov["total_experience_months"] = {"provenance": "user_entered", "confidence": None,
+                                               "source_ref": "preferences.experience"}  # fmt: skip
+            prof.field_provenance = prov
+            self._bump(session, prof, "Imported total experience from preferences")
+            return months
+
     # ---------------------------------------------------------------- helpers
 
     def _profile(self, session: Session, *, create: bool, lock: bool = False) -> CandidateProfile:
