@@ -37,6 +37,9 @@ def build_plist(backend: Path, uv: str) -> dict[str, object]:
         "KeepAlive": True,
         "ThrottleInterval": 30,  # wait 30 s between restarts (e.g. while Docker starts)
         "ProcessType": "Background",
+        # launchd's default soft limit is 256 open files; a busy server ran out and lost
+        # name lookups (KI-16). The server also raises its own limit at start.
+        "SoftResourceLimits": {"NumberOfFiles": 4096},
         "StandardOutPath": str(data / "server.log"),
         "StandardErrorPath": str(data / "server.log"),
         "EnvironmentVariables": {

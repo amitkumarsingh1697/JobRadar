@@ -872,3 +872,28 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | C Security | Pass | Under a role bound by RLS, `candidate_role` reads return nothing while `match_candidates` returns only the matching user's id pair |
 | D Documentation | Pass | Status, changelog, test report, traceability, runbook |
 | E Operational | Pending | Mac upgrade to 0018e needs Amit's go |
+
+## 33. M3.4e — Calibrate matching against the Mac comparison; open-file limit (no migration)
+
+| | |
+|---|---|
+| Objective | Fix what the first comparison on the Mac (11,108 jobs: new eligibility agreed with today's 67%, top-50 overlap 0.14) showed to be wrong in the new matching, before the M3.4d switch-over; fix the server losing name lookups after running a while |
+| Backlog items | EB-036 (calibration), EB-024 (geo parsing) |
+| Findings | (1) 386 jobs today's scoring keeps were location fails. 19 of 20 sampled were We Work Remotely "Anywhere in the World" postings whose description begins "Headquarters: Remote, US"; the restriction pattern read that as "US only". (2) About 1,200 remote rows had no country: "US - Remote Zone 1", "Remote - California", "USA - Remote - CA", "UK - Remote Zone 1", "Republic of Ireland (Remote", "Remote-Friendly US". (3) A remote job that also names an office in India failed on its remote scope. (4) The seniority rule was unknown for every job: the profile has no stated level or years. (5) The server's open-file soft limit under launchd is 256; after it ran out, every lookup failed until a restart |
+| Implemented | `domain/geo.py`: lines starting "Headquarters", "HQ", "Head office" or "Company location" are dropped before restriction, timezone and worldwide wording is read; labels that name no place directly are read chunk by chunk (" - ", brackets, "Zone N"), then word by word (only capitalised two- or three-letter codes, so "join us" is not the US); full US state names (Georgia left out, it is a country); "Republic of Ireland". `application/geo.py` `PROCESSING_VERSION` 2, so `db upgrade` rereads every job. `domain/matching.py`: a remote job passes location when it also names an office in one of your places; when the profile has no level, years of experience give one (`level_for_years`: under 1 intern, 2.5 junior, 5 mid, 9 senior, 13 staff, else principal). `CareerService.backfill_experience_from_preferences`: on `db upgrade`, the profile's empty total experience takes the preferences' `experience.target_years` (what today's scoring already uses as your years). `observability/files.py`: the server raises its soft open-file limit to 4096 (within the hard limit) at start and records its open files every 5 minutes in `data/open_files.json`, warning in the log above 80%; the launchd plist asks for 4096 too; `jobradar doctor` gains "Open files" |
+| Deviations | Scoring version stays `m2.0`: the engine is still in shadow, and the comparison is rerun after deploy |
+| Files changed | `domain/geo.py`, `domain/geo_data.py`, `domain/matching.py`, `application/geo.py`, `application/career.py`, `application/doctor.py`, `observability/files.py` (new), `interfaces/cli/main.py`, `interfaces/cli/launchd.py`; tests `unit/test_geo.py` (+15), `unit/test_matching.py` (+2), `unit/test_open_files.py` (new, 12), `integration/test_career.py` (+1), `integration/test_doctor.py`, `integration/test_geo.py` |
+| Database changes | None (data: geo reread, profile years backfilled once) |
+| API changes | None |
+| Tests | Self-hosted 1,799 passed, 1 skipped; SaaS 1,799 passed, 1 skipped |
+| Remaining | Deploy (code, `db upgrade` for the reread and backfill, `service install` once for the plist), rerun `match run` and `match compare --record`, then review with Amit before M3.4d |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Mac labels resolve; HQ line ignored; restriction still beats worldwide wording (TC-GEO-02); office-in-your-country pass; years-based seniority; one-time experience backfill |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | No new inputs or endpoints; the status file holds counts only |
+| D Documentation | Pass | Status, changelog, known issues, test report, runbook |
+| E Operational | Pending | Mac deploy and comparison rerun |

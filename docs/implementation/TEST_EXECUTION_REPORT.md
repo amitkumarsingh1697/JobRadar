@@ -5,6 +5,18 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.4e — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,799 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,799 passed**, 1 skipped | |
+| New: `unit/test_geo.py` | +15 cases | The Mac's unresolved remote labels; "join us" is not the US; HQ lines ignored while real restrictions still win (TC-GEO-02) |
+| New: `unit/test_matching.py` | +2 tests | Seniority from years when no level is stated; a remote job with an office in your country passes, one elsewhere does not |
+| New: `unit/test_open_files.py` | 12 tests | Limit raised within the hard limit and never lowered; open-file count; status file and warning; doctor states; plist limit |
+| New: `integration/test_career.py::test_preference_years_become_profile_experience` | Pass | Once only, never over a value the user set |
+
 ## M3.4c — 8 Dec 2026
 
 | Test | Result | Notes |

@@ -234,6 +234,33 @@ def test_seniority_and_years() -> None:
     assert fit("Java Engineer") is None
 
 
+def test_level_from_years_when_none_is_stated() -> None:  # M3.4e
+    assert [m.level_for_years(y) for y in (0.5, 2, 4, 7.5, 10, 20)] == [
+        "intern", "junior", "mid", "senior", "staff", "principal"]  # fmt: skip
+    # No stated level and no level on the family: years decide (7.5 → senior–staff).
+    years_only = replace(CANDIDATE, seniority=None, experience_months=90,
+                         approved={"java_backend": m.FamilyChoice(1)})  # fmt: skip
+    assert run(c=years_only).rules["seniority"] == "pass"
+    assert run(c=years_only, p=VARIANTS["intern"]).rules["seniority"] == "fail"
+    nothing = replace(years_only, experience_months=None)
+    assert run(c=nothing).rules["seniority"] == "unknown"
+
+
+def test_remote_job_with_an_office_in_your_country_passes() -> None:  # M3.4e
+    mixed = replace(POSTING, arrangement="remote", remote_scope="countries",
+                    remote_countries=frozenset({"US"}),
+                    offices=(m.Office("IN", "Bengaluru"),))  # fmt: skip
+    r = run(p=mixed)
+    assert r.rules["location"] == "pass"
+    assert "eligibility.location.office" in keys(r)
+    assert "eligibility.location.remote_elsewhere" not in keys(r)
+    # Without that office it stays a US-only remote job.
+    assert run(p=replace(mixed, offices=())).rules["location"] == "fail"
+    # An office elsewhere does not help.
+    elsewhere = replace(mixed, offices=(m.Office("GB", "London"),))
+    assert run(p=elsewhere).rules["location"] == "fail"
+
+
 def test_equivalent_skills_are_capped() -> None:
     kotlin = replace(CANDIDATE, skills={"kotlin": m.SkillFact()})
     p = replace(POSTING, skills={"java": "required", "spring": "mentioned"})

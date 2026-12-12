@@ -104,6 +104,8 @@ COUNTRY_ALIASES: dict[str, str] = {
     "turkey": "TR", "russian federation": "RU", "viet nam": "VN", "bharat": "IN",
     "deutschland": "DE", "espana": "ES", "españa": "ES", "brasil": "BR", "méxico": "MX",
     "ivory coast": "CI", "macau": "MO", "swiss": "CH",
+    "republic of ireland": "IE", "the united states": "US", "united states (us)": "US",
+    "the uk": "GB", "united kingdom (uk)": "GB",
 }  # fmt: skip
 
 # Cities common in tech postings → country. A name used in several countries is left
@@ -203,3 +205,20 @@ US_STATES = set(
     ]
 )
 CA_PROVINCES = set(["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"])
+
+# US state names, for "Remote - California" style locations (M3.4e). Georgia is left out
+# because it is also a country.
+US_STATE_NAMES: dict[str, str] = {
+    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA",
+    "colorado": "CO", "connecticut": "CT", "delaware": "DE", "florida": "FL", "hawaii": "HI",
+    "idaho": "ID", "illinois": "IL", "indiana": "IN", "iowa": "IA", "kansas": "KS",
+    "kentucky": "KY", "louisiana": "LA", "maine": "ME", "maryland": "MD",
+    "massachusetts": "MA", "michigan": "MI", "minnesota": "MN", "mississippi": "MS",
+    "missouri": "MO", "montana": "MT", "nebraska": "NE", "nevada": "NV",
+    "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM", "north carolina": "NC",
+    "north dakota": "ND", "ohio": "OH", "oklahoma": "OK", "oregon": "OR",
+    "pennsylvania": "PA", "rhode island": "RI", "south carolina": "SC", "south dakota": "SD",
+    "tennessee": "TN", "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA",
+    "washington": "WA", "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
+    "district of columbia": "DC",
+}  # fmt: skip

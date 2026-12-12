@@ -220,6 +220,23 @@ def test_preference_skills_become_profile_skills(
     assert all(s["provenance"] == "user_entered" for s in skills.values())
 
 
+def test_preference_years_become_profile_experience(svc: Services) -> None:  # M3.4e
+    assert svc.career.backfill_experience_from_preferences() is None  # no preferences yet
+    svc.preferences.import_yaml(ACTOR, "experience:\n  target_years: 7.5\n"
+                                "  lower_bound: 6\n  upper_bound: 15\n")  # fmt: skip
+    version = svc.career.profile()["version"]
+    assert svc.career.backfill_experience_from_preferences() == 90
+    p = svc.career.profile()
+    assert p["fields"]["total_experience_months"]["value"] == 90
+    assert p["fields"]["total_experience_months"]["provenance"] == "user_entered"
+    assert p["version"] == version + 1
+    assert svc.career.backfill_experience_from_preferences() is None  # once only
+    # A value the user set is never overwritten.
+    svc.career.update(ACTOR, p["version"], {"total_experience_months": 120})
+    assert svc.career.backfill_experience_from_preferences() is None
+    assert svc.career.profile()["fields"]["total_experience_months"]["value"] == 120
+
+
 def test_users_see_only_their_own_profile(svc: Services, sessions: sessionmaker[Session]) -> None:
     with sessions.begin() as s:
         users = [AppUser(email=e, status="active", role="user") for e in ("a@x.test", "b@x.test")]

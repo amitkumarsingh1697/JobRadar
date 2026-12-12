@@ -6,6 +6,15 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.4e — Matching calibration and a steadier server (12 Dec 2026)
+
+### Fixed
+- Remote jobs listed "Anywhere in the World" are no longer read as US-only because the company's headquarters is in the US.
+- Remote labels such as "US - Remote Zone 1", "Remote - California" and "Republic of Ireland (Remote" now resolve to a country.
+- A remote job with an office in one of your places counts as being in your location.
+- The new matching reads your seniority from your years of experience when your profile states no level; on upgrade, your profile takes the years from your preferences if it has none.
+- The server no longer runs out of open files after a while (which broke Telegram, Gmail and searches until a restart). `jobradar doctor` shows the headroom.
+
 ## M3.4c — Matches follow your changes (8 Dec 2026)
 
 ### Added

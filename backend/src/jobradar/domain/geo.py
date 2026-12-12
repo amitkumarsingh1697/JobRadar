@@ -22,6 +22,7 @@ from jobradar.domain.geo_data import (
     COUNTRIES,
     COUNTRY_ALIASES,
     REGIONS,
+    US_STATE_NAMES,
     US_STATES,
 )
 
@@ -143,7 +144,33 @@ def _place(raw: str, text: str, kind: str) -> Place:
         return Place(raw, country, state, city, kind=kind, confidence=0.95)
     if city is not None and city.lower() in CITIES:
         return Place(raw, CITIES[city.lower()], None, city, kind=kind, confidence=0.8)
+    if (found := _loose(raw, text, kind)) is not None:
+        return found
     return Place(raw, city=city, kind=kind, confidence=0.0)
+
+
+_CHUNKS = re.compile(r"\s*(?:\s[-–—]\s|[-–—]{2,}|[()\[\],]|\bzone\s*\d+\b)\s*", re.I)
+
+
+def _loose(raw: str, text: str, kind: str) -> Place | None:
+    """Labels like "UK - Remote Zone 1", "USA - Remote - CA", "Remote - California" or
+    "Remote-Friendly US": try each chunk, then each word (M3.4e)."""
+    chunks = [c.strip(" -–—") for c in _CHUNKS.split(text) if c and c.strip(" -–—")]
+    for chunk in chunks:
+        if (code := _region(chunk)) is not None:
+            return Place(raw, geo_region_code=code, kind=kind, confidence=0.6)
+        if (country := _country(chunk)) is not None:
+            return Place(raw, country, kind=kind, confidence=0.8)
+        if (state := US_STATE_NAMES.get(chunk.lower())) is not None:
+            return Place(raw, "US", state, kind=kind, confidence=0.85)
+    for chunk in chunks:
+        for token in chunk.split():
+            word = token.strip(".-–—")
+            if len(word) <= 3 and not word.isupper():
+                continue
+            if (country := _country(word)) is not None:
+                return Place(raw, country, kind=kind, confidence=0.6)
+    return None
 
 
 # ---------------------------------------------------------------- remote scope
@@ -184,6 +211,14 @@ def _resolve(place: str) -> Eligibility | None:
     return None
 
 
+# Where the company sits, not who may apply: "Headquarters: Remote, US" (WWR) (M3.4e)
+_HQ_LINE = re.compile(
+    r"^[ \t]*(?:headquarters|hq|head office|company (?:location|hq)|company based in)\b"
+    r"[^\n]*$",
+    re.I | re.M,
+)
+
+
 def _snippet(text: str, m: re.Match[str]) -> str:
     return " ".join(text[max(0, m.start() - 40) : m.end() + 40].split())[:300]
 
@@ -201,6 +236,7 @@ def remote_scope(
     if arrangement != "remote":
         return Scope(arrangement, None)
 
+    description = _HQ_LINE.sub("", description or "")
     found: dict[tuple[str, str], Eligibility] = {}
 
     def add(e: Eligibility | None) -> None:

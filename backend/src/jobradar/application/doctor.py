@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
@@ -24,6 +24,7 @@ from jobradar.application.schedules import ScheduleService
 from jobradar.application.telegram import TelegramService
 from jobradar.config.validation import ConfigIssue
 from jobradar.infrastructure.crypto import DataKey, DataKeyError, key_file
+from jobradar.observability import files
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 GiB = 1024**3
@@ -32,6 +33,7 @@ VERIFY_MAX_AGE = timedelta(days=8)
 GMAIL_MAX_AGE = timedelta(hours=3)  # hourly sync
 OVERDUE = timedelta(hours=1)  # an enabled schedule this late means the worker is not running
 FAILED_WINDOW = timedelta(hours=24)
+FILES_STALE = timedelta(minutes=20)  # the server reports every 5 minutes
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +97,7 @@ class DoctorService:
             ("Gmail", self._gmail_health),
             ("Local model", self._model),
             ("Disk space", self._disk),
+            ("Open files", self._open_files),
         ]
         out = []
         for name, check in checks:
@@ -184,6 +187,9 @@ class DoctorService:
             return Check("Data key", WARN, f"readable by other users: {', '.join(loose)}",
                          f"Run: chmod 600 {path} && chmod 700 {path.parent}")  # fmt: skip
         return Check("Data key", OK, "present, private (keep a copy somewhere safe)")
+
+    def _open_files(self) -> Check:
+        return _files_check(files.read_status(self._data_dir), self._now())
 
     def _server(self) -> Check:
         if self._server_up():
@@ -286,6 +292,30 @@ class DoctorService:
         if free < 5 * GiB:
             return Check("Disk space", WARN, text_free, "Free some space soon.")
         return Check("Disk space", OK, text_free)
+
+
+def _files_check(status: dict[str, Any] | None, now: datetime) -> Check:
+    if not status or not isinstance(status.get("at"), str):
+        return Check("Open files", SKIP, "the server has not reported yet")
+    try:
+        at = datetime.fromisoformat(status["at"])
+    except ValueError:
+        return Check("Open files", SKIP, "the server's report is unreadable")
+    count, limit = status.get("open"), status.get("limit")
+    if now - at > FILES_STALE:
+        return Check("Open files", SKIP, f"last report {_ago(now - at)} old (server not running?)")
+    if not isinstance(count, int) or not isinstance(limit, int) or limit <= 0:
+        return Check("Open files", OK, f"{count} open, no limit")
+    text_ = f"{count} of {limit} in use"
+    if count >= files.WARN_SHARE * limit:
+        return Check("Open files", WARN, text_,
+                     "Restart the server (launchctl kickstart -k gui/$(id -u)/"
+                     "com.jobradar.server) and run `jobradar service install` once.")  # fmt: skip
+    if limit <= 256:
+        return Check("Open files", WARN, text_,
+                     "The limit is launchd's default. Run `jobradar service install` once "
+                     "and restart the server.")  # fmt: skip
+    return Check("Open files", OK, text_)
 
 
 def worst(checks: list[Check]) -> str:

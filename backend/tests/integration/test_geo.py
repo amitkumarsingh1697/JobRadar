@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from jobradar.application.geo import GeoService
+from jobradar.application.geo import PROCESSING_VERSION, GeoService
 from jobradar.application.upgrade_checks import UpgradeChecks
 from jobradar.infrastructure.db.models import (
     Country,
@@ -101,7 +101,7 @@ def test_collection_writes_locations_and_scope(
         }
         worldwide = s.scalars(select(Job.id).where(Job.remote_scope == "worldwide")).all()
         assert silent.id not in worldwide  # TC-GEO-03
-        assert all(j.processing_version == 1 for j in s.scalars(select(Job)))
+        assert all(j.processing_version == PROCESSING_VERSION for j in s.scalars(select(Job)))
 
 
 def test_backfill_and_verify(sessions: sessionmaker[Session], collected: None) -> None:

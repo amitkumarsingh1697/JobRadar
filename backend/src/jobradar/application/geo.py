@@ -18,7 +18,7 @@ from jobradar.domain import geo
 from jobradar.infrastructure.db.models import Job, JobLocation, JobRemoteEligibility
 from jobradar.infrastructure.db.session import transaction
 
-PROCESSING_VERSION = 1  # bump when the parser changes enough to redo every job
+PROCESSING_VERSION = 2  # bump when the parser changes enough to redo every job (2: M3.4e)
 BACKFILL_BATCH = 500
 
 
