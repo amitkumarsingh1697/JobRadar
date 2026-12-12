@@ -168,6 +168,25 @@ def test_two_users_see_only_their_own_data(
         assert ravi.delete(f"/api/v1/me/sessions/{target}", headers=_h(ravi)).status_code == 404
         assert ravi.get("/api/v1/me").json()["user"]["email"] == USERS[1]
 
+        # Saved jobs, hidden jobs and saved searches (M4.1, 0019) are per user.
+        assert asha.post(f"/api/v2/jobs/{shared_job}/save", headers=_h(asha)).status_code == 200
+        assert asha.post(f"/api/v2/jobs/{other_job}/dismiss", headers=_h(asha)).status_code == 200
+        created = asha.post(
+            "/api/v2/saved-searches", json={"name": "Mine"}, headers=_h(asha)
+        ).json()["saved_search"]
+        assert ravi.get("/api/v2/saved-jobs").json()["items"] == []
+        assert ravi.get("/api/v2/saved-searches").json()["saved_searches"] == []
+        assert ravi.get(f"/api/v2/saved-searches/{created['id']}").status_code == 404
+        assert (
+            ravi.delete(f"/api/v2/saved-searches/{created['id']}", headers=_h(ravi)).status_code
+            == 404
+        )
+        his_view = {
+            i["job_id"]: i["user_state"] for i in ravi.get("/api/v2/jobs/search").json()["items"]
+        }
+        assert his_view.get(other_job) != "dismissed" and his_view.get(shared_job) != "saved"
+        assert [i["job_id"] for i in asha.get("/api/v2/saved-jobs").json()["items"]] == [shared_job]
+
 
 def test_the_probe_role_really_cannot_bypass_rls(tenant_svc: Services) -> None:  # G1-5
     with tenant_svc.auth._sessions() as s:

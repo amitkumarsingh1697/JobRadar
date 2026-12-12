@@ -44,6 +44,7 @@ from jobradar.application.retention import RetentionService
 from jobradar.application.roles import RoleService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import ScheduleService
+from jobradar.application.search import SearchService
 from jobradar.application.search_prefs import SearchPreferenceService
 from jobradar.application.shadow import ShadowService
 from jobradar.application.source_admin import SourceAdminService
@@ -107,6 +108,7 @@ class Services:
     roles: RoleService
     search_prefs: SearchPreferenceService
     matching: MatchService
+    search: SearchService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -334,6 +336,7 @@ def build_services(settings: Settings | None = None) -> Services:
         roles=RoleService(sessions, on_change=rescore),
         search_prefs=SearchPreferenceService(sessions, personal=self_hosted, on_change=rescore),
         matching=matching,
+        search=SearchService(sessions),
         fx=fx,
     )
 
