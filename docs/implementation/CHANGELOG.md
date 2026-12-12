@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.5a — Groundwork for optional AI resume reading (12 Dec 2026)
+
+### Added
+- `jobradar resume eval` scores the resume reader on 60 synthetic resumes, alone and with your local Ollama model (`--provider ollama`). Your own resume is never used.
+- A comparison of four hosted AI providers for the SaaS edition, with a recommendation and cost. Nothing is switched on.
+
 ## M3.4g — Fixes from your review (12 Dec 2026)
 
 ### Fixed

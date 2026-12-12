@@ -5,6 +5,16 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.5a — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,828 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,828 passed**, 1 skipped | |
+| New: `unit/test_resume_assist.py` | 13 passed | Fake provider: taxonomy-only skills, identifiers and name never sent, 24k cap, failures reported, malformed answers ignored, merge fills gaps only, `worth_it` rule, CLI |
+| `jobradar resume eval` (no provider) | Ran | 60 resumes: skill P/R/F1 1.000, entry recall 1.000 |
+
 ## M3.4g — 12 Dec 2026
 
 | Test | Result | Notes |
