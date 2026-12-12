@@ -940,3 +940,18 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | API changes | None (`from-resume` API result unchanged) |
 | Tests | Self-hosted 1,815 passed, 1 skipped; SaaS 1,815 passed, 1 skipped |
 | Remaining | Mac: pull, `db upgrade` (reread + reclassify, no schema change), restart, `career from-resume`, `match run`, `match review` |
+
+## 37. M3.5a — AI reading port, golden-set check and provider comparison (no migration)
+
+| | |
+|---|---|
+| Objective | Prepare the optional AI reading of resumes without switching anything on (V2-3) |
+| Backlog items | EB-031, EB-032 |
+| Implemented | `application/resume_assist.py`: `LlmProvider` port (the Ollama client fits it); `suggest` removes identifiers (`resume.redact` plus the name line), caps the text at 24,000 characters, asks for skills and jobs as JSON and keeps only skills found in the taxonomy and jobs with a YYYY-MM start; `merged_entries` only fills a missing title or employer of an entry the deterministic reader dated. `evaluate` scores reader alone vs reader plus AI on the golden set; a provider is worth it only with F1 gain ≥ 0.03 and no loss of entry recall. CLI `jobradar resume eval [--provider none\|ollama] [--limit N]`. The golden set moved to `infrastructure/resume/golden.py` so the CLI can use it (tests keep a shim). Report [AI_PROVIDER_COMPARISON.md](../product-v2/07-integrations/AI_PROVIDER_COMPARISON.md) |
+| Findings | The reader scores F1 1.000 and entry recall 1.000 on its own golden set, so a held-out synthetic set is needed before any provider can show a gain (M3.5b) |
+| Deviations | No hosted adapter yet: it waits for Amit's provider pick and sign-up (EB-033). Nothing is sent anywhere by default; SaaS stays on `none` |
+| Files changed | `application/resume_assist.py` (new), `infrastructure/resume/golden.py` (moved from `tests/fixtures/resumes.py`), `interfaces/cli/main.py`, `pyproject.toml` (lint ignores for the golden set); tests `unit/test_resume_assist.py` (13) |
+| Database changes | None |
+| API changes | None |
+| Tests | Self-hosted 1,828 passed, 1 skipped; SaaS 1,828 passed, 1 skipped |
+| Remaining | Mac: `resume eval --provider ollama`. M3.5b: consent record and screen (EB-034), held-out set, hosted adapter after sign-up |

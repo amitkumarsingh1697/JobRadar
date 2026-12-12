@@ -20,6 +20,7 @@ import typer
 from alembic import command
 from alembic.config import Config
 
+from jobradar.application import resume_assist
 from jobradar.application.actor import Actor
 from jobradar.application.dto import RunView
 from jobradar.application.errors import AppError
@@ -33,6 +34,7 @@ from jobradar.config.settings import get_settings
 from jobradar.config.validation import ConfigIssue, check_settings, errors
 from jobradar.domain import resume as resume_domain
 from jobradar.domain import taxonomy as role_taxonomy
+from jobradar.infrastructure.llm.client import OllamaClient
 from jobradar.infrastructure.resume import reader as resume_reader
 from jobradar.infrastructure.sources.fixtures import load_fixture_payloads
 from jobradar.infrastructure.sources.registry import all_adapters
@@ -2304,6 +2306,50 @@ def resume_reread(resume_id: str) -> None:
     except AppError as exc:
         _fail(exc)
     typer.echo(_resume_line(v))
+
+
+@resume_app.command("eval")
+def resume_eval(
+    provider: Annotated[
+        str, typer.Option("--provider", help="none, or ollama (your local model)")
+    ] = "none",
+    limit: Annotated[int, typer.Option("--limit", min=1, help="Only the first N resumes")] = 60,
+) -> None:
+    """Score the resume reader on 60 synthetic resumes, alone and with an AI model.
+    Only synthetic resumes are read or sent; your own resume is never used."""
+    model: resume_assist.LlmProvider | None = None
+    if provider == "ollama":
+        s = get_settings()
+        extra = frozenset(h.strip().lower() for h in s.llm_allowed_hosts.split(",") if h)
+        try:
+            model = OllamaClient(s.llm_base_url, s.llm_model, timeout_s=s.llm_timeout_s,
+                                 allowed_hosts=extra)  # fmt: skip
+        except ValueError as exc:
+            typer.secho(str(exc), fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=1) from None
+    elif provider != "none":
+        typer.secho("--provider must be none or ollama", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+
+    def tick(n: int, total: int) -> None:
+        if model is not None:
+            typer.echo(f"  {n}/{total}", err=True)
+
+    ev = resume_assist.evaluate(model, limit=limit, progress=tick)
+
+    def line(name: str, sc: resume_assist.Score) -> str:
+        return (f"{name:<14} skill precision {sc.skill_precision:.3f}  "
+                f"recall {sc.skill_recall:.3f}  F1 {sc.skill_f1:.3f}  "
+                f"jobs found {sc.entry_recall:.3f}")  # fmt: skip
+
+    typer.echo(f"Resumes: {ev.resumes}")
+    typer.echo(line("Reader alone", ev.deterministic))
+    if ev.assisted is not None:
+        typer.echo(line(f"With {ev.provider}", ev.assisted))
+        typer.echo(f"Model {ev.model}: {ev.failures} failed answers, "
+                   f"{ev.input_tokens} tokens in, {ev.output_tokens} out")  # fmt: skip
+        verdict = "worth switching on" if ev.worth_it else "not worth switching on"
+        typer.echo(f"F1 gain {ev.gain:+.3f} (needs {resume_assist.MIN_GAIN:+.3f}): {verdict}")
 
 
 @resume_app.command("delete")

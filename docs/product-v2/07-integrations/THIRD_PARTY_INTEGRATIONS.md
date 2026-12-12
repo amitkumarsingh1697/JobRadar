@@ -29,7 +29,7 @@ Requirements: SPF, DKIM, DMARC (p=quarantine after warm-up), bounce/complaint we
 
 **Status:** provider class Confirmed (paid, production-grade, no training on customer data); **choice and integration Approval Required**. Until approved, SaaS runs with `JR_LLM_PROVIDER=none` and deterministic extraction (PRD-PRIV-006).
 
-Comparison to be documented in V2-3 (a short report in this folder), one row per candidate, scored on:
+The comparison is in [AI_PROVIDER_COMPARISON.md](AI_PROVIDER_COMPARISON.md) (M3.5a, 12 Dec 2026; recommendation: Amazon Bedrock in India, awaiting Amit's pick). Each candidate is scored on:
 
 | Criterion | What to record | Minimum to qualify |
 |---|---|---|
