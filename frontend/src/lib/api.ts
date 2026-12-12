@@ -61,6 +61,8 @@ export const api = {
   post: <T>(path: string, body?: unknown, query?: Query) => request<T>("POST", path, body, query),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
+  /** PUT with extra headers, e.g. If-Match. */
+  putWith: <T>(path: string, body: unknown, headers: Record<string, string>) => request<T>("PUT", path, body, undefined, BASE, headers),
   /** PATCH with extra headers, e.g. If-Match for optimistic concurrency. */
   patchWith: <T>(path: string, body: unknown, headers: Record<string, string>) => request<T>("PATCH", path, body, undefined, BASE, headers),
   del: <T>(path: string) => request<T>("DELETE", path),

@@ -74,3 +74,19 @@ def test_can_confirm() -> None:
 )  # fmt: skip
 def test_usable(provenance: str, confidence: float | None, ok: bool) -> None:
     assert career.usable(provenance, confidence) is ok
+
+
+def test_clean_links() -> None:  # M4.6b
+    from jobradar.domain.career import LinkError, clean_links
+
+    assert clean_links([{"url": "linkedin.com/in/x", "label": "  "}]) == [
+        {"label": "LinkedIn", "url": "https://linkedin.com/in/x"}
+    ]
+    assert (
+        clean_links([{"url": "https://a.example/p", "label": "My  site"}])[0]["label"] == "My site"
+    )
+    for bad in ("", "javascript:alert(1)", "https://u:p@x.com", "notaurl", "https://" + "a" * 300):
+        with pytest.raises(LinkError):
+            clean_links([{"url": bad}])
+    with pytest.raises(LinkError):
+        clean_links([{"url": "https://x.com", "label": "y" * 41}])

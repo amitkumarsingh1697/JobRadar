@@ -1085,3 +1085,16 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | Tests | Covered by the M3.3c preference tests; frontend tsc and lint |
 | Remaining | M4.6b profile links (portfolio) |
 
+## 48. M4.6b — Profile links (migration 0019a)
+
+| | |
+|---|---|
+| Objective | Keep portfolio, GitHub, LinkedIn and similar links on the profile (PRD-PROFILE-001) |
+| Backlog / requirements | EB-038 (part), PRD-PROFILE-001 |
+| Implemented | Migration **0019a**: `candidate_profile.links` JSONB array (≤ 10, check constraint). `domain/career.clean_links`: http(s) only, no user name or password in the address, ≤ 300 characters, labels ≤ 40, duplicates dropped, empty labels named after known sites (GitHub, LinkedIn …) else "Website". `CareerService.set_links` (If-Match, version bump, audit `profile.links_updated`), `PUT /api/v1/career/profile/links`; the profile view returns `links`. Profile page: Links panel (add, edit, remove, open, save) |
+| Deviations | Not yet used in tailored documents; links are shown and kept only |
+| Database changes | 0019a, additive; downgrade drops the column |
+| API changes | Additive |
+| Tests | `unit/test_career.py::test_clean_links`, `integration/test_career.py::test_profile_links`, migrations head updated; `ProfilePage.test.ts` (linkHref); browser check |
+| Remaining | M4 gate review; Mac upgrade 0018e → 0019a needs Amit's go |
+

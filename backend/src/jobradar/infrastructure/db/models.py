@@ -2217,6 +2217,16 @@ class CandidateProfile(Base):
     status: Mapped[str] = mapped_column(Text, server_default="draft")
     confirmed_at: Mapped[datetime | None] = _ts(nullable=True)
     updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())
+    # Portfolio, GitHub, LinkedIn … as [{"label", "url"}], at most 10 (0019a, M4.6b).
+    links: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    __table_args__ = (
+        CheckConstraint(
+            "jsonb_typeof(links) = 'array' AND jsonb_array_length(links) <= 10",
+            name="links_array",
+        ),
+    )
 
 
 class CandidateProfileVersion(Base):

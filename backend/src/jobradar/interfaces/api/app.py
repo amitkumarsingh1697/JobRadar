@@ -192,6 +192,15 @@ class ProfilePatchIn(_Body):
     summary: str | None = Field(default=None, max_length=5000)
 
 
+class LinkIn(_Body):
+    label: str | None = Field(default=None, max_length=40)
+    url: str = Field(min_length=1, max_length=300)
+
+
+class LinksIn(_Body):
+    links: list[LinkIn] = Field(max_length=10)
+
+
 class FromResumeIn(_Body):
     resume_id: uuid.UUID | None = None
 
@@ -1462,6 +1471,17 @@ def create_app(services: Services) -> FastAPI:
         if not changes:
             raise ApiError(422, "validation_failed", "Nothing to change.")
         profile = services.career.update(actor(session), expected, changes)
+        return {"profile": jsonable_encoder(profile)}
+
+    @app.put(f"{API}/career/profile/links")
+    def career_links(
+        body: LinksIn,
+        session: Owner,
+        if_match: Annotated[str, Header(alias="If-Match", pattern=r'^W?/?"?\d{1,9}"?$')],
+    ) -> dict[str, Any]:
+        expected = int(if_match.strip('W/"'))
+        links = [link.model_dump() for link in body.links]
+        profile = services.career.set_links(actor(session), expected, links)
         return {"profile": jsonable_encoder(profile)}
 
     @app.post(f"{API}/career/profile/confirm")

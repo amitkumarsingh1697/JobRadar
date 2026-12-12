@@ -21,6 +21,7 @@ deploy/secrets/*
 
 # Personal data: profile, resumes and generated materials stay out of Git
 profile/
+!frontend/src/features/profile/
 private/
 artifacts/
 data/

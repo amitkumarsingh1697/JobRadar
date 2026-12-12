@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M4.6b — Links on your profile (12 Dec 2026)
+
+### Added
+- Add your portfolio, GitHub, LinkedIn or other pages to your profile. Only web addresses are accepted.
+
 ## M4.6a — Follow or hide a company (12 Dec 2026)
 
 ### Added
