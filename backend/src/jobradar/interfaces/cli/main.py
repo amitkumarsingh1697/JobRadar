@@ -2525,6 +2525,38 @@ def match_show(job_id: str) -> None:
         typer.echo(f"  - {line}")
 
 
+@match_app.command("review")
+def match_review(
+    n: Annotated[int, typer.Option(min=1, max=200, help="How many jobs on each side")] = 25,
+    out: Annotated[
+        Path | None, typer.Option(help="Also write the lists as Markdown to this file")
+    ] = None,
+) -> None:
+    """The top jobs by the new matching and by today's scores, side by side, to judge."""
+    lists = services().matching.review(n)
+    lines: list[str] = []
+    both = {i["job_id"] for i in lists["new"]} & {i["job_id"] for i in lists["today"]}
+    for side, heading in (("new", "Top by the new matching"), ("today", "Top by today's scores")):
+        lines += [f"## {heading}", ""]
+        if not lists[side]:
+            lines += ["(none: run `jobradar match run` first)", ""]
+            continue
+        for k, i in enumerate(lists[side], 1):
+            mark = " (in both)" if i["job_id"] in both else ""
+            lines.append(
+                f"{k}. **{i['title']}**, {i['company']}{mark}: new {i['new']['eligibility']}, "
+                f"{i['new']['band']} ({i['new']['rank']:g}); today {i['today']['eligibility']}, "
+                f"{i['today']['band']} ({i['today']['priority']:g}). `{i['job_id'][:8]}`"
+            )
+            lines += [f"   - {w}" for w in i["why"]]
+        lines.append("")
+    text = "\n".join(lines)
+    typer.echo(text)
+    if out is not None:
+        out.write_text(text + "\n", encoding="utf-8")
+        typer.echo(f"Written to {out}")
+
+
 @match_app.command("compare")
 def match_compare(
     record: Annotated[

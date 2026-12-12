@@ -41,6 +41,7 @@ from jobradar.infrastructure.db.models import (
     CandidateProfile,
     CandidateRole,
     CandidateSkill,
+    Company,
     Country,
     Job,
     JobCompensation,
@@ -270,6 +271,54 @@ class MatchService:
             with self._log.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(report.to_json(), ensure_ascii=False) + "\n")
         return report
+
+    def review(self, n: int = 25) -> dict[str, list[dict[str, Any]]]:
+        """Side by side for a person to judge (M3.4f): the top ``n`` open jobs by the new
+        rank and by today's priority, each with both verdicts and the new top reasons.
+        Jobs today's scoring rules out, or the new matching rules out, are left out of
+        that side's list, as each would show them."""
+        with self._sessions() as session, session.begin():
+            latest = (
+                select(
+                    JobMatchScore.job_id, JobMatchScore.eligibility, JobMatchScore.band,
+                    JobMatchScore.rank_score, JobMatchScore.explanation,
+                    func.row_number().over(
+                        partition_by=JobMatchScore.job_id,
+                        order_by=JobMatchScore.computed_at.desc(),
+                    ).label("n"),
+                )
+                .where(mine(session, JobMatchScore.user_id),
+                       JobMatchScore.scoring_version == m.SCORING_VERSION)
+                .subquery()
+            )  # fmt: skip
+            rows = session.execute(
+                select(
+                    Job.id, Job.title, Company.name, latest.c.eligibility, latest.c.band,
+                    latest.c.rank_score, latest.c.explanation, Job.eligibility,
+                    JobScore.fitness, Job.priority,
+                )
+                .join(Job, Job.id == latest.c.job_id)
+                .join(Company, Company.id == Job.company_id)
+                .outerjoin(JobScore, JobScore.id == Job.current_score_id)
+                .where(latest.c.n == 1, Job.lifecycle_status.in_(SHOWN_VALUES))
+            ).all()  # fmt: skip
+
+        def item(r: Any) -> dict[str, Any]:
+            reasons = [x for x in (r[6] or []) if isinstance(x, dict) and "key" in x]
+            return {
+                "job_id": str(r[0]), "title": r[1], "company": r[2],
+                "new": {"eligibility": r[3], "band": r[4], "rank": float(r[5])},
+                "today": {"eligibility": vocab.eligibility(r[7]), "band": vocab.band(r[8]),
+                          "priority": float(r[9] or 0)},
+                "why": [m.render(x) for x in reasons[:3]],
+            }  # fmt: skip
+
+        new = sorted((r for r in rows if r[3] != "ineligible"), key=lambda r: -float(r[5]))
+        today = sorted(
+            (r for r in rows if vocab.eligibility(r[7]) != "ineligible"),
+            key=lambda r: -float(r[9] or 0),
+        )
+        return {"new": [item(r) for r in new[:n]], "today": [item(r) for r in today[:n]]}
 
     def history(self, limit: int = 14) -> list[dict[str, Any]]:
         if not self._log.exists():
