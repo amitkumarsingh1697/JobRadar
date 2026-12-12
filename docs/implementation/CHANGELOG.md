@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.2c — Resume reader fixes (12 Dec 2026)
+
+### Fixed
+- When a resume lists two titles under one company (a promotion), both jobs keep the company name.
+- A city in brackets after a job title, or run into a company name, is no longer read as part of it.
+
 ## M3.4e — Matching calibration and a steadier server (12 Dec 2026)
 
 ### Fixed

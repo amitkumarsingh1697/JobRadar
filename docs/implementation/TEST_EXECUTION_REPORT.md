@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.2c — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, docs validator | Pass | |
+| pytest unit | **1,027 passed** | Golden set still meets the launch targets |
+| `integration/test_resumes.py`, `test_career.py`, both editions | 21 passed each | Full suites run in CI on the PR |
+| New: `unit/test_resume.py::test_stacked_titles_keep_the_company_and_cities_stay_out` | Pass | Synthetic resume (no real person's data) |
+
 ## M3.4e — 12 Dec 2026
 
 | Test | Result | Notes |
