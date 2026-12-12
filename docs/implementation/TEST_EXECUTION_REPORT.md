@@ -5,6 +5,17 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.5b — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator; frontend lint, vitest (25), build | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,833 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,833 passed**, 1 skipped | |
+| New: `test_accounts.py::test_consents_are_logged_and_the_latest_counts`, `::test_api_consents_name_the_ai_service` | Pass | TC-PRIV-01: append-only log, terms not changeable here, CSRF required, bad body 422 |
+| New: `test_api.py::test_owner_sees_consents_and_the_ai_reader`; `test_resume_assist.py` +2 | Pass | Both editions |
+| Browser check (SaaS, Playwright, https://localhost:8443) | Seen | Settings → Account → Privacy names the AI service, where and what is kept |
+
 ## M3.5a — 12 Dec 2026
 
 | Test | Result | Notes |

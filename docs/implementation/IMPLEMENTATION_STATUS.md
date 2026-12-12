@@ -955,3 +955,16 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | API changes | None |
 | Tests | Self-hosted 1,828 passed, 1 skipped; SaaS 1,828 passed, 1 skipped |
 | Remaining | Mac: `resume eval --provider ollama`. M3.5b: consent record and screen (EB-034), held-out set, hosted adapter after sign-up |
+
+## 38. M3.5b — Consent screen for AI reading (no migration)
+
+| | |
+|---|---|
+| Objective | Let each user grant or withdraw AI help reading their resume, naming the service first (PRIVACY_AND_CONSENT §3) |
+| Backlog items | EB-034 (TC-PRIV-01) |
+| Implemented | `AccountService.consents`, `has_consent`, `set_consent` (optional kinds only: `ai_processing`, `marketing`; each change appends a `user_consent` row and an audit event, the log is never edited). `resume_assist.notice` names the AI reader: SaaS "No AI service is switched on" until a provider is picked; personal edition the local Ollama model. `ai_reading_allowed`: SaaS needs a provider and the user's consent; personal edition only the local model. API `GET /api/v1/me/consents` (API-AUTH-15), `POST /api/v1/me/consents` (API-AUTH-16) (capability `account`, both editions, CSRF). Settings → Account → Privacy panel |
+| Deviations | No migration: `user_consent` (0011) already holds the kinds. The held-out resume set and the hosted adapter move to M3.5c, after Amit picks a provider |
+| Database changes | None |
+| API changes | Two additive endpoints |
+| Tests | `unit/test_resume_assist.py` (+2), `integration/test_accounts.py` (+2), `integration/test_api.py` (+1). Self-hosted 1,833 passed, 1 skipped; SaaS 1,833 passed, 1 skipped |
+| Remaining | M3.5c: hosted adapter, held-out set, provider accuracy run (after EB-033 sign-up) |

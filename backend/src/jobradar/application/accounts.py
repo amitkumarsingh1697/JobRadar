@@ -84,6 +84,14 @@ class Consents:
 
 
 @dataclass(frozen=True, slots=True)
+class ConsentState:
+    kind: str
+    granted: bool
+    version: str | None
+    at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
 class Profile:
     display_name: str | None = None
     timezone: str | None = None
@@ -457,6 +465,68 @@ class AccountService:
         with self._sessions() as session:
             status = session.scalar(select(AppUser.status).where(AppUser.id == uuid.UUID(user_id)))
         return status in SIGN_IN_STATUSES
+
+    # ----------------------------------------------------------------- consents
+
+    def consents(self, user_id: str) -> list[ConsentState]:
+        """The latest choice per consent kind (PRIVACY_AND_CONSENT §3). A kind never
+        recorded counts as not granted."""
+        with self._sessions() as session:
+            rows = session.scalars(
+                select(UserConsent)
+                .where(UserConsent.user_id == uuid.UUID(user_id))
+                .order_by(UserConsent.kind, UserConsent.at.desc())
+            ).all()
+        latest: dict[str, UserConsent] = {}
+        for r in rows:
+            latest.setdefault(r.kind, r)
+        out = []
+        for kind in ("terms", "privacy", *OPTIONAL_CONSENTS):
+            row = latest.get(kind)
+            if row is None:
+                out.append(ConsentState(kind, False, None, None))
+            else:
+                out.append(ConsentState(kind, row.granted, row.version, row.at))
+        return out
+
+    def has_consent(self, user_id: str, kind: str) -> bool:
+        return any(c.kind == kind and c.granted for c in self.consents(user_id))
+
+    def set_consent(
+        self,
+        user_id: str,
+        kind: str,
+        granted: bool,
+        *,
+        client: str | None = None,
+        user_agent: str | None = None,
+    ) -> ConsentState:
+        """Grant or withdraw an optional consent (EB-034). Appends a row; the log is
+        never edited. Terms and privacy change only through the legal flow."""
+        if kind not in OPTIONAL_CONSENTS:
+            raise ValidationFailedError("this consent cannot be changed here")
+        now = self._now()
+        uid = uuid.UUID(user_id)
+        with transaction(self._sessions) as session:
+            session.add(
+                UserConsent(
+                    user_id=uid,
+                    kind=kind,
+                    version=PRIVACY_VERSION,
+                    granted=granted,
+                    at=now,
+                    ip_prefix=ip_prefix(client) if client else None,
+                    user_agent=(user_agent or "")[:200] or None,
+                )
+            )
+            audit(
+                session,
+                Actor(ActorKind.WEB, user_id),
+                "account.consent_granted" if granted else "account.consent_withdrawn",
+                "consent",
+                kind,
+            )
+        return ConsentState(kind, granted, PRIVACY_VERSION, now)
 
     # ------------------------------------------------------------------ profile
 

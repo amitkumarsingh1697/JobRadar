@@ -292,6 +292,21 @@ export interface Account {
   created_at: string;
 }
 
+export interface ConsentState {
+  kind: "terms" | "privacy" | "ai_processing" | "marketing";
+  granted: boolean;
+  version: string | null;
+  at: string | null;
+}
+
+export interface AiNotice {
+  available: boolean;
+  provider: string | null;
+  label: string;
+  where: string;
+  retention: string;
+}
+
 export interface DeviceSession {
   id: string;
   created_at: string;

@@ -1,7 +1,7 @@
 import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
 import { api, ApiError, type Query } from "./api";
 import { DEFAULT_BRAND, offered } from "./capabilities";
-import type { Account, Application, DeviceSession, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, Material, Me, Run, Schedule, Source, Task } from "./types";
+import type { Account, AiNotice, ConsentState, Application, DeviceSession, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, Material, Me, Run, Schedule, Source, Task } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -18,6 +18,7 @@ export const keys = {
   publicAuth: ["csrf"] as const,
   account: ["account"] as const,
   deviceSessions: ["deviceSessions"] as const,
+  consents: ["consents"] as const,
   brand: ["brand"] as const,
   jobs: (q: Query) => ["jobs", q] as const,
   jobsAll: ["jobs"] as const,
@@ -169,6 +170,9 @@ export const usePublicAuth = () =>
   useQuery({ queryKey: keys.publicAuth, queryFn: () => api.get<PublicAuth>("/auth/csrf"), staleTime: Infinity });
 
 export const useAccount = () => useQuery({ queryKey: keys.account, queryFn: () => api.get<{ user: Account }>("/me").then((r) => r.user) });
+
+export const useConsents = () =>
+  useQuery({ queryKey: keys.consents, queryFn: () => api.get<{ consents: ConsentState[]; ai: AiNotice }>("/me/consents") });
 
 export const useDeviceSessions = () =>
   useQuery({ queryKey: keys.deviceSessions, queryFn: () => api.get<{ sessions: DeviceSession[] }>("/me/sessions").then((r) => r.sessions) });

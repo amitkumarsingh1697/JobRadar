@@ -154,3 +154,20 @@ def test_eval_command_runs_locally() -> None:
     assert "Resumes: 3" in ok.output and "Reader alone" in ok.output
     bad = CliRunner().invoke(app, ["resume", "eval", "--provider", "openai"])
     assert bad.exit_code == 2
+
+
+def test_saas_offers_no_ai_until_a_provider_is_picked() -> None:
+    saas = A.notice("saas", llm_enabled=True, llm_model="llama3.1:8b")
+    assert saas.available is False and saas.provider is None
+    assert A.ai_reading_allowed("saas", saas, consented=True) is False
+    hosted = A.AiNotice(True, "bedrock", "x", "India", "none")
+    assert A.ai_reading_allowed("saas", hosted, consented=False) is False
+    assert A.ai_reading_allowed("saas", hosted, consented=True) is True
+
+
+def test_the_personal_edition_uses_the_local_model_without_a_consent_step() -> None:
+    local = A.notice("self_hosted", llm_enabled=True, llm_model="llama3.1:8b")
+    assert local.available and local.provider == "ollama" and "llama3.1:8b" in local.label
+    assert A.ai_reading_allowed("self_hosted", local, consented=False) is True
+    off = A.notice("self_hosted", llm_enabled=False, llm_model="m")
+    assert A.ai_reading_allowed("self_hosted", off, consented=True) is False
