@@ -16,12 +16,12 @@ import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { relativeTime, shortDate } from "@/lib/format";
 import { readLocal, writeLocal } from "@/lib/local";
-import { useCapabilities, useJob } from "@/lib/queries";
+import { useCapabilities, useJob, useJobV2 } from "@/lib/queries";
 import { lifecycleBadge, locationFit, matchBand, sourceLabel } from "@/lib/vocab";
 import { AnalysisTab } from "./AnalysisTab";
 import { DescriptionTab } from "./DescriptionTab";
 import { JobActions } from "./JobActions";
-import { OtherPostings } from "./OtherPostings";
+import { Postings } from "./Postings";
 
 type Tab = "analysis" | "description" | "application";
 
@@ -56,6 +56,8 @@ export function EmptyDetail() {
 
 export function JobDetailPanel({ jobId, className }: { jobId: string; className?: string }) {
   const detail = useJob(jobId);
+  const v2 = useJobV2(jobId);
+  const pay = v2.data?.pay.filter((p) => p.status !== "not_disclosed") ?? [];
   const setStatus = useSetStatus();
   const caps = useCapabilities();
   const [tab, setTabState] = useState<Tab>(() => (readLocal("discover.tab") as Tab | null) ?? "analysis");
@@ -109,6 +111,17 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
               <span className="text-faint">·</span>
               <span>{job.sources.map(sourceLabel).join(", ")}</span>
             </p>
+            {pay.length > 0 && (
+              <p className="mt-1 text-sm text-fg/90" aria-label="Pay">
+                {pay.map((p, i) => (
+                  <span key={i} className="mr-3 inline-block">
+                    {p.label && pay.length > 1 && <span className="text-faint">{p.label}: </span>}
+                    {p.text}
+                    {p.converted && <span className="ml-1.5 text-xs text-faint">{p.converted}</span>}
+                  </span>
+                ))}
+              </p>
+            )}
           </div>
           <div className="flex shrink-0 flex-col items-center gap-1">
             <ScoreRing score={job.priority} size={56} />
@@ -118,7 +131,7 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
         <div className="mt-4">
           <JobActions job={job} onGenerate={() => setTab("application")} />
         </div>
-        <OtherPostings job={job} />
+        <Postings job={job} />
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex min-h-0 flex-1 flex-col">

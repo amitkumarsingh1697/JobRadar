@@ -890,7 +890,7 @@ def create_app(services: Services) -> FastAPI:
     @app.get(f"{API}/dashboard/summary")
     def dashboard(session: Owner) -> dict[str, Any]:
         runs = services.runs.list_runs(1)
-        top = services.runs.list_jobs(10, eligibility=["eligible"], sort="priority", group=True)
+        top = services.runs.list_jobs(10, eligibility=["eligible"], sort="priority")
         apps = services.tracker.list(None, limit=500)
         by_status: dict[str, int] = {}
         for a in apps:
@@ -941,7 +941,6 @@ def create_app(services: Services) -> FastAPI:
             500 if q else limit,
             eligibility=eligibility or ["eligible", "uncertain"],
             sort=sort,
-            group=True,
             filters=filters,
         )
         if q:

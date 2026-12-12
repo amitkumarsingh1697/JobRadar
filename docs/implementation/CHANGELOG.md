@@ -6,6 +6,14 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M4.5a — Each job on its own (12 Dec 2026)
+
+### Changed
+- Jobs with the same company and title are no longer folded together: each opening shows on its own, on the web and in Telegram.
+- A job found on several sites says "Also posted N more times", with every site, link and place. Look-alikes show as "Possible duplicate" with the reason, never merged.
+- The job header shows pay as posted, with any conversion marked approximate.
+- Telegram: `/listings <id>` replaces `/others` (the old name still works).
+
 ## M4.4 — One job page and clear salaries (12 Dec 2026)
 
 ### Added

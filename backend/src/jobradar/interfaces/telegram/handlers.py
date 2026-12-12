@@ -31,7 +31,6 @@ import structlog
 from jobradar.application import capabilities
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.auth import RateLimitedError
-from jobradar.application.dto import JobView, OtherPostingView
 from jobradar.application.errors import AppError, NotFoundError, ValidationFailedError
 from jobradar.application.exports import ExportFilters
 from jobradar.application.refs import short
@@ -41,7 +40,7 @@ from jobradar.bootstrap import Services
 from jobradar.config.brand import DEFAULT_NAME as DEFAULT_BRAND
 from jobradar.config.brand import brand_from
 from jobradar.config.settings import Mode
-from jobradar.domain.postings import places_summary, posting_place
+from jobradar.domain.postings import posting_place
 from jobradar.domain.tracker import AppStatus
 from jobradar.observability.logging import redact
 
@@ -56,9 +55,7 @@ DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 URL_RE = re.compile(r"^https?://\S{4,2000}$")
 PAGE = 5
-OTHERS_IN_CARD = 3  # other postings listed on a job card; the rest via /others
 OTHERS_PAGE = 6
-GROUP_NOTE = "Grouped by company and title only. These may be separate openings."
 
 COMMANDS: list[tuple[str, str]] = [
     ("status", "Dashboard: best matches, tracker, last run"),
@@ -67,7 +64,6 @@ COMMANDS: list[tuple[str, str]] = [
     ("top", "Top matches: /top 10"),
     ("jobs", "Search jobs: /jobs java lead"),
     ("job", "One job: /job <id>"),
-    ("others", "Other postings with the same title: /others <id> [page]"),
     ("listings", "Where this job is posted, and possible duplicates: /listings <id>"),
     ("why", "Why a job scored as it did: /why <id>"),
     ("materials", "Tailored resumes and cover letter: /materials <id>"),
@@ -263,7 +259,7 @@ class Dispatcher:
             "top": self._top,
             "jobs": self._jobs,
             "job": self._job,
-            "others": self._others,
+            "others": self._listings,  # v1 name, kept as an alias (M4.5)
             "listings": self._listings,
             "why": self._why,
             "materials": self._materials,
@@ -310,7 +306,7 @@ class Dispatcher:
 
     def _status(self, ctx: _Ctx, args: str) -> None:
         runs = self.s.runs.list_runs(1)
-        top = self.s.runs.list_jobs(3, eligibility=["eligible"], sort="priority", group=True)
+        top = self.s.runs.list_jobs(3, eligibility=["eligible"], sort="priority")
         apps = self.s.tracker.list(None, limit=500)
         counts: dict[str, int] = {}
         for a in apps:
@@ -366,7 +362,7 @@ class Dispatcher:
 
     def _top(self, ctx: _Ctx, args: str) -> None:
         n = _int(args, default=5, low=1, high=20)
-        jobs = self.s.runs.list_jobs(n, eligibility=["eligible"], sort="priority", group=True)
+        jobs = self.s.runs.list_jobs(n, eligibility=["eligible"], sort="priority")
         if not jobs:
             ctx.say("No eligible jobs yet.")
             return
@@ -376,9 +372,7 @@ class Dispatcher:
 
     def _jobs(self, ctx: _Ctx, args: str) -> None:
         needle = args.casefold()[:100]
-        rows = self.s.runs.list_jobs(
-            200, eligibility=["eligible", "uncertain"], sort="priority", group=True
-        )
+        rows = self.s.runs.list_jobs(200, eligibility=["eligible", "uncertain"], sort="priority")
         if needle:
             rows = [j for j in rows if needle in f"{j.title} {j.company}".casefold()]
         if not rows:
@@ -386,7 +380,7 @@ class Dispatcher:
             return
         lines = [
             f"{_score(j.priority)} {j.title} · {j.company} · {j.eligibility} #{short(j.id)}"
-            + (f" · also listed in {_summary(j)}" if j.other_postings else "")
+            + (f" · also posted {j.also_posted}×" if j.also_posted else "")
             for j in rows[:15]
         ]
         more = f"\n…and {len(rows) - 15} more. Narrow it: /jobs <words>" if len(rows) > 15 else ""
@@ -409,15 +403,9 @@ class Dispatcher:
             f"Priority {_score(j.priority)} · {j.eligibility} · India: {j.india_eligibility}",
             f"Your status: {status} · #{short(j.id)}" + (" · FIXTURE" if j.is_fixture else ""),
         ]
-        if j.other_postings:
-            lines += ["", f"Other postings with this title ({j.other_postings_total}):"]
-            lines += [_posting_line(p) for p in j.other_postings[:OTHERS_IN_CARD]]
-            more = j.other_postings_total - OTHERS_IN_CARD
-            lines.append(
-                (f"…and {more} more: /others {short(j.id)}\n" if more > 0 else "")
-                + "Open one: /job <id>. "
-                + GROUP_NOTE
-            )
+        if j.also_posted:
+            times = "time" if j.also_posted == 1 else "times"
+            lines.append(f"Also posted {j.also_posted} more {times}: /listings {short(j.id)}")
         hexid = j.id.replace("-", "")
         rows: Buttons = [
             [
@@ -437,30 +425,6 @@ class Dispatcher:
         if links:
             rows.append(links)
         return "\n".join(lines), rows
-
-    def _others(self, ctx: _Ctx, args: str) -> None:
-        """Interim (DEC-10.10): every other posting with this job's company and title."""
-        ref, _, page_text = _need(args, "/others <job id> [page]").partition(" ")
-        j = self.s.runs.get_job(self.s.runs.resolve_job(ref))
-        if not j.other_postings:
-            ctx.say(f"No other postings with this title. #{short(j.id)}")
-            return
-        shown = j.other_postings
-        pages = max(1, -(-len(shown) // OTHERS_PAGE))
-        page = _int(page_text or "1", default=1, low=1, high=pages)
-        chunk = shown[(page - 1) * OTHERS_PAGE : page * OTHERS_PAGE]
-        lines = [
-            f"Other postings: {j.title} · {j.company}",
-            f"Listed with #{short(j.id)} ({posting_place(j.locations, j.remote_type)})",
-            *[_posting_line(p, links=True) for p in chunk],
-        ]
-        footer = f"Page {page} of {pages}."
-        if page < pages:
-            footer += f" Next: /others {short(j.id)} {page + 1}"
-        if j.other_postings_total > len(shown):
-            footer += f" Showing the first {len(shown)} of {j.other_postings_total}."
-        lines += [footer, "Open one: /job <id>. " + GROUP_NOTE]
-        ctx.say("\n".join(lines))
 
     def _listings(self, ctx: _Ctx, args: str) -> None:
         """EB-074: every posting merged into this job, and possible duplicates."""
@@ -925,27 +889,6 @@ class Dispatcher:
 def _friendly(exc: AppError) -> str:
     text = str(exc) or "That didn't work."
     return text[0].upper() + text[1:] if text else text
-
-
-def _summary(j: JobView, limit: int = 70) -> str:
-    """Compact place summary for list lines, bounded so /jobs stays under Telegram's limit."""
-    places = (p.place for p in j.other_postings)
-    return places_summary(places, j.other_postings_total, max_len=limit)
-
-
-def _posting_line(p: OtherPostingView, *, links: bool = False) -> str:
-    """One other posting: its own id, place, source, eligibility and tracker status."""
-    status = p.application_status or "not tracked"
-    sources = ", ".join(p.sources[:2]) or "unknown source"
-    line = f"  {p.place} · {sources} · {p.eligibility} · {status} #{short(p.id)}"
-    if links:
-        # Both the original posting and the apply link, each in full: a cut link is broken,
-        # so a long one points to /job <id>, whose buttons carry it.
-        posting, apply = _safe_url(p.url), _safe_url(p.apply_url)
-        for label, link in (("Posting", posting), ("Apply", apply if apply != posting else None)):
-            if link:
-                line += f"\n    {label}: " + (link if len(link) <= 200 else f"/job {short(p.id)}")
-    return line
 
 
 def _need(args: str, usage: str) -> str:

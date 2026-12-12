@@ -1,7 +1,7 @@
 import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
-import { api, ApiError, type Query } from "./api";
+import { api, ApiError, type Query, v2 } from "./api";
 import { DEFAULT_BRAND, offered } from "./capabilities";
-import type { Account, AiNotice, ConsentState, Application, DeviceSession, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, Material, Me, Run, Schedule, Source, Task } from "./types";
+import type { Account, AiNotice, ConsentState, Application, DeviceSession, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, JobDetailV2, JobPostings, Material, Me, Run, Schedule, Source, Task } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,6 +23,8 @@ export const keys = {
   jobs: (q: Query) => ["jobs", q] as const,
   jobsAll: ["jobs"] as const,
   job: (id: string) => ["job", id] as const,
+  jobV2: (id: string) => ["jobV2", id] as const,
+  postings: (id: string) => ["postings", id] as const,
   counts: (since?: string) => ["jobCounts", since ?? ""] as const,
   summary: ["summary"] as const,
   applications: ["applications"] as const,
@@ -80,6 +82,20 @@ export const useJob = (id: string | undefined) =>
     queryKey: keys.job(id ?? ""),
     queryFn: () => api.get<JobDetail>(`/jobs/${encodeURIComponent(id ?? "")}`),
     enabled: !!id,
+  });
+
+export const useJobV2 = (id: string | undefined) =>
+  useQuery({
+    queryKey: keys.jobV2(id ?? ""),
+    queryFn: () => v2.get<JobDetailV2>(`/jobs/${encodeURIComponent(id ?? "")}`),
+    enabled: !!id,
+  });
+
+export const useJobPostings = (id: string | undefined, enabled = true) =>
+  useQuery({
+    queryKey: keys.postings(id ?? ""),
+    queryFn: () => v2.get<JobPostings>(`/jobs/${encodeURIComponent(id ?? "")}/postings`),
+    enabled: !!id && enabled,
   });
 
 export const useJobCounts = (since?: string) =>

@@ -34,7 +34,7 @@ export function toSearch(query: Query | undefined): string {
   return text ? `?${text}` : "";
 }
 
-async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, query?: Query, base = BASE): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   const init: RequestInit = { method, headers, credentials: "same-origin" };
   if (method !== "GET") {
@@ -44,7 +44,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   }
   let res: Response;
   try {
-    res = await fetch(BASE + path + toSearch(query), init);
+    res = await fetch(base + path + toSearch(query), init);
   } catch {
     throw new ApiError(0, "network", "The server is not reachable. Is it running?");
   }
@@ -62,6 +62,13 @@ export const api = {
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
   del: <T>(path: string) => request<T>("DELETE", path),
+};
+
+/** The v2 API (/api/v2): new Jobs screens (M4.5). Same cookies and CSRF. */
+export const v2 = {
+  get: <T>(path: string, query?: Query) => request<T>("GET", path, undefined, query, "/api/v2"),
+  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body, undefined, "/api/v2"),
+  del: <T>(path: string) => request<T>("DELETE", path, undefined, undefined, "/api/v2"),
 };
 
 export const downloadUrl = (materialId: string) => `${BASE}/materials/${encodeURIComponent(materialId)}/download`;
