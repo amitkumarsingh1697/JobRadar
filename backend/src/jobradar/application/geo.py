@@ -18,7 +18,9 @@ from jobradar.domain import geo
 from jobradar.infrastructure.db.models import Job, JobLocation, JobRemoteEligibility
 from jobradar.infrastructure.db.session import transaction
 
-PROCESSING_VERSION = 2  # bump when the parser changes enough to redo every job (2: M3.4e)
+PROCESSING_VERSION = (
+    3  # 3: M3.4g titles; bump when the parser changes enough to redo every job (2: M3.4e)
+)
 BACKFILL_BATCH = 500
 
 
@@ -44,7 +46,11 @@ def write_geo(session: Session, job: Job) -> geo.Scope:
                 )
             )
     scope = geo.remote_scope(
-        job.remote_type, job.locations or [], job.allowed_regions or [], job.description_text
+        job.remote_type,
+        job.locations or [],
+        job.allowed_regions or [],
+        job.description_text,
+        job.title,
     )
     for e in scope.eligibility:
         session.add(
