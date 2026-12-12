@@ -292,5 +292,6 @@ def test_match_commands_without_jobs(cli: None) -> None:
     assert "No open jobs to match" in invoke("match", "run")
     assert "run `jobradar match run`" in invoke("match", "compare")
     assert "No comparisons recorded yet" in invoke("match", "compare", "--history")
+    assert "(none: run `jobradar match run` first)" in invoke("match", "review", "--n", "5")
     assert "No match stored" in invoke("match", "show", "00000000-0000-0000-0000-000000000001")
     assert runner.invoke(app, ["match", "show", "nope"]).exit_code == 2

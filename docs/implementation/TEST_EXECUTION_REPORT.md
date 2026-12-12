@@ -5,6 +5,14 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.4f — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, docs validator | Pass | |
+| `integration/test_matching.py`, `test_cli.py`, both editions | 28 passed each | Full suites run in CI on the PR |
+| New: `test_matching.py::test_review_lists_both_sides` | Pass | Empty before a run; both sides sorted, ineligible left out, reasons rendered |
+
 ## M3.2c — 12 Dec 2026
 
 | Test | Result | Notes |

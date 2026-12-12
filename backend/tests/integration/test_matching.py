@@ -129,6 +129,25 @@ def test_compare_with_v1(
     assert [h["jobs"] for h in svc.history()] == [3]
 
 
+@pytest.mark.usefixtures("collected")
+def test_review_lists_both_sides(sessions: sessionmaker[Session], tmp_path: Path) -> None:
+    svc = MatchService(sessions, tmp_path)
+    a = _user(sessions, "a@x.test")
+    with user_scope(a):
+        assert svc.review() == {"new": [], "today": []}
+        _java_dev(sessions)
+        svc.run()
+        lists = svc.review(2)
+    assert len(lists["new"]) <= 2 and len(lists["today"]) <= 2
+    first = (lists["new"] or lists["today"])[0]
+    assert set(first) == {"job_id", "title", "company", "new", "today", "why"}
+    assert first["company"] and first["title"]
+    ranks = [i["new"]["rank"] for i in lists["new"]]
+    assert ranks == sorted(ranks, reverse=True)
+    assert all(i["new"]["eligibility"] != "ineligible" for i in lists["new"])
+    assert all(isinstance(w, str) and w for i in lists["new"] for w in i["why"])
+
+
 def test_roles_from_v1_targets_once(sessions: sessionmaker[Session]) -> None:
     roles = RoleService(sessions)
     a = _user(sessions, "a@x.test")

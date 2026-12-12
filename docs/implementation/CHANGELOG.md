@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.4f — Compare the two top lists (12 Dec 2026)
+
+### Added
+- `jobradar match review` lists the top jobs by the new matching and by today's scores side by side, with the reasons, so you can judge which is better before switching.
+
 ## M3.2c — Resume reader fixes (12 Dec 2026)
 
 ### Fixed

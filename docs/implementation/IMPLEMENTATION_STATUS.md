@@ -911,3 +911,17 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | API changes | None |
 | Tests | Unit 1,027 passed (golden set targets still met); `integration/test_resumes.py` and `test_career.py` 21 passed in each edition; full suites in CI |
 | Remaining | On the Mac: `resume reread` and `career from-resume` |
+
+## 35. M3.4f — Side-by-side review before the switch-over (no migration)
+
+| | |
+|---|---|
+| Objective | Agreement with today's scores is not the goal in itself (the new matching is meant to differ), so before M3.4d the owner judges the two top lists directly |
+| Backlog items | EB-036 |
+| Implemented | `MatchService.review(n)`: the top `n` open jobs by the new rank (not ineligible) and by today's priority (not ineligible), each with both verdicts and the new matching's first three reasons. CLI `jobradar match review [--n 25] [--out file.md]` marks jobs in both lists |
+| Deviations | None |
+| Files changed | `application/matching.py`, `interfaces/cli/main.py`; tests `integration/test_matching.py` (+1), `integration/test_cli.py` |
+| Database changes | None |
+| API changes | None |
+| Tests | `test_matching.py` and `test_cli.py` 28 passed in each edition; full suites in CI |
+| Remaining | Run on the Mac and share the lists with Amit; M3.4d on his go |
