@@ -5,6 +5,17 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M4.2–M4.4 — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator, `alembic check` | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,872 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,872 passed**, 1 skipped | |
+| New: `integration/test_search.py` feed, postings, job detail | 3 passed (both modes) | Role sections, grouping, facets; every posting with its link and place; possible duplicate with reason; detail with pay text, 404 on unknown id |
+| New: `integration/test_telegram.py::test_listings_shows_where_a_job_is_posted` | Pass | |
+| New: `unit/test_salary_display.py` | 6 passed | lakh/crore, k/M ranges, no currency, no period, approximate conversion line |
+
 ## M4.1 — 12 Dec 2026
 
 | Test | Result | Notes |

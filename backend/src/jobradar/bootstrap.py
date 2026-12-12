@@ -28,6 +28,7 @@ from jobradar.application.discovery import DiscoveryService
 from jobradar.application.doctor import DoctorService
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
+from jobradar.application.feed import FeedService
 from jobradar.application.geo import GeoService
 from jobradar.application.gmail import GmailService
 from jobradar.application.identity import IdentityProvider, MultiUserIdentity, OwnerIdentity
@@ -109,6 +110,7 @@ class Services:
     search_prefs: SearchPreferenceService
     matching: MatchService
     search: SearchService
+    feed: FeedService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -265,6 +267,7 @@ def build_services(settings: Settings | None = None) -> Services:
     compensation = CompensationService(sessions)
     shadow = ShadowService(sessions, settings.data_dir)
     matching = MatchService(sessions, settings.data_dir)
+    search = SearchService(sessions)
     rescore = matching.request_rescore_in
     fx_daily = settings.fx_daily if settings.fx_daily is not None else not self_hosted
     fx = FxService(sessions, fetch_ecb=lambda: _fetch_text(fetcher, ECB_DAILY_URL))
@@ -336,7 +339,8 @@ def build_services(settings: Settings | None = None) -> Services:
         roles=RoleService(sessions, on_change=rescore),
         search_prefs=SearchPreferenceService(sessions, personal=self_hosted, on_change=rescore),
         matching=matching,
-        search=SearchService(sessions),
+        search=search,
+        feed=FeedService(sessions, search),
         fx=fx,
     )
 

@@ -68,6 +68,7 @@ COMMANDS: list[tuple[str, str]] = [
     ("jobs", "Search jobs: /jobs java lead"),
     ("job", "One job: /job <id>"),
     ("others", "Other postings with the same title: /others <id> [page]"),
+    ("listings", "Where this job is posted, and possible duplicates: /listings <id>"),
     ("why", "Why a job scored as it did: /why <id>"),
     ("materials", "Tailored resumes and cover letter: /materials <id>"),
     ("docs", "Send the documents already made: /docs <id>"),
@@ -263,6 +264,7 @@ class Dispatcher:
             "jobs": self._jobs,
             "job": self._job,
             "others": self._others,
+            "listings": self._listings,
             "why": self._why,
             "materials": self._materials,
             "docs": self._docs,
@@ -458,6 +460,26 @@ class Dispatcher:
         if j.other_postings_total > len(shown):
             footer += f" Showing the first {len(shown)} of {j.other_postings_total}."
         lines += [footer, "Open one: /job <id>. " + GROUP_NOTE]
+        ctx.say("\n".join(lines))
+
+    def _listings(self, ctx: _Ctx, args: str) -> None:
+        """EB-074: every posting merged into this job, and possible duplicates."""
+        ref = _need(args, "/listings <job id>").split(" ")[0]
+        jid = self.s.runs.resolve_job(ref)
+        info = self.s.search.postings(jid)
+        posts = info["postings"]
+        lines = [f"Posted {len(posts)} time{'s' if len(posts) != 1 else ''} · #{short(jid)}"]
+        for p in posts[:OTHERS_PAGE]:
+            where = f" · {p['location_as_posted']}" if p["location_as_posted"] else ""
+            link = _safe_url(p["url"])
+            lines.append(f"• {p['source_name']}{where}" + (f"\n  {link}" if link else ""))
+        if len(posts) > OTHERS_PAGE:
+            lines.append(f"…and {len(posts) - OTHERS_PAGE} more.")
+        dupes = info["possible_duplicates"]
+        if dupes:
+            lines.append("Possible duplicates (not merged; each keeps its own card):")
+            for d in dupes[:OTHERS_PAGE]:
+                lines.append(f"• {d['title']} · {d['reason']} · /job {short(d['job_id'])}")
         ctx.say("\n".join(lines))
 
     def _why(self, ctx: _Ctx, args: str) -> None:

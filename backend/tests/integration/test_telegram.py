@@ -791,3 +791,28 @@ def test_long_other_postings_are_paged_within_telegram_limits(svc: Services) -> 
         seen |= {p.id for p in top.other_postings if f"#{p.id[:8]}" in out}
     assert seen == {p.id for p in top.other_postings}
     assert "Page 4 of 4." in _texts(d.handle(_msg(f"/others {top.id[:8]} 99")))
+
+
+def test_listings_shows_where_a_job_is_posted(
+    svc: Services, sessions: sessionmaker[Session]
+) -> None:  # EB-074
+    import uuid
+
+    from sqlalchemy import select
+
+    from jobradar.infrastructure.db.models import DedupeCandidate, Source, SourceJobIdentity
+
+    _link(svc)
+    one, two = _posting(svc, "Berlin"), _posting(svc, "Berlin", title="Staff Engineer II", n=1)
+    with sessions.begin() as s:
+        key = s.scalar(select(Source.key).order_by(Source.key).limit(1))
+        s.add(SourceJobIdentity(source_key=key, source_job_id="extra-1", job_id=uuid.UUID(one)))
+        # intake already proposed the pair as a possible duplicate (same title, same city)
+        assert s.scalar(select(DedupeCandidate.status)) == "pending"
+    d = Dispatcher(svc)
+    out = _texts(d.handle(_msg(f"/listings {one[:8]}")))
+    assert "Posted" in out and "times" in out
+    assert "Possible duplicates (not merged" in out and two[:8] in out
+    assert "Same company and title, same place" in out
+    assert "Usage" in _texts(d.handle(_msg("/listings")))
+    assert "listings" in [c for c, _ in COMMANDS]
