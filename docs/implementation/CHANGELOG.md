@@ -6,6 +6,24 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M4.4 — One job page and clear salaries (12 Dec 2026)
+
+### Added
+- One job view: the header stays fixed, with the description, every pay component, the skills it asks for, your application and why it matched.
+- Salaries read the same everywhere: "₹40–60 lakh a year", "Currency not disclosed" or "pay period not stated" instead of a guess, and any conversion is labelled approximate with its rate and date.
+
+## M4.3 — Where a job is posted (12 Dec 2026)
+
+### Added
+- A job found on several sites shows once, with "Also posted N more times" and every posting's site, link and place.
+- Jobs that only look alike (same company and title) are marked "Possible duplicate" with the reason, and are never merged.
+- Telegram: `/listings <id>`.
+
+## M4.2 — The feed behind the new Jobs page (12 Dec 2026)
+
+### Added
+- Your matched jobs by role section, grouped by country, remote, pay band, employer or any two of these, with counts for every filter value. The screens come in M4.5.
+
 ## M4.1 — Job search and saved searches (12 Dec 2026)
 
 ### Added

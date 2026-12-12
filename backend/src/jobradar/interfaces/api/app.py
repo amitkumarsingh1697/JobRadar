@@ -49,6 +49,7 @@ from jobradar.application.auth import (
     SessionView,
 )
 from jobradar.application.errors import AppError, ConflictError, NotFoundError
+from jobradar.application.feed import grouping as feed_grouping
 from jobradar.application.identity import IdentityProvider
 from jobradar.application.resumes import ResumeRejectedError
 from jobradar.application.runs import JobFilters
@@ -724,12 +725,12 @@ def create_app(services: Services) -> FastAPI:
 
     search = services.search
 
-    def _filters(request: Request) -> job_filter.JobFilter:
+    def _filters(request: Request, more: tuple[str, ...] = ()) -> job_filter.JobFilter:
         params: dict[str, list[str]] = {}
         for k, v in request.query_params.multi_items():
             params.setdefault(k, []).append(v)
         try:
-            return job_filter.parse(params, ignore=("limit", "cursor"))
+            return job_filter.parse(params, ignore=("limit", "cursor", *more))
         except job_filter.FilterError as exc:
             raise ApiError(400, "invalid_filter", str(exc)) from exc
 
@@ -749,6 +750,50 @@ def create_app(services: Services) -> FastAPI:
     ) -> dict[str, Any]:
         """API-JOB-04: open jobs with the user's match laid over them."""
         return _page(search.search(_filters(request), limit=limit, cursor=cursor))
+
+    @app.get(f"{API2}/feed/sections")
+    def feed_sections(session: Owner) -> dict[str, Any]:
+        """API-JOB-01: "all" and the user's approved role families, with counts."""
+        return {"sections": services.feed.sections()}
+
+    @app.get(f"{API2}/feed")
+    def feed(
+        request: Request,
+        session: Owner,
+        group_by: Annotated[str | None, Query(max_length=20)] = None,
+        then_by: Annotated[str | None, Query(max_length=20)] = None,
+        group: Annotated[str | None, Query(max_length=120)] = None,
+        subgroup: Annotated[str | None, Query(max_length=120)] = None,
+        limit: Annotated[int, Query(ge=1, le=50)] = 5,
+        cursor: Annotated[str | None, Query(max_length=200)] = None,
+    ) -> dict[str, Any]:
+        """API-JOB-02: the scored jobs, grouped on up to two dimensions."""
+        f = _filters(request, ("group_by", "then_by", "group", "subgroup"))
+        g = feed_grouping(group_by, then_by)
+        result = services.feed.feed(
+            f, g, group=group, subgroup=subgroup, limit=limit, cursor=cursor
+        )
+        return dict(jsonable_encoder(result))
+
+    @app.get(f"{API2}/feed/facets")
+    def feed_facets(request: Request, session: Owner) -> dict[str, Any]:
+        """API-JOB-03: counts per facet value for the current filters."""
+        return {"facets": services.feed.facets(_filters(request))}
+
+    @app.get(f"{API2}/jobs/{{job_id}}")
+    def job_detail_v2(
+        session: Owner, job_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """API-JOB-05: header card, description, pay, skills, application and the
+        match explanation (Match and Eligibility stay separate, DEC-10.9)."""
+        view = search.detail(job_id)
+        view["match_detail"] = services.matching.show(uuid.UUID(view["job_id"]))
+        return dict(jsonable_encoder(view))
+
+    @app.get(f"{API2}/jobs/{{job_id}}/postings")
+    def job_postings(session: Owner, job_id: Annotated[str, Path(max_length=36)]) -> dict[str, Any]:
+        """EB-074: every posting of this job, and possible duplicates with the reason."""
+        return dict(jsonable_encoder(search.postings(job_id)))
 
     @app.post(f"{API2}/jobs/{{job_id}}/save")
     def save_job(session: Owner, job_id: Annotated[str, Path(max_length=36)]) -> dict[str, Any]:

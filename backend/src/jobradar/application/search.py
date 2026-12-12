@@ -26,8 +26,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
 from jobradar.domain import job_filter as jf
+from jobradar.domain import salary_display
 from jobradar.infrastructure.db.models import (
+    Application,
     Company,
+    DedupeCandidate,
     Job,
     JobCompensation,
     JobLocation,
@@ -36,6 +39,9 @@ from jobradar.infrastructure.db.models import (
     JobSkill,
     SavedSearch,
     Skill,
+    Source,
+    SourceJobIdentity,
+    SourceObservation,
 )
 from jobradar.infrastructure.db.scope import mine, scoped_user_id
 from jobradar.infrastructure.db.session import transaction
@@ -110,14 +116,20 @@ class SearchService:
         nxt = _cursor(offset + limit) if more and offset + limit <= MAX_OFFSET else None
         return Page(cards, nxt, f.to_json())
 
-    def _query(self, session: Session, f: jf.JobFilter) -> tuple[Select[Any], Any]:
+    def _query(
+        self, session: Session, f: jf.JobFilter, *, matched_only: bool = False
+    ) -> tuple[Select[Any], Any]:
+        """Job ids passing ``f``, and the default order. ``matched_only`` (the feed) keeps
+        jobs the user was scored against."""
         uid = scoped_user_id(session)
         match_on = and_(JobMatch.job_id == Job.id, mine(session, JobMatch.user_id))
         q: Select[Any] = (
-            select(Job.id)
-            .outerjoin(JobMatch, match_on)
-            .where(Job.is_fixture.is_(False))
-            .where(Job.lifecycle_status.in_(f.lifecycle or DEFAULT_OPEN))
+            (select(Job.id).join(JobMatch, match_on).where(JobMatch.scoring_version != "none"))
+            if matched_only
+            else select(Job.id).outerjoin(JobMatch, match_on)
+        )
+        q = q.where(Job.is_fixture.is_(False)).where(
+            Job.lifecycle_status.in_(f.lifecycle or DEFAULT_OPEN)
         )
         order: Any = func.coalesce(JobMatch.rank_score, 0)
         if f.q:
@@ -282,6 +294,168 @@ class SearchService:
             cards = _cards(session, ids[:limit])
         nxt = _cursor(offset + limit) if more and offset + limit <= MAX_OFFSET else None
         return Page(cards, nxt, {})
+
+    # ------------------------------------------------------------- postings
+
+    def detail(self, job_id: str) -> dict[str, Any]:
+        """API-JOB-05 (PRD-UX-016): the fixed header (the card) plus what the tabs
+        show: the description, every pay component through the shared salary
+        formatter, required skills and this user's application status."""
+        jid = _job_id(job_id)
+        with self._sessions() as session:
+            job = session.get(Job, jid)
+            if job is None:
+                raise NotFoundError("No such job.")
+            card = _cards(session, [jid])[0]
+            pay = [
+                salary_display.describe(
+                    salary_display.Pay(
+                        component=c.component,
+                        amount_min=c.amount_min,
+                        amount_max=c.amount_max,
+                        currency=c.currency,
+                        period=c.period,
+                        disclosure_type=c.disclosure_type,
+                        usd_annual_min=c.usd_annual_min,
+                        usd_annual_max=c.usd_annual_max,
+                        fx_rate=c.fx_rate,
+                        fx_as_of=c.fx_as_of,
+                        fx_source=c.fx_source,
+                    )
+                )
+                for c in session.scalars(
+                    select(JobCompensation)
+                    .where(JobCompensation.job_id == jid)
+                    .order_by(JobCompensation.component != "base", JobCompensation.component)
+                )
+            ] or [salary_display.describe(None)]
+            rank = {"required": 0, "preferred": 1, "mentioned": 2}
+            skills = sorted(
+                (
+                    {"slug": slug, "name": name, "importance": importance}
+                    for slug, name, importance in session.execute(
+                        select(Skill.slug, Skill.name, JobSkill.importance)
+                        .join(Skill, Skill.id == JobSkill.skill_id)
+                        .where(JobSkill.job_id == jid)
+                    ).all()
+                ),
+                key=lambda k: (rank.get(k["importance"], 3), k["name"]),
+            )
+            app = session.scalar(
+                select(Application).where(
+                    Application.job_id == jid, mine(session, Application.user_id)
+                )
+            )
+        return {
+            **card,
+            "description": job.description_text,
+            "pay": pay,
+            "skills": skills,
+            "application": None
+            if app is None
+            else {
+                "id": str(app.id),
+                "status": app.status,
+                "status_changed_at": app.status_changed_at,
+            },
+        }
+
+    def postings(self, job_id: str) -> dict[str, Any]:
+        """EB-074 (DEDUPLICATION §6): every posting merged into this job by a
+        deterministic key, and the pending possible duplicates with their reason."""
+        jid = _job_id(job_id)
+        with self._sessions() as session:
+            job = session.get(Job, jid)
+            if job is None:
+                raise NotFoundError("No such job.")
+            latest = (
+                select(
+                    SourceObservation.source_key,
+                    SourceObservation.source_job_id,
+                    SourceObservation.url,
+                    SourceObservation.fields,
+                    SourceObservation.last_seen_at,
+                    func.row_number()
+                    .over(
+                        partition_by=(
+                            SourceObservation.source_key,
+                            SourceObservation.source_job_id,
+                        ),
+                        order_by=SourceObservation.last_seen_at.desc(),
+                    )
+                    .label("n"),
+                )
+                .where(SourceObservation.job_id == jid)
+                .subquery()
+            )
+            rows = session.execute(
+                select(
+                    SourceJobIdentity.source_key,
+                    SourceJobIdentity.source_job_id,
+                    SourceJobIdentity.first_seen_at,
+                    Source.display_name,
+                    latest.c.url,
+                    latest.c.fields,
+                    latest.c.last_seen_at,
+                )
+                .outerjoin(Source, Source.key == SourceJobIdentity.source_key)
+                .outerjoin(
+                    latest,
+                    and_(
+                        latest.c.source_key == SourceJobIdentity.source_key,
+                        latest.c.source_job_id == SourceJobIdentity.source_job_id,
+                        latest.c.n == 1,
+                    ),
+                )
+                .where(SourceJobIdentity.job_id == jid)
+                .order_by(SourceJobIdentity.first_seen_at)
+            ).all()
+            items = []
+            for key, _sid, first, name, url, fields, last in rows:
+                place = (fields or {}).get("locations") or (fields or {}).get("location")
+                if isinstance(place, list):
+                    place = ", ".join(str(p) for p in place[:3])
+                items.append(
+                    {
+                        "source": key,
+                        "source_name": name or key,
+                        "url": url or job.canonical_url,
+                        "location_as_posted": place or None,
+                        "first_seen_at": first,
+                        "last_seen_at": last,
+                    }
+                )
+            pairs = (
+                session.execute(
+                    select(DedupeCandidate).where(
+                        DedupeCandidate.status == "pending",
+                        or_(DedupeCandidate.job_a == jid, DedupeCandidate.job_b == jid),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            others = {(p.job_b if p.job_a == jid else p.job_a): p for p in pairs}
+            cards = _cards(session, list(others))
+        possible = []
+        for card in cards:
+            p = others[uuid.UUID(card["job_id"])]
+            same_place = bool((p.signals or {}).get("location_overlap"))
+            possible.append(
+                {
+                    **card,
+                    "similarity": float(p.similarity),
+                    "reason": "Same company and title, "
+                    + ("same place" if same_place else "a different place"),
+                }
+            )
+        return {
+            "job_id": str(jid),
+            "postings": items,
+            "also_posted": max(0, len(items) - 1),
+            "possible_duplicates": possible,
+            "note": "Possible duplicates are not merged. Each keeps its own card until reviewed.",
+        }
 
     # --------------------------------------------------------- saved searches
 
@@ -462,6 +636,22 @@ def _cards(session: Session, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
         places.setdefault(loc.job_id, []).append(
             {"country_code": loc.country_code, "city": loc.city, "kind": loc.kind}
         )
+    postings = dict(
+        session.execute(
+            select(SourceJobIdentity.job_id, func.count())
+            .where(SourceJobIdentity.job_id.in_(ids))
+            .group_by(SourceJobIdentity.job_id)
+        ).all()
+    )
+    possible: dict[uuid.UUID, int] = {}
+    for a, b in session.execute(
+        select(DedupeCandidate.job_a, DedupeCandidate.job_b).where(
+            DedupeCandidate.status == "pending",
+            or_(DedupeCandidate.job_a.in_(ids), DedupeCandidate.job_b.in_(ids)),
+        )
+    ):
+        for jid in (a, b):
+            possible[jid] = possible.get(jid, 0) + 1
     pay: dict[uuid.UUID, JobCompensation] = {}
     for c in session.scalars(
         select(JobCompensation)
@@ -513,6 +703,8 @@ def _cards(session: Session, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
                     "salary_status": m.salary_status,
                 },
                 "user_state": m.user_state if m is not None else "new",
+                "also_posted": max(0, int(postings.get(jid, 1)) - 1),
+                "possible_duplicates": possible.get(jid, 0),
             }
         )
     return out

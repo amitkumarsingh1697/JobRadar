@@ -7,6 +7,7 @@ import uuid
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.bootstrap import Services
@@ -163,3 +164,179 @@ def test_saved_searches(client: TestClient, svc: Services) -> None:
     assert client.delete(f"{V2}/saved-searches/{other['id']}", headers=h).status_code == 204
     assert client.get(f"{V2}/saved-searches/{other['id']}").status_code == 404
     assert client.get(f"{V2}/saved-searches/nope").status_code == 404
+
+
+# ------------------------------------------------------------------ feed (M4.2)
+
+
+def _score(
+    sessions: sessionmaker[Session], jobs: dict[str, str], bands: dict[str, tuple[str, float]]
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """Give the owner a scored match per job and approve one role family for the java
+    job; returns (owner id, family id)."""
+    from jobradar.infrastructure.db.models import (
+        AppUser,
+        CandidateRole,
+        JobLocation,
+        JobRoleMapping,
+        RoleFamily,
+    )
+
+    with sessions() as s, s.begin():
+        owner = s.scalar(select(AppUser.id).order_by(AppUser.created_at).limit(1))
+        assert owner is not None
+        fam = s.scalar(select(RoleFamily.id).where(RoleFamily.slug == "backend_engineering"))
+        assert fam is not None
+        for key, (band, rank) in bands.items():
+            values = {"band": band, "rank_score": rank, "relevance": rank,
+                      "eligibility": "eligible", "geo_eligibility": "eligible",
+                      "scoring_version": "m2.0", "user_state": "new"}  # fmt: skip
+            s.execute(
+                pg_insert(JobMatch)
+                .values(user_id=owner, job_id=uuid.UUID(jobs[key]), **values)
+                .on_conflict_do_update(index_elements=["user_id", "job_id"], set_=values)
+            )
+        s.execute(text("DELETE FROM job_role_mapping WHERE job_id = :j"), {"j": jobs["java"]})
+        s.add(JobRoleMapping(job_id=uuid.UUID(jobs["java"]), role_family_id=fam,
+                             confidence=0.9, method="title_exact", classifier_version=3))  # fmt: skip
+        s.add(CandidateRole(user_id=owner, role_family_id=fam, state="approved"))
+        # the Python job has no parsed place yet in some fixtures: give it Berlin
+        if not s.scalar(
+            select(JobLocation.id).where(JobLocation.job_id == uuid.UUID(jobs["python"]))
+        ):
+            s.add(JobLocation(job_id=uuid.UUID(jobs["python"]), raw="Berlin, Germany",
+                              country_code="DE", city="Berlin", kind="office", confidence=0.9))  # fmt: skip
+    return owner, fam
+
+
+def test_feed_sections_groups_and_facets(
+    client: TestClient, svc: Services, sessions: sessionmaker[Session]
+) -> None:
+    jobs = _jobs(svc)
+    _login(client, svc)
+    _, fam = _score(sessions, jobs, {"java": ("strong", 90), "python": ("good", 70),
+                                     "rust": ("weak", 30)})  # fmt: skip
+
+    sections = client.get(f"{V2}/feed/sections").json()["sections"]
+    assert sections[0] == {"id": "all", "name": "All roles", "total": 3, "new": 3, "strong": 1}
+    assert sections[1]["id"] == str(fam) and sections[1]["total"] == 1
+
+    flat = client.get(f"{V2}/feed").json()
+    assert flat["total"] == 3 and [g["key"] for g in flat["groups"]] == ["all"]
+    assert [i["job_id"] for i in flat["groups"][0]["items"]] == [
+        jobs["java"],
+        jobs["python"],
+        jobs["rust"],
+    ]  # best first
+
+    by_country = client.get(f"{V2}/feed", params={"group_by": "country", "limit": 1}).json()
+    keys = {g["key"]: g for g in by_country["groups"]}
+    assert keys["DE"]["label"] == "Germany" and keys["DE"]["count"] == 1
+    assert sum(g["count"] for g in by_country["groups"]) == 3  # each job once
+
+    two = client.get(f"{V2}/feed", params={"group_by": "remote", "then_by": "salary_band"}).json()
+    assert all("subgroups" in g for g in two["groups"])
+    assert {s["key"] for g in two["groups"] for s in g["subgroups"]} == {"not_disclosed"}
+
+    in_section = client.get(f"{V2}/feed", params={"section": str(fam)}).json()
+    assert in_section["total"] == 1
+
+    # one leaf pages on by itself
+    page = client.get(f"{V2}/feed", params={"group": "all", "limit": 2}).json()
+    assert len(page["items"]) == 2 and page["next_cursor"]
+    rest = client.get(
+        f"{V2}/feed", params={"group": "all", "limit": 2, "cursor": page["next_cursor"]}
+    ).json()
+    assert [i["job_id"] for i in rest["items"]] == [jobs["rust"]] and rest["next_cursor"] is None
+
+    facets = client.get(f"{V2}/feed/facets", params={"band": "strong"}).json()["facets"]
+    assert set(facets) == {"country", "salary_band", "remote", "seniority", "employer", "industry"}
+    assert sum(v["count"] for v in facets["remote"]) == 1
+    assert facets["employer"][0]["label"] == "Acme"
+
+    for bad in ({"group_by": "moon"}, {"then_by": "country"},
+                {"group_by": "country", "then_by": "country"}):  # fmt: skip
+        assert client.get(f"{V2}/feed", params=bad).status_code == 422, bad
+    assert client.get(f"{V2}/feed", params={"band": "nope"}).status_code == 400
+
+
+# ------------------------------------------------------- postings (M4.3, EB-074)
+
+
+def test_postings_and_possible_duplicates(
+    client: TestClient, svc: Services, sessions: sessionmaker[Session]
+) -> None:
+    from jobradar.infrastructure.db.models import (
+        DedupeCandidate,
+        Source,
+        SourceJobIdentity,
+        SourceObservation,
+    )
+
+    jobs = _jobs(svc)
+    twin = _add(svc, "Senior Java Engineer", "Acme", "Payments platform in Java.", "Pune, India")
+    java = uuid.UUID(jobs["java"])
+    with sessions() as s, s.begin():
+        keys = list(s.scalars(select(Source.key).order_by(Source.key).limit(2)))
+        before = s.scalar(
+            select(text("count(*)"))
+            .select_from(SourceJobIdentity)
+            .where(SourceJobIdentity.job_id == java)
+        )
+        for n, key in enumerate(keys):
+            s.add(SourceJobIdentity(source_key=key, source_job_id=f"x-{n}", job_id=java))
+            s.add(SourceObservation(job_id=java, source_key=key, source_job_id=f"x-{n}",
+                                    url=f"https://jobs.example.com/{key}/{n}",
+                                    content_hash=f"h{n}", fields={"locations": ["Bengaluru"]}))  # fmt: skip
+        a, b = sorted((java, uuid.UUID(twin)))
+        s.add(DedupeCandidate(job_a=a, job_b=b, similarity=91,
+                              signals={"title": 100, "location_overlap": False}))  # fmt: skip
+    _login(client, svc)
+    info = client.get(f"{V2}/jobs/{jobs['java']}/postings").json()
+    assert len(info["postings"]) == before + 2
+    assert info["also_posted"] == before + 1
+    urls = {p["url"] for p in info["postings"]}
+    assert {f"https://jobs.example.com/{k}/{n}" for n, k in enumerate(keys)} <= urls
+    assert info["postings"][-1]["location_as_posted"] == "Bengaluru"
+    [dup] = info["possible_duplicates"]
+    assert dup["job_id"] == twin and dup["reason"] == "Same company and title, a different place"
+
+    cards = {c["job_id"]: c for c in client.get(f"{V2}/jobs/search").json()["items"]}
+    assert cards[jobs["java"]]["also_posted"] == before + 1
+    assert cards[jobs["java"]]["possible_duplicates"] == 1
+    assert cards[twin]["possible_duplicates"] == 1 and cards[twin]["also_posted"] == 0
+    assert client.get(f"{V2}/jobs/{uuid.uuid4()}/postings").status_code == 404
+
+
+# ------------------------------------------------------- job detail v2 (M4.4)
+
+
+def test_job_detail_v2_header_pay_and_tabs(
+    client: TestClient, svc: Services, sessions: sessionmaker[Session]
+) -> None:
+    from decimal import Decimal
+
+    from jobradar.infrastructure.db.models import JobCompensation
+
+    jobs = _jobs(svc)
+    java = uuid.UUID(jobs["java"])
+    with sessions() as s, s.begin():
+        s.execute(text("DELETE FROM job_compensation WHERE job_id = :j"), {"j": java})
+        s.add(JobCompensation(job_id=java, component="base", disclosure_type="employer_disclosed",
+                              amount_min=Decimal(4_000_000), amount_max=Decimal(6_000_000),
+                              currency="INR", currency_basis="symbol", period="year",
+                              amount_kind="range",
+                              confidence="high"))  # fmt: skip
+    _login(client, svc)
+    view = client.get(f"{V2}/jobs/{jobs['java']}").json()
+    assert view["job_id"] == jobs["java"] and view["title"]
+    assert view["description"]
+    [base] = view["pay"]
+    assert base["text"] == "₹40–60 lakh a year" and base["status"] == "disclosed"
+    assert view["application"] is None
+    assert "match_detail" in view
+
+    other = client.get(f"{V2}/jobs/{jobs['python']}").json()
+    assert other["pay"][0]["status"] == "not_disclosed"
+    assert client.get(f"{V2}/jobs/{uuid.uuid4()}").status_code == 404
+    assert client.get(f"{V2}/jobs/not-a-uuid").status_code in (400, 404)

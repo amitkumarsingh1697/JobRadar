@@ -993,3 +993,43 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | API changes | Additive: `/api/v2/jobs/search`, `/api/v2/jobs/{id}/save`, `/dismiss`, `/api/v2/feed/seen`, `/api/v2/saved-jobs`, `/api/v2/saved-searches[/{id}]` |
 | Tests | `unit/test_job_filter.py` (20), `integration/test_search.py` (4), cross-tenant (+saved jobs, hidden jobs, saved searches), editions (v2 routes in the registry). Self-hosted 1,861 passed, 1 skipped; SaaS 1,861 passed, 1 skipped |
 | Remaining | Mac: 0019 needs Amit's go. M4.2 feed |
+
+## 41. M4.2 — Feed: role sections, grouping and facets (no migration)
+
+| | |
+|---|---|
+| Objective | The personalised feed behind the new Jobs screen (V2-4; API_SPECIFICATION §3.7) |
+| Backlog / requirements | API-JOB-01..03 (Feed sections, grouping, facets in the V2-4 roadmap) |
+| Implemented | `application/feed.py` `FeedService`: the user's scored jobs (`job_match.scoring_version` set) passing JobFilterV1, best first. `sections()`: "All roles" plus approved role families with total / new / strong counts. `feed()`: grouping on one or two of country, city, remote, salary band, employer, seniority, employment type, industry, role; each leaf has its count, first items and a cursor; `group` + `subgroup` page one leaf. A job is counted once per view (first office country; no country and remote → "Remote, no country stated"). Salary bands from the base pay's USD annual figure; "not comparable" when the match says so. `facets()`: top 15 values per facet for the current filters. Freshness: count of stale jobs with a notice. Routes `/api/v2/feed`, `/feed/sections`, `/feed/facets` |
+| Deviations | Freshness reports stale jobs, not per-source health (source health is admin-only in SaaS) |
+| Database changes | None |
+| API changes | Additive |
+| Tests | `integration/test_search.py::test_feed_sections_groups_and_facets` (both editions) |
+| Remaining | M4.3 duplicates |
+
+## 42. M4.3 — "Also posted N more times" and possible duplicates (no migration)
+
+| | |
+|---|---|
+| Objective | Show deterministic duplicates as one job with every posting, and fuzzy pairs as possible duplicates (DEDUPLICATION §6, PRD-JOB-012) |
+| Backlog / requirements | EB-074 (part), TC-DEDUP-06..07, PRD-TELEGRAM-007 |
+| Implemented | JobCards carry `also_posted` (source identities − 1) and `possible_duplicates` (pending `dedupe_candidate` pairs). `SearchService.postings(job_id)`: every posting merged by L1–L4 keys with source, link (latest record), location as posted, first and last seen; possible duplicates as cards with a reason ("same company and title, same place / a different place"); never merged. `GET /api/v2/jobs/{id}/postings`; bot `/listings <id>` |
+| Deviations | The v1 company-and-title grouping on the web and `/others` stay until the new Jobs screens replace the v1 list in M4.5 (then both are retired, TC-DEDUP-08). The review-queue item for possible duplicates comes with Home in M4.5 |
+| Database changes | None |
+| API changes | Additive (`also_posted`, `possible_duplicates` on cards; postings route) |
+| Tests | `integration/test_search.py::test_postings_and_possible_duplicates`, `integration/test_telegram.py::test_listings_shows_where_a_job_is_posted` |
+| Remaining | M4.4 job detail v2 |
+
+## 43. M4.4 — Job detail v2 and one salary formatter (no migration)
+
+| | |
+|---|---|
+| Objective | One job view with a fixed header and the Job details / Company / Application tabs (PRD-UX-016), and one shared salary formatter (PRD-SALARY-009/010, DEC-10.8/10.9) |
+| Backlog / requirements | EB-075, API-JOB-05, PRD-SALARY-009, PRD-SALARY-010, PRD-UX-016 |
+| Implemented | `domain/salary_display.py`: `amount()` (₹ lakh/crore, k/M elsewhere), `describe()` returning label, text as posted, an approximate conversion line with rate, date and source, and a status (`disclosed`, `no_currency` → "Currency not disclosed", `no_period` → "pay period not stated", `not_disclosed`). Pay period and currency are never inferred. `SearchService.detail(job_id)` and `GET /api/v2/jobs/{id}`: the card (header), description, every pay component, skills by importance, this user's application, and the match explanation (`MatchService.show`), kept separate from eligibility |
+| Deviations | The Company tab reuses the existing company endpoints until M4.6 |
+| Database changes | None |
+| API changes | Additive |
+| Tests | `unit/test_salary_display.py` (6), `integration/test_search.py::test_job_detail_v2_header_pay_and_tabs` |
+| Remaining | M4.5 new Jobs screens and navigation |
+
