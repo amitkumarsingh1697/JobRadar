@@ -1033,3 +1033,16 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | Tests | `unit/test_salary_display.py` (6), `integration/test_search.py::test_job_detail_v2_header_pay_and_tabs` |
 | Remaining | M4.5 new Jobs screens and navigation |
 
+## 44. M4.5a — Job page shows where a job is posted; v1 grouping retired (no migration)
+
+| | |
+|---|---|
+| Objective | Replace the interim company-and-title grouping (DEC-10.10) with EB-074 on the web and in Telegram, and show pay through the shared formatter |
+| Backlog / requirements | EB-074, EB-075 (part), PRD-JOB-012, TC-DEDUP-08, AT-37 |
+| Implemented | `RunService.list_jobs` lists every job on its own (the `group` option is gone) and `job_counts` counts one per job; `JobView.also_posted` from `job_source_identity`. Web: `Postings.tsx` ("Also posted N more times" with site, link, place, first/last seen; possible duplicates with the reason and an Open link) replaces `OtherPostings.tsx`; list rows show "Also posted N more times"; the job header shows pay from `GET /api/v2/jobs/{id}` with the approximate conversion. Telegram: job card says "Also posted N more times: /listings id"; `/others` is an alias of `/listings` and leaves the command menu |
+| Deviations | `similar_ids`, `other_postings` and `other_postings_total` stay in v1 responses, always empty, so older clients keep working |
+| Database changes | None |
+| API changes | v1: grouping retired (rows that were folded now appear on their own); `also_posted` added. Additive in shape |
+| Tests | `integration/test_listing.py` (4), `integration/test_api.py::test_jobs_api_lists_each_posting_on_its_own`, `integration/test_telegram.py::test_each_posting_is_its_own_job_in_telegram`; browser check of the job page |
+| Remaining | M4.5b navigation and Home |
+

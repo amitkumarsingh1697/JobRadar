@@ -127,8 +127,7 @@ class JobView:
     india_eligibility: str = "unknown"
     location_tier: int | None = None
     verification_state: str = "unverified"
-    # Other postings with the same company and title folded under this entry (grouped
-    # listings only). Kept for older consumers; other_postings carries the details.
+    # Retired with the v1 grouping (M4.5); always empty, kept for older consumers.
     similar_ids: list[str] = field(default_factory=list)
     # The owner's tracker status for this job, if any (None = not tracked).
     application_status: str | None = None
@@ -138,10 +137,12 @@ class JobView:
     employment_type: str | None = None
     # Lifecycle (CANONICAL §3, migration 0016b): open_verified, stale, removed_from_source …
     lifecycle_status: str = "discovered"
-    # Interim (DEC-10.10): every other stored posting with the same company and title,
-    # best first, capped at OTHER_POSTINGS_CAP; other_postings_total is the full count.
+    # Retired with the v1 grouping (M4.5); always empty, kept for older consumers.
     other_postings: list[OtherPostingView] = field(default_factory=list)
     other_postings_total: int = 0
+    # EB-074: more postings merged into this job by a deterministic key (same job,
+    # another site or link). Inspect them with GET /api/v2/jobs/{id}/postings.
+    also_posted: int = 0
 
 
 @dataclass(frozen=True, slots=True)

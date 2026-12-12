@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M4.5a — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator; frontend tsc, lint, vitest (20), build | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,869 passed**, 1 skipped | Old grouping tests replaced by TC-DEDUP-08 tests |
+| pytest, `JR_MODE=saas` | **1,869 passed**, 1 skipped | |
+| Browser (Playwright, SaaS edition over https) | Pass | Job page: pay line with approximate conversion, "Also posted 1 more time" panel with sites and links, possible duplicates with reason; list row shows "Also posted" |
+
 ## M4.2–M4.4 — 12 Dec 2026
 
 | Test | Result | Notes |

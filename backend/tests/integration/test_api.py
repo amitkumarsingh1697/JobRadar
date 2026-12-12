@@ -420,10 +420,8 @@ def test_failure_limiter_windows() -> None:
         limiter.check("c")  # global cap: 3 failures in 100 s
 
 
-def test_jobs_api_lists_other_postings_with_their_own_ids(
-    client: TestClient, svc: Services
-) -> None:
-    """Interim (DEC-10.10): grouped rows carry the other postings; old fields stay."""
+def test_jobs_api_lists_each_posting_on_its_own(client: TestClient, svc: Services) -> None:
+    """TC-DEDUP-08: the v1 grouping is retired; old fields stay, empty."""
     _login(client, svc)
     ids = []
     for city in ("Berlin", "London"):
@@ -439,24 +437,12 @@ def test_jobs_api_lists_other_postings_with_their_own_ids(
     items = client.get(
         "/api/v1/jobs", params={"eligibility": ["eligible", "uncertain", "rejected", "unevaluated"]}
     ).json()["items"]
-    assert len(items) == 1
-    row = items[0]
-    other = next(i for i in ids if i != row["id"])
-    assert row["similar_ids"] == [other]  # unchanged for older consumers
-    assert row["other_postings_total"] == 1
-    p = row["other_postings"][0]
-    assert p["id"] == other and p["url"] == f"https://example.com/wrike/{p['locations'][0]}"
-    assert set(p) >= {
-        "place",
-        "remote_type",
-        "sources",
-        "apply_url",
-        "eligibility",
-        "application_status",
-    }
-    detail = client.get(f"/api/v1/jobs/{other}").json()["job"]
-    assert detail["id"] == other  # each posting opens on its own
-    assert [x["id"] for x in detail["other_postings"]] == [row["id"]]
+    assert {i["id"] for i in items} == set(ids)
+    for row in items:
+        assert row["similar_ids"] == [] and row["other_postings"] == []
+        assert row["other_postings_total"] == 0 and row["also_posted"] == 0
+    detail = client.get(f"/api/v1/jobs/{ids[1]}").json()["job"]
+    assert detail["id"] == ids[1] and detail["also_posted"] == 0
 
 
 def test_owner_sees_consents_and_the_ai_reader(client: TestClient, svc: Services) -> None:

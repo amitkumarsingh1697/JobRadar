@@ -37,7 +37,7 @@ export interface Job {
   verification_state: string;
   /** CANONICAL §3: discovered, open_unverified, open_verified, stale, removed_from_source, closed, expired … */
   lifecycle_status?: string;
-  /** Kept for older consumers; other_postings carries the details. */
+  /** Retired with the v1 grouping (M4.5); always empty. */
   similar_ids: string[];
   application_status: AppStatus | null;
   experience_min: number | null;
@@ -45,8 +45,11 @@ export interface Job {
   seniority: string;
   employment_type: string | null;
   /** Interim (DEC-10.10): other stored postings with the same company and title. */
+  /** Retired with the v1 grouping (M4.5); always empty. */
   other_postings: OtherPosting[];
   other_postings_total: number;
+  /** EB-074: more postings merged into this job (another site or link). */
+  also_posted: number;
 }
 
 /**
@@ -431,4 +434,45 @@ export interface SourceHealthSummary {
   providers: ProviderHealth[];
   runs_last_24h: Record<string, number>;
   generated_at: string;
+}
+
+/** GET /api/v2/jobs/{id}/postings (EB-074). */
+export interface JobPosting {
+  source: string;
+  source_name: string;
+  url: string;
+  location_as_posted: string | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+}
+
+export interface PossibleDuplicate {
+  job_id: string;
+  title: string;
+  employer: { id: string; name: string };
+  reason: string;
+  similarity: number | null;
+}
+
+export interface JobPostings {
+  job_id: string;
+  postings: JobPosting[];
+  also_posted: number;
+  possible_duplicates: PossibleDuplicate[];
+}
+
+/** One pay component through the shared salary formatter (PRD-SALARY-009/010). */
+export interface PayLine {
+  label: string | null;
+  text: string;
+  converted: string | null;
+  status: "disclosed" | "no_currency" | "no_period" | "not_disclosed";
+}
+
+/** GET /api/v2/jobs/{id} (API-JOB-05): only the parts the SPA reads. */
+export interface JobDetailV2 {
+  job_id: string;
+  also_posted: number;
+  possible_duplicates: number;
+  pay: PayLine[];
 }
