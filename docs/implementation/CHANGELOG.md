@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M4.1 — Job search and saved searches (12 Dec 2026)
+
+### Added
+- A new search over every open job: words anywhere in the title or description, forgiving small title typos, with filters for country, city, remote, seniority, employer, skills, pay and match band.
+- Save a job, hide a job (and undo), and keep named searches with alert settings. The new web screens that use these come in M4.5.
+
 ## M3.5b — Privacy choices in Settings (12 Dec 2026)
 
 ### Added

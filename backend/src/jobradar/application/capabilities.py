@@ -26,6 +26,7 @@ from jobradar.application.errors import AppError
 from jobradar.config.settings import Mode
 
 API_PREFIX = "/api/v1"
+API_V2_PREFIX = "/api/v2"
 BOTH = frozenset({Mode.SELF_HOSTED, Mode.SAAS})
 PERSONAL = frozenset({Mode.SELF_HOSTED})
 SAAS_ONLY = frozenset({Mode.SAAS})
@@ -115,6 +116,13 @@ CAPABILITIES: tuple[Capability, ...] = (
              "/career/roles/{candidate_role_id}", "/career/search-strategy", "/role-families"),
     ),
     Capability(
+        "job_search", "Search jobs, save or hide them, and keep saved searches",
+        Layer.EVERYDAY, BOTH,
+        api=("/v2/jobs/search", "/v2/jobs/{job_id}/save", "/v2/jobs/{job_id}/dismiss",
+             "/v2/feed/seen", "/v2/saved-jobs", "/v2/saved-searches",
+             "/v2/saved-searches/{search_id}"),
+    ),
+    Capability(
         "account", "Your account, profile and signed-in devices", Layer.EVERYDAY, BOTH,
         api=("/me", "/me/sessions", "/me/sessions/{session_id}", "/me/consents"),
     ),
@@ -189,10 +197,14 @@ def needs_admin(cap: Capability, mode: Mode) -> bool:
 
 
 def for_api_path(path: str) -> Capability | None:
-    """The capability that owns a request path (``/api/v1/...``), if any."""
-    if not path.startswith(API_PREFIX + "/"):
+    """The capability that owns a request path (``/api/v1/...``), if any. Version 2
+    routes are declared with a ``/v2`` prefix (``/api/v2/feed`` is ``/v2/feed``)."""
+    if path.startswith(API_V2_PREFIX + "/"):
+        rest = "/v2" + (path[len(API_V2_PREFIX) :].rstrip("/") or "")
+    elif path.startswith(API_PREFIX + "/"):
+        rest = path[len(API_PREFIX) :].rstrip("/") or "/"
+    else:
         return None
-    rest = path[len(API_PREFIX) :].rstrip("/") or "/"
     for pattern, cap in _api_patterns():
         if pattern.fullmatch(rest):
             return cap

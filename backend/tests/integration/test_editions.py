@@ -71,6 +71,10 @@ def test_every_api_route_belongs_to_exactly_one_capability(svc: Services) -> Non
         r.path.removeprefix("/api/v1")
         for r in app.routes
         if isinstance(r, APIRoute) and r.path.startswith("/api/v1/")
+    } | {
+        "/v2" + r.path.removeprefix("/api/v2")
+        for r in app.routes
+        if isinstance(r, APIRoute) and r.path.startswith("/api/v2/")
     }
     declared = [t for c in CAPABILITIES for t in c.api]
     assert len(declared) == len(set(declared)), "a route is declared twice"
@@ -100,6 +104,10 @@ def test_every_bot_command_belongs_to_a_capability_or_the_core() -> None:
         ("/api/v1/nothing", None),
         ("/healthz", None),
         ("/api/v1/jobs/a/b/c", None),
+        ("/api/v2/jobs/search", "job_search"),
+        (f"/api/v2/jobs/{ID}/save", "job_search"),
+        (f"/api/v2/saved-searches/{ID}", "job_search"),
+        ("/api/v2/jobs", None),
     ],
 )
 def test_paths_map_to_capabilities(path: str, key: str | None) -> None:

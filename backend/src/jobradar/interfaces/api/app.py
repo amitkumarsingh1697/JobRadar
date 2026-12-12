@@ -56,10 +56,12 @@ from jobradar.application.schedules import PRESETS
 from jobradar.bootstrap import Services
 from jobradar.config.brand import brand_from
 from jobradar.config.settings import Mode
+from jobradar.domain import job_filter
 from jobradar.infrastructure.db.scope import set_request_scope
 from jobradar.infrastructure.security.client import client_ip, parse_networks
 
 API = "/api/v1"
+API2 = "/api/v2"
 SESSION_COOKIE = "jr_session"
 CSRF_COOKIE = "jr_csrf"
 # SaaS prefixes both with __Host- (AUTH review F-7): the browser then accepts them only
@@ -110,6 +112,20 @@ class LoginIn(_Body):
     username: str | None = Field(default=None, min_length=1, max_length=64)
     email: str | None = Field(default=None, min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
+
+
+class SeenIn(_Body):
+    job_ids: list[str] = Field(max_length=200)
+
+
+class SavedSearchIn(_Body):
+    name: str | None = Field(default=None, max_length=80)
+    filters: dict[str, Any] | None = None
+    grouping: dict[str, Any] | None = None
+    alert_mode: str | None = Field(default=None, max_length=10)
+    min_band: str | None = Field(default=None, max_length=10)
+    channels: list[str] | None = Field(default=None, max_length=3)
+    is_default: bool | None = None
 
 
 class ConsentIn(_Body):
@@ -431,7 +447,7 @@ def create_app(services: Services) -> FastAPI:
         ):
             # Refused before the body is read: a resume is at most 5 MiB (API-RES-01).
             response = _error(problem[0], problem[1], problem[2], request_id)
-        elif request.method not in SAFE_METHODS and request.url.path.startswith(API):
+        elif request.method not in SAFE_METHODS and request.url.path.startswith("/api/"):
             origin = request.headers.get("origin")
             cookie = request.cookies.get(csrf_cookie, "")
             header = request.headers.get(CSRF_HEADER, "")
@@ -703,6 +719,95 @@ def create_app(services: Services) -> FastAPI:
     ) -> dict[str, Any]:
         accounts.revoke_session(_uid(session), session_id)
         return {"revoked": True}
+
+    # ------------------------------------------------- v2: search (M4.1)
+
+    search = services.search
+
+    def _filters(request: Request) -> job_filter.JobFilter:
+        params: dict[str, list[str]] = {}
+        for k, v in request.query_params.multi_items():
+            params.setdefault(k, []).append(v)
+        try:
+            return job_filter.parse(params, ignore=("limit", "cursor"))
+        except job_filter.FilterError as exc:
+            raise ApiError(400, "invalid_filter", str(exc)) from exc
+
+    def _page(page: Any) -> dict[str, Any]:
+        return {
+            "items": jsonable_encoder(page.items),
+            "next_cursor": page.next_cursor,
+            "applied_filters": jsonable_encoder(page.applied_filters),
+        }
+
+    @app.get(f"{API2}/jobs/search")
+    def search_jobs(
+        request: Request,
+        session: Owner,
+        limit: Annotated[int, Query(ge=1, le=100)] = 25,
+        cursor: Annotated[str | None, Query(max_length=200)] = None,
+    ) -> dict[str, Any]:
+        """API-JOB-04: open jobs with the user's match laid over them."""
+        return _page(search.search(_filters(request), limit=limit, cursor=cursor))
+
+    @app.post(f"{API2}/jobs/{{job_id}}/save")
+    def save_job(session: Owner, job_id: Annotated[str, Path(max_length=36)]) -> dict[str, Any]:
+        return search.set_state(job_id, "saved")
+
+    @app.delete(f"{API2}/jobs/{{job_id}}/save")
+    def unsave_job(session: Owner, job_id: Annotated[str, Path(max_length=36)]) -> dict[str, Any]:
+        return search.clear_state(job_id, "saved")
+
+    @app.post(f"{API2}/jobs/{{job_id}}/dismiss")
+    def dismiss_job(session: Owner, job_id: Annotated[str, Path(max_length=36)]) -> dict[str, Any]:
+        return search.set_state(job_id, "dismissed")
+
+    @app.delete(f"{API2}/jobs/{{job_id}}/dismiss")
+    def undismiss_job(
+        session: Owner, job_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        return search.clear_state(job_id, "dismissed")
+
+    @app.post(f"{API2}/feed/seen")
+    def mark_seen(body: SeenIn, session: Owner) -> dict[str, Any]:
+        return {"marked": search.mark_seen(body.job_ids)}
+
+    @app.get(f"{API2}/saved-jobs")
+    def saved_jobs(
+        session: Owner,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        cursor: Annotated[str | None, Query(max_length=200)] = None,
+    ) -> dict[str, Any]:
+        return _page(search.saved_jobs(limit=limit, cursor=cursor))
+
+    @app.get(f"{API2}/saved-searches")
+    def list_saved_searches(session: Owner) -> dict[str, Any]:
+        return {"saved_searches": jsonable_encoder(search.saved_searches())}
+
+    @app.post(f"{API2}/saved-searches", status_code=201)
+    def create_saved_search(body: SavedSearchIn, session: Owner) -> dict[str, Any]:
+        data = body.model_dump(exclude_none=True)
+        return {"saved_search": jsonable_encoder(search.create_saved_search(data))}
+
+    @app.get(f"{API2}/saved-searches/{{search_id}}")
+    def get_saved_search(
+        session: Owner, search_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        return {"saved_search": jsonable_encoder(search.saved_search(search_id))}
+
+    @app.patch(f"{API2}/saved-searches/{{search_id}}")
+    def update_saved_search(
+        body: SavedSearchIn, session: Owner, search_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        data = body.model_dump(exclude_unset=True)
+        return {"saved_search": jsonable_encoder(search.update_saved_search(search_id, data))}
+
+    @app.delete(f"{API2}/saved-searches/{{search_id}}", status_code=204)
+    def delete_saved_search(
+        session: Owner, search_id: Annotated[str, Path(max_length=36)]
+    ) -> Response:
+        search.delete_saved_search(search_id)
+        return Response(status_code=204)
 
     # ----------------------------------------------------------------- brand
 

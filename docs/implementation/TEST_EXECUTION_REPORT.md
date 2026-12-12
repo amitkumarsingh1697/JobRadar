@@ -5,6 +5,17 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M4.1 — 12 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,861 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,861 passed**, 1 skipped | Includes migrations up and down through 0019 and the RLS guard |
+| New: `unit/test_job_filter.py` | 20 passed | Valid filters, JSON round trip, every bad field named, unknown fields refused, salary bands |
+| New: `integration/test_search.py` | 4 passed | Text and typo search, filters, paging, bad filters 400, save / dismiss / undo / seen, saved searches CRUD, one default, 409 on a taken name, CSRF |
+| `integration/test_cross_tenant.py` (SaaS, probe role) | Pass | Another user's saved jobs, hidden jobs and saved searches are invisible and cannot be deleted |
+
 ## M3.5b — 12 Dec 2026
 
 | Test | Result | Notes |

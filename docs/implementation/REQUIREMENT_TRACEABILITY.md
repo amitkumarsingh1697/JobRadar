@@ -46,7 +46,7 @@ Statuses: **Not Started**, **In Progress**, **Implemented** (code merged, tests 
 | EB-045 | M4 (V2-4) | Provision staging SaaS (Stage A) | DEC-03.3, DEC-06.5 | Blocked | — | Needs Amit's approval (Approval) |
 | EB-046 | M4 (V2-4) | Make the repository private before SaaS-specific code lands | DEC-09.3, ADR-V2-021 | Blocked | — | Needs Amit's approval (Approval) |
 | EB-047 | M4 (V2-4) | Cost ledger (`cost_entry`), monthly report and 50/80/100 % alerts | DEC-06.3–06.4, PRD-OPS-006 | Not Started | — | — |
-| EB-048 | M4 (V2-4) | PG full-text search and saved searches | PRD-DISC-010 | Not Started | — | — |
+| EB-048 | M4 (V2-4) | PG full-text search and saved searches | PRD-DISC-010 | Done (API; screens in M4.5) | M4.1 | `integration/test_search.py` |
 | EB-065 | M4 (V2-4) | Distinct actions and labels: Run discovery, Browse jobs, Refresh, Alerts, Find companies; plain run … | UI N2, UI N4, PRD-UX-011, PRD-SCHED-004, PRD-DISC-010 | Not Started | — | — |
 | EB-066 | M4 (V2-4) | Match explanation: band first and number secondary; factors shown (skills, experience, eligibility, … | UI D1, UI D2, PRD-MATCH-004, PRD-MATCH-006, PRD-MATCH-012 | Not Started | — | — |
 | EB-067 | M4 (V2-4) | Sensible default weights; manual weights move to Advanced, shown as a share of the whole score (preview … | UI S1, UI S3, PRD-UX-012, PRD-MATCH-010, PRD-MATCH-012 | Not Started | — | — |

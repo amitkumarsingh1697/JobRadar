@@ -968,3 +968,28 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | API changes | Two additive endpoints |
 | Tests | `unit/test_resume_assist.py` (+2), `integration/test_accounts.py` (+2), `integration/test_api.py` (+1). Self-hosted 1,833 passed, 1 skipped; SaaS 1,833 passed, 1 skipped |
 | Remaining | M3.5c: hosted adapter, held-out set, provider accuracy run (after EB-033 sign-up) |
+
+## 39. M4 plan (V2-4, discovery experience)
+
+| Sub-milestone | Scope | Migration |
+|---|---|---|
+| M4.1 | Job search (PG full-text + trigram), save / dismiss / seen, saved searches, JobFilterV1; first `/api/v2` routes | 0019 |
+| M4.2 | Feed: sections by role family, grouping (one or two dimensions), facets, freshness (API-JOB-01..03) | none planned |
+| M4.3 | Duplicate postings: "Also posted N more times" with sources and links (EB-074, AT-37) | possibly 0019a |
+| M4.4 | Job detail v2 (fixed header, tabs Job details / Company / Application), salary display rules (PRD-SALARY-009/010) | none |
+| M4.5 | New Jobs screens in the web app on `/api/v2` (feed, search, saved), Home as an action page, three-layer navigation (ADR-V2-023) | none |
+| M4.6 | Applications reshape (stage + outcome), Companies workspace, profile links (portfolio) | possibly |
+| Owner steps | Repository private (EB-046, approved; needs Mac git sign-in first), hosting pick and staging (EB-045), alpha terms (EB-037) | — |
+
+## 40. M4.1 — Job search, saved jobs and saved searches (migration 0019)
+
+| | |
+|---|---|
+| Objective | One search over all open jobs with the user's match laid over it, plus save, hide and saved searches (V2-4) |
+| Backlog / requirements | API-JOB-04, API-JOB-06..11, API-SRCH-01..05, ADR-V2-005 |
+| Implemented | Migration **0019**: `pg_trgm`; stored generated `job.search_tsv` (title A, first 20,000 description characters B, English) with GIN; trigram GIN on `job.normalized_title`; `saved_search` (RLS, unique name per user, one default); a guard that fails the upgrade if a table with `user_id` lacks RLS (account and system tables exempt). `domain/job_filter.py` (JobFilterV1: validated, every problem reported, unknown fields refused, `salary_band`). `application/search.py` `SearchService`: search ranks by text rank plus title similarity with `q`, else by the user's rank score, then newest; hides dismissed and ineligible by default; JobCards with employer, locations, base pay, match and `user_state`; save / dismiss / undo (only undoes the current state), seen (≤ 200, only `new` rows), saved jobs, saved-search CRUD (≤ 25 per user). API `/api/v2/...` under the new capability `job_search` (both editions); CSRF now covers every `/api/` path |
+| Deviations | Indexes built in the migration transaction, not `CONCURRENTLY` (seconds at this size). Cursors are offsets into the ranked list (rank expressions are not stable keys); a page can shift if jobs change between requests. v2 dismiss is not mirrored to the v1 "skipped" status. Saved jobs are ordered by first seen, not by when saved (no `saved_at` column) |
+| Database changes | 0019 (expand only) |
+| API changes | Additive: `/api/v2/jobs/search`, `/api/v2/jobs/{id}/save`, `/dismiss`, `/api/v2/feed/seen`, `/api/v2/saved-jobs`, `/api/v2/saved-searches[/{id}]` |
+| Tests | `unit/test_job_filter.py` (20), `integration/test_search.py` (4), cross-tenant (+saved jobs, hidden jobs, saved searches), editions (v2 routes in the registry). Self-hosted 1,861 passed, 1 skipped; SaaS 1,861 passed, 1 skipped |
+| Remaining | Mac: 0019 needs Amit's go. M4.2 feed |

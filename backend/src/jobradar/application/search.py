@@ -1,0 +1,518 @@
+"""Job search, saved, dismissed and seen jobs, and saved searches (M4.1; API-JOB-04,
+06–11, API-SRCH-01..05; ADR-V2-005).
+
+Search runs over every open job, with the signed-in user's match laid over it: a job the
+user was never matched against still appears, with ``match`` null. Text search uses the
+generated ``job.search_tsv`` (title weighted above description) and, for short queries
+that full-text misses, a trigram similarity on the title. Every per-user read and write
+is scoped with :func:`scope.mine`, because the personal edition connects as the tables'
+owner and row-level security does not apply there.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import Select, and_, exists, func, literal_column, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
+from jobradar.domain import job_filter as jf
+from jobradar.infrastructure.db.models import (
+    Company,
+    Job,
+    JobCompensation,
+    JobLocation,
+    JobMatch,
+    JobRoleMapping,
+    JobSkill,
+    SavedSearch,
+    Skill,
+)
+from jobradar.infrastructure.db.scope import mine, scoped_user_id
+from jobradar.infrastructure.db.session import transaction
+
+OPEN = ("open_verified", "open_unverified", "stale", "restricted")
+DEFAULT_OPEN = ("open_verified", "open_unverified", "stale")
+MAX_LIMIT = 100
+MAX_SAVED_SEARCHES = 25
+MAX_SEEN_BATCH = 200
+TRIGRAM_MIN = 0.35
+ALERT_MODES = ("none", "instant", "daily", "weekly")
+CHANNELS = ("web", "telegram", "email")
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    items: list[dict[str, Any]]
+    next_cursor: str | None
+    applied_filters: dict[str, Any]
+
+
+MAX_OFFSET = 5_000
+
+
+def _cursor(offset: int) -> str:
+    raw = json.dumps({"o": offset}, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _uncursor(token: str | None) -> int:
+    """Search results are ranked by expressions (text rank, rank score), so the cursor is
+    an offset into the ranked list; a page may shift if jobs change between requests."""
+    if not token:
+        return 0
+    try:
+        raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        offset = json.loads(raw)["o"]
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+        raise ValidationFailedError("the cursor is not valid; start again") from None
+    if not isinstance(offset, int) or not 0 <= offset <= MAX_OFFSET:
+        raise ValidationFailedError("the cursor is not valid; start again")
+    return offset
+
+
+def _num(value: Decimal | None) -> float | None:
+    return float(value) if value is not None else None
+
+
+class SearchService:
+    def __init__(self, sessions: sessionmaker[Session], *, clock: Any = None) -> None:
+        self._sessions = sessions
+        self._now = clock or (lambda: datetime.now(UTC))
+
+    # ------------------------------------------------------------------ search
+
+    def search(self, f: jf.JobFilter, *, limit: int = 25, cursor: str | None = None) -> Page:
+        """API-JOB-04: open jobs matching ``f``, best first. With ``q`` the order is text
+        rank, otherwise the user's rank score, then the newest."""
+        limit = max(1, min(limit, MAX_LIMIT))
+        offset = _uncursor(cursor)
+        with self._sessions() as session:
+            q, order = self._query(session, f)
+            ids = list(
+                session.scalars(
+                    q.order_by(order.desc(), Job.first_seen_at.desc(), Job.id)
+                    .offset(offset)
+                    .limit(limit + 1)
+                )
+            )
+            more = len(ids) > limit
+            cards = _cards(session, ids[:limit])
+        nxt = _cursor(offset + limit) if more and offset + limit <= MAX_OFFSET else None
+        return Page(cards, nxt, f.to_json())
+
+    def _query(self, session: Session, f: jf.JobFilter) -> tuple[Select[Any], Any]:
+        uid = scoped_user_id(session)
+        match_on = and_(JobMatch.job_id == Job.id, mine(session, JobMatch.user_id))
+        q: Select[Any] = (
+            select(Job.id)
+            .outerjoin(JobMatch, match_on)
+            .where(Job.is_fixture.is_(False))
+            .where(Job.lifecycle_status.in_(f.lifecycle or DEFAULT_OPEN))
+        )
+        order: Any = func.coalesce(JobMatch.rank_score, 0)
+        if f.q:
+            tsq = func.websearch_to_tsquery(literal_column("'english'::regconfig"), f.q)
+            similar = func.similarity(Job.normalized_title, f.q.lower())
+            q = q.where(or_(Job.search_tsv.op("@@")(tsq), similar >= TRIGRAM_MIN))
+            order = func.ts_rank_cd(Job.search_tsv, tsq) + similar
+        if not f.include_dismissed:
+            q = q.where(or_(JobMatch.user_state.is_(None), JobMatch.user_state != "dismissed"))
+        if uid is not None:
+            # "ineligible" is hidden unless the caller asked for it explicitly (never here)
+            q = q.where(or_(JobMatch.eligibility.is_(None), JobMatch.eligibility != "ineligible"))
+        if f.geo_eligibility:
+            q = q.where(JobMatch.geo_eligibility.in_(f.geo_eligibility))
+        if f.band:
+            q = q.where(JobMatch.band.in_(f.band))
+        if f.relevance_min is not None:
+            q = q.where(JobMatch.relevance >= f.relevance_min)
+        if f.salary_status:
+            q = q.where(JobMatch.salary_status.in_(f.salary_status))
+        if f.section and f.section != "all":
+            sid = uuid.UUID(f.section)
+            q = q.where(
+                exists().where(
+                    JobRoleMapping.job_id == Job.id, JobRoleMapping.role_family_id == sid
+                )
+            )
+        if f.arrangement:
+            q = q.where(Job.work_arrangement.in_(f.arrangement))
+        if f.remote_scope:
+            q = q.where(Job.remote_scope.in_(f.remote_scope))
+        if f.seniority:
+            q = q.where(Job.seniority.in_(f.seniority))
+        if f.employment_type:
+            q = q.where(func.lower(Job.employment_type).in_([e.lower() for e in f.employment_type]))
+        if f.employer_id:
+            q = q.where(Job.company_id.in_([uuid.UUID(e) for e in f.employer_id]))
+        if f.industry:
+            q = q.where(
+                exists().where(
+                    Company.id == Job.company_id,
+                    func.lower(Company.industry).in_([i.lower() for i in f.industry]),
+                )
+            )
+        if f.country:
+            q = q.where(
+                exists().where(
+                    JobLocation.job_id == Job.id, JobLocation.country_code.in_(f.country)
+                )
+            )
+        if f.city:
+            q = q.where(
+                exists().where(
+                    JobLocation.job_id == Job.id,
+                    func.lower(JobLocation.city).in_([c.lower() for c in f.city]),
+                )
+            )
+        if f.skill:
+            q = q.where(
+                exists().where(
+                    JobSkill.job_id == Job.id,
+                    JobSkill.skill_id == Skill.id,
+                    Skill.slug.in_(f.skill),
+                )
+            )
+        if f.salary_usd_min is not None or f.salary_usd_max is not None:
+            pay = [JobCompensation.job_id == Job.id, JobCompensation.usd_annual_max.is_not(None)]
+            if f.salary_usd_min is not None:
+                pay.append(JobCompensation.usd_annual_max >= f.salary_usd_min)
+            if f.salary_usd_max is not None:
+                pay.append(JobCompensation.usd_annual_min <= f.salary_usd_max)
+            q = q.where(exists().where(*pay))
+        now = self._now()
+        if f.posted_within_days is not None:
+            since = now - timedelta(days=f.posted_within_days)
+            q = q.where(func.coalesce(Job.posted_at, Job.first_seen_at) >= since)
+        if f.first_seen_after is not None:
+            q = q.where(Job.first_seen_at > f.first_seen_after)
+        if f.verified_within_days is not None:
+            q = q.where(Job.verification_checked_at >= now - timedelta(days=f.verified_within_days))
+        return q, order
+
+    # ----------------------------------------------------------- job states
+
+    def set_state(self, job_id: str, state: str, *, reason: str | None = None) -> dict[str, Any]:
+        """API-JOB-06..09: save, unsave, dismiss, undismiss. Unsave and undismiss return
+        the job to "seen". Creates the user's match row when the job was never matched."""
+        if state not in ("saved", "dismissed", "seen"):
+            raise ValidationFailedError("unknown state")
+        jid = _job_id(job_id)
+        now = self._now()
+        with transaction(self._sessions) as session:
+            uid = _user(session)
+            if session.scalar(select(Job.id).where(Job.id == jid)) is None:
+                raise NotFoundError("No such job.")
+            values: dict[str, Any] = {"user_state": state}
+            if state == "dismissed":
+                values["dismissed_at"] = now
+            else:
+                values["dismissed_at"] = None
+            values["seen_at"] = func.coalesce(JobMatch.seen_at, now)
+            session.execute(
+                pg_insert(JobMatch)
+                .values(
+                    user_id=uid,
+                    job_id=jid,
+                    user_state=state,
+                    seen_at=now,
+                    dismissed_at=values["dismissed_at"],
+                )
+                .on_conflict_do_update(index_elements=["user_id", "job_id"], set_=values)
+            )
+        return {"job_id": str(jid), "user_state": state}
+
+    def clear_state(self, job_id: str, state: str) -> dict[str, Any]:
+        """DELETE save/dismiss: only undoes ``state`` if it is the current one."""
+        jid = _job_id(job_id)
+        with transaction(self._sessions) as session:
+            row = session.scalar(
+                select(JobMatch).where(JobMatch.job_id == jid, mine(session, JobMatch.user_id))
+            )
+            if row is not None and row.user_state == state:
+                row.user_state = "seen"
+                row.dismissed_at = None
+            current = row.user_state if row is not None else "new"
+        return {"job_id": str(jid), "user_state": current}
+
+    def mark_seen(self, job_ids: list[str]) -> int:
+        """API-JOB-10: mark up to 200 jobs seen; saved and dismissed stay as they are."""
+        if len(job_ids) > MAX_SEEN_BATCH:
+            raise ValidationFailedError(f"at most {MAX_SEEN_BATCH} jobs at a time")
+        ids = list(dict.fromkeys(_job_id(j) for j in job_ids))
+        if not ids:
+            return 0
+        with transaction(self._sessions) as session:
+            uid = _user(session)
+            result = session.execute(
+                update(JobMatch)
+                .where(
+                    JobMatch.user_id == uid, JobMatch.job_id.in_(ids), JobMatch.user_state == "new"
+                )
+                .values(user_state="seen", seen_at=self._now())
+            )
+            return int(getattr(result, "rowcount", 0) or 0)
+
+    def saved_jobs(self, *, limit: int = 50, cursor: str | None = None) -> Page:
+        """API-JOB-11: saved jobs, closed ones included and labelled by lifecycle."""
+        limit = max(1, min(limit, MAX_LIMIT))
+        offset = _uncursor(cursor)
+        with self._sessions() as session:
+            ids = list(
+                session.scalars(
+                    select(Job.id)
+                    .join(JobMatch, JobMatch.job_id == Job.id)
+                    .where(mine(session, JobMatch.user_id), JobMatch.user_state == "saved")
+                    .order_by(Job.first_seen_at.desc(), Job.id)
+                    .offset(offset)
+                    .limit(limit + 1)
+                )
+            )
+            more = len(ids) > limit
+            cards = _cards(session, ids[:limit])
+        nxt = _cursor(offset + limit) if more and offset + limit <= MAX_OFFSET else None
+        return Page(cards, nxt, {})
+
+    # --------------------------------------------------------- saved searches
+
+    def saved_searches(self) -> list[dict[str, Any]]:
+        with self._sessions() as session:
+            rows = session.scalars(
+                select(SavedSearch)
+                .where(mine(session, SavedSearch.user_id))
+                .order_by(SavedSearch.is_default.desc(), SavedSearch.name)
+            ).all()
+            return [_saved(r) for r in rows]
+
+    def saved_search(self, search_id: str) -> dict[str, Any]:
+        with self._sessions() as session:
+            return _saved(self._own(session, search_id))
+
+    def create_saved_search(self, body: dict[str, Any]) -> dict[str, Any]:
+        clean = _clean_saved(body, partial=False)
+        with transaction(self._sessions) as session:
+            uid = _user(session)
+            count = session.scalar(
+                select(func.count()).select_from(SavedSearch).where(SavedSearch.user_id == uid)
+            )
+            if (count or 0) >= MAX_SAVED_SEARCHES:
+                raise ValidationFailedError(f"at most {MAX_SAVED_SEARCHES} saved searches")
+            if clean.get("is_default"):
+                _clear_default(session, uid)
+            row = SavedSearch(user_id=uid, **clean)
+            session.add(row)
+            try:
+                session.flush()
+            except IntegrityError:
+                raise ConflictError("A saved search with that name exists.") from None
+            return _saved(row)
+
+    def update_saved_search(self, search_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        clean = _clean_saved(body, partial=True)
+        with transaction(self._sessions) as session:
+            row = self._own(session, search_id)
+            if clean.get("is_default"):
+                _clear_default(session, row.user_id, keep=row.id)
+            for k, v in clean.items():
+                setattr(row, k, v)
+            row.updated_at = self._now()
+            try:
+                session.flush()
+            except IntegrityError:
+                raise ConflictError("A saved search with that name exists.") from None
+            return _saved(row)
+
+    def delete_saved_search(self, search_id: str) -> None:
+        with transaction(self._sessions) as session:
+            row = self._own(session, search_id)
+            session.delete(row)
+
+    def _own(self, session: Session, search_id: str) -> SavedSearch:
+        try:
+            sid = uuid.UUID(search_id)
+        except ValueError:
+            raise NotFoundError("No such saved search.") from None
+        row = session.scalar(
+            select(SavedSearch).where(SavedSearch.id == sid, mine(session, SavedSearch.user_id))
+        )
+        if row is None:
+            raise NotFoundError("No such saved search.")
+        return row
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def _job_id(raw: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(str(raw))
+    except ValueError:
+        raise NotFoundError("No such job.") from None
+
+
+def _user(session: Session) -> uuid.UUID:
+    uid = scoped_user_id(session)
+    if uid is None:
+        raise ValidationFailedError("sign in first")
+    return uid
+
+
+def _clear_default(session: Session, uid: uuid.UUID, keep: uuid.UUID | None = None) -> None:
+    q = update(SavedSearch).where(SavedSearch.user_id == uid, SavedSearch.is_default)
+    if keep is not None:
+        q = q.where(SavedSearch.id != keep)
+    session.execute(q.values(is_default=False))
+    session.flush()
+
+
+def _clean_saved(body: dict[str, Any], *, partial: bool) -> dict[str, Any]:
+    allowed = {"name", "filters", "grouping", "alert_mode", "min_band", "channels", "is_default"}
+    unknown = set(body) - allowed
+    if unknown:
+        raise ValidationFailedError(f"unknown fields: {', '.join(sorted(unknown))}")
+    out: dict[str, Any] = {}
+    if "name" in body or not partial:
+        name = " ".join(str(body.get("name") or "").split())
+        if not 1 <= len(name) <= 80:
+            raise ValidationFailedError("name: 1 to 80 characters")
+        out["name"] = name
+    if "filters" in body or not partial:
+        raw = body.get("filters") or {}
+        if not isinstance(raw, dict):
+            raise ValidationFailedError("filters: an object")
+        try:
+            out["filters"] = jf.parse(raw).to_json()
+        except jf.FilterError as exc:
+            raise ValidationFailedError(f"filters: {exc}") from None
+    if "grouping" in body:
+        g = body.get("grouping") or {}
+        if not isinstance(g, dict) or set(g) - {"group_by", "then_by"}:
+            raise ValidationFailedError("grouping: group_by and then_by only")
+        for key in ("group_by", "then_by"):
+            if key in g and g[key] not in jf.GROUP_BY:
+                raise ValidationFailedError(f"grouping.{key}: not one of {', '.join(jf.GROUP_BY)}")
+        out["grouping"] = {k: v for k, v in g.items() if v}
+    if "alert_mode" in body:
+        if body["alert_mode"] not in ALERT_MODES:
+            raise ValidationFailedError(f"alert_mode: not one of {', '.join(ALERT_MODES)}")
+        out["alert_mode"] = body["alert_mode"]
+    if "min_band" in body:
+        if body["min_band"] is not None and body["min_band"] not in jf.BANDS:
+            raise ValidationFailedError(f"min_band: not one of {', '.join(jf.BANDS)}")
+        out["min_band"] = body["min_band"]
+    if "channels" in body:
+        ch = body["channels"]
+        if not isinstance(ch, list) or any(c not in CHANNELS for c in ch):
+            raise ValidationFailedError(f"channels: any of {', '.join(CHANNELS)}")
+        out["channels"] = list(dict.fromkeys(ch))
+    if "is_default" in body:
+        if not isinstance(body["is_default"], bool):
+            raise ValidationFailedError("is_default: true or false")
+        out["is_default"] = body["is_default"]
+    return out
+
+
+def _saved(r: SavedSearch) -> dict[str, Any]:
+    return {
+        "id": str(r.id),
+        "name": r.name,
+        "filters": r.filters,
+        "grouping": r.grouping,
+        "alert_mode": r.alert_mode,
+        "min_band": r.min_band,
+        "channels": list(r.channels or []),
+        "is_default": r.is_default,
+        "created_at": r.created_at,
+        "updated_at": r.updated_at,
+    }
+
+
+def _cards(session: Session, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
+    """JobCards (API_SPECIFICATION §2) for ``ids``, in that order."""
+    if not ids:
+        return []
+    jobs = {
+        j.id: (j, name)
+        for j, name in session.execute(
+            select(Job, Company.name)
+            .join(Company, Company.id == Job.company_id)
+            .where(Job.id.in_(ids))
+        ).all()
+    }
+    matches = {
+        m.job_id: m
+        for m in session.scalars(
+            select(JobMatch).where(JobMatch.job_id.in_(ids), mine(session, JobMatch.user_id))
+        )
+    }
+    places: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for loc in session.scalars(
+        select(JobLocation).where(JobLocation.job_id.in_(ids)).order_by(JobLocation.id)
+    ):
+        places.setdefault(loc.job_id, []).append(
+            {"country_code": loc.country_code, "city": loc.city, "kind": loc.kind}
+        )
+    pay: dict[uuid.UUID, JobCompensation] = {}
+    for c in session.scalars(
+        select(JobCompensation)
+        .where(JobCompensation.job_id.in_(ids))
+        .order_by(JobCompensation.job_id, (JobCompensation.component != "base"))
+    ):
+        pay.setdefault(c.job_id, c)
+    out = []
+    for jid in ids:
+        if jid not in jobs:
+            continue
+        job, employer = jobs[jid]
+        m = matches.get(jid)
+        comp = pay.get(jid)
+        out.append(
+            {
+                "job_id": str(job.id),
+                "title": job.title,
+                "employer": {"id": str(job.company_id), "name": employer},
+                "locations": places.get(jid, [])[:5],
+                "work_arrangement": job.work_arrangement,
+                "remote_scope": job.remote_scope,
+                "seniority": job.seniority,
+                "employment_type": job.employment_type,
+                "posted_at": job.posted_at,
+                "posted_at_kind": job.posted_at_kind,
+                "first_seen_at": job.first_seen_at,
+                "lifecycle_status": job.lifecycle_status,
+                "url": job.apply_url or job.canonical_url,
+                "salary": None
+                if comp is None
+                else {
+                    "component": comp.component,
+                    "min": _num(comp.amount_min),
+                    "max": _num(comp.amount_max),
+                    "currency": comp.currency,
+                    "period": comp.period,
+                    "usd_annual_min": _num(comp.usd_annual_min),
+                    "usd_annual_max": _num(comp.usd_annual_max),
+                },
+                "match": None
+                if m is None or m.scoring_version == "none"
+                else {
+                    "band": m.band,
+                    "rank_score": _num(m.rank_score),
+                    "relevance": _num(m.relevance),
+                    "eligibility": m.eligibility,
+                    "geo_eligibility": m.geo_eligibility,
+                    "salary_status": m.salary_status,
+                },
+                "user_state": m.user_state if m is not None else "new",
+            }
+        )
+    return out
