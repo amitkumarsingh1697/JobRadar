@@ -307,6 +307,24 @@ class CareerService:
                          fields=sorted(changes))  # fmt: skip
             return self._view(session, prof)
 
+    def set_links(
+        self, actor: Actor, expected_version: int, links: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Replace the profile links (M4.6b): portfolio, GitHub, LinkedIn and so on."""
+        try:
+            clean = career.clean_links(links)
+        except career.LinkError as exc:
+            raise ValidationFailedError(str(exc)) from None
+        with transaction(self._sessions) as session:
+            prof = self._profile(session, create=True, lock=True)
+            if prof.version != expected_version:
+                raise StaleRevisionError(prof.version)
+            prof.links = clean
+            self._bump(session, prof, "Edited links")
+            audit.record(session, actor, "profile.links_updated", "candidate_profile", None,
+                         count=len(clean))  # fmt: skip
+            return self._view(session, prof)
+
     def confirm(self, actor: Actor) -> dict[str, Any]:
         """Mark the reviewed profile confirmed (API-PRO-03)."""
         with transaction(self._sessions) as session:
@@ -655,6 +673,7 @@ class CareerService:
             "confirmed_at": _num(prof.confirmed_at),
             "source_resume_id": _num(prof.source_resume_id),
             "fields": header,
+            "links": list(prof.links or []),
             "skills": self._skills(session),
             **sections,
         }

@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
+from urllib.parse import urlsplit
 
 from jobradar.domain import taxonomy as tax
 from jobradar.domain.text import fold
@@ -168,3 +169,57 @@ def usable(provenance: str, confidence: float | None) -> bool:
     return provenance in ("resume_extracted", "ai_inferred") and (
         confidence is not None and confidence >= USABLE_CONFIDENCE
     )
+
+
+# ----------------------------------------------------------------- profile links
+
+MAX_LINKS = 10
+_KNOWN_SITES = {
+    "github.com": "GitHub",
+    "gitlab.com": "GitLab",
+    "linkedin.com": "LinkedIn",
+    "stackoverflow.com": "Stack Overflow",
+    "medium.com": "Medium",
+    "dev.to": "DEV",
+    "x.com": "X",
+    "twitter.com": "X",
+    "kaggle.com": "Kaggle",
+    "behance.net": "Behance",
+    "dribbble.com": "Dribbble",
+}
+
+
+class LinkError(ValueError):
+    """A profile link that can't be kept, with a sentence for the user."""
+
+
+def clean_links(raw: list[dict[str, object]]) -> list[dict[str, str]]:
+    """Validate profile links (PRD-PROFILE-001): http(s) only, no user name or password
+    in the address, at most 300 characters, labels at most 40, at most 10 links, no
+    repeats. An empty label is named after a known site, else "Website"."""
+    if len(raw) > MAX_LINKS:
+        raise LinkError(f"Keep at most {MAX_LINKS} links.")
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for i, item in enumerate(raw, 1):
+        url = str(item.get("url") or "").strip()
+        label = " ".join(str(item.get("label") or "").split())
+        if not url:
+            raise LinkError(f"Link {i} has no address.")
+        if len(url) > 300:
+            raise LinkError(f"Link {i} is longer than 300 characters.")
+        if len(label) > 40:
+            raise LinkError(f"The name of link {i} is longer than 40 characters.")
+        parts = urlsplit(url if "://" in url else f"https://{url}")
+        if parts.scheme not in ("http", "https") or not parts.hostname or "." not in parts.hostname:
+            raise LinkError(f"Link {i} isn't a web address (it must start with https://).")
+        if parts.username or parts.password:
+            raise LinkError(f"Link {i} must not contain a user name or password.")
+        clean = parts.geturl()
+        key = clean.rstrip("/").lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        host = parts.hostname.lower().removeprefix("www.")
+        out.append({"label": label or _KNOWN_SITES.get(host, "Website"), "url": clean})
+    return out

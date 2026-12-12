@@ -6,6 +6,33 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M4.6b — Links on your profile (12 Dec 2026)
+
+### Added
+- Add your portfolio, GitHub, LinkedIn or other pages to your profile. Only web addresses are accepted.
+
+## M4.6a — Follow or hide a company (12 Dec 2026)
+
+### Added
+- On a company's page, Follow it or Hide it from your matches. Your choice only affects you.
+
+## M4.5c — Home shows what needs you (12 Dec 2026)
+
+### Added
+- A review queue at the top of Home with four kinds of item: needs my decision, needs verification, system issue, and awaiting a reply. Each one links straight to where you deal with it.
+
+## M4.5b — Simpler navigation and a Profile page (12 Dec 2026)
+
+### Changed
+- The menu is now Home, Jobs, Applications, Companies and Profile. Runs, schedules and sources are under Operations, kept apart at the bottom; Settings is there and in your account menu.
+- Resume Studio is now "Tailored documents", reached from Profile.
+
+### Added
+- Profile: upload a resume, fill your profile from it, then edit your headline, level, years and summary, add or remove skills and remove entries. Anything read from a resume is marked "not confirmed" until you confirm.
+
+### Fixed
+- Uploading a resume on a server without an encryption key now says how to fix it instead of "Something went wrong".
+
 ## M4.5a — Each job on its own (12 Dec 2026)
 
 ### Changed

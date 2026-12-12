@@ -34,8 +34,8 @@ export function toSearch(query: Query | undefined): string {
   return text ? `?${text}` : "";
 }
 
-async function request<T>(method: string, path: string, body?: unknown, query?: Query, base = BASE): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+async function request<T>(method: string, path: string, body?: unknown, query?: Query, base = BASE, extra: Record<string, string> = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json", ...extra };
   const init: RequestInit = { method, headers, credentials: "same-origin" };
   if (method !== "GET") {
     headers["Content-Type"] = "application/json";
@@ -61,8 +61,28 @@ export const api = {
   post: <T>(path: string, body?: unknown, query?: Query) => request<T>("POST", path, body, query),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
+  /** PUT with extra headers, e.g. If-Match. */
+  putWith: <T>(path: string, body: unknown, headers: Record<string, string>) => request<T>("PUT", path, body, undefined, BASE, headers),
+  /** PATCH with extra headers, e.g. If-Match for optimistic concurrency. */
+  patchWith: <T>(path: string, body: unknown, headers: Record<string, string>) => request<T>("PATCH", path, body, undefined, BASE, headers),
   del: <T>(path: string) => request<T>("DELETE", path),
 };
+
+/** Multipart upload (POST), e.g. a resume file. The browser sets the boundary. */
+export async function upload<T>(path: string, form: FormData): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, { method: "POST", body: form, credentials: "same-origin", headers: { Accept: "application/json", "X-CSRF-Token": csrfToken() } });
+  } catch {
+    throw new ApiError(0, "network", "The server is not reachable. Is it running?");
+  }
+  const data: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = (data as { error?: { code?: string; message?: string } }).error;
+    throw new ApiError(res.status, err?.code ?? "error", err?.message ?? "Upload failed.");
+  }
+  return data as T;
+}
 
 /** The v2 API (/api/v2): new Jobs screens (M4.5). Same cookies and CSRF. */
 export const v2 = {

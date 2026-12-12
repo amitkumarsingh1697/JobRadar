@@ -342,3 +342,33 @@ def test_api_profile_flow(client: TestClient, svc: Services) -> None:
 def test_api_confirm_incomplete_is_422(client: TestClient) -> None:
     r = client.post("/api/v1/career/profile/confirm", headers=_headers(client))
     assert r.status_code == 422 and r.json()["error"]["code"] == "validation_failed"
+
+
+def test_profile_links(client: TestClient, svc: Services) -> None:  # M4.6b
+    h = _headers(client)
+    version = client.get("/api/v1/career/profile").json()["profile"]["version"]
+    body = {"links": [{"url": "https://github.com/someone"},
+                      {"label": "Portfolio", "url": "example.dev/work"},
+                      {"url": "https://GitHub.com/someone/"}]}  # fmt: skip
+    r = client.put("/api/v1/career/profile/links", json=body,
+                   headers={**h, "If-Match": f'"{version}"'})  # fmt: skip
+    assert r.status_code == 200
+    links = r.json()["profile"]["links"]
+    assert links == [{"label": "GitHub", "url": "https://github.com/someone"},
+                     {"label": "Portfolio", "url": "https://example.dev/work"}]  # fmt: skip
+    assert svc.career.profile()["links"] == links
+    new = r.json()["profile"]["version"]
+    # stale version, bad addresses and too many links are refused; nothing changes
+    stale = client.put("/api/v1/career/profile/links", json={"links": []},
+                       headers={**h, "If-Match": f'"{version}"'})  # fmt: skip
+    assert stale.status_code in (409, 412)
+    for bad in ([{"url": "javascript:alert(1)"}], [{"url": "https://me:pw@example.com"}],
+                [{"url": "ftp://example.com"}], [{"url": f"https://e.com/{i}"} for i in range(11)]):  # fmt: skip
+        r = client.put("/api/v1/career/profile/links", json={"links": bad},
+                       headers={**h, "If-Match": f'"{new}"'})  # fmt: skip
+        assert r.status_code in (400, 422), bad
+    assert svc.career.profile()["links"] == links
+    # clearing works
+    r = client.put("/api/v1/career/profile/links", json={"links": []},
+                   headers={**h, "If-Match": f'"{new}"'})  # fmt: skip
+    assert r.status_code == 200 and r.json()["profile"]["links"] == []

@@ -445,6 +445,26 @@ def test_jobs_api_lists_each_posting_on_its_own(client: TestClient, svc: Service
     assert detail["id"] == ids[1] and detail["also_posted"] == 0
 
 
+def test_missing_data_key_is_a_clear_503(
+    client: TestClient, svc: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jobradar.infrastructure.crypto import DataKeyError
+
+    def _no_key(*args: object, **kwargs: object) -> None:
+        raise DataKeyError("no data key yet: run `jobradar secrets init` once on this machine")
+
+    _login(client, svc)
+    monkeypatch.setattr(svc.resumes, "upload", _no_key)
+    r = client.post(
+        "/api/v1/resumes",
+        files={"file": ("cv.txt", b"Java engineer", "text/plain")},
+        headers=_headers(client),
+    )
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "data_key_unavailable"
+    assert "secrets init" in r.json()["error"]["message"]
+
+
 def test_owner_sees_consents_and_the_ai_reader(client: TestClient, svc: Services) -> None:
     """EB-034: the Account page names the AI reader; the owner's consent can change."""
     _login(client, svc)

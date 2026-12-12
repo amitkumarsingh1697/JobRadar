@@ -94,7 +94,7 @@ export function Sidebar({
   const navigate = useNavigate();
   const brand = useBrand();
   const saas = useCapabilities().has("accounts");
-  const { primary } = useNav();
+  const { primary, operations } = useNav();
   const countFor = (to: string): { count?: number; tone?: Tone } => {
     if (to === "/jobs") return { count: counts.newJobs };
     if (to === "/applications") return { count: counts.followUps, tone: "warning" };
@@ -137,11 +137,13 @@ export function Sidebar({
               collapsed={collapsed}
               count={c.count}
               countTone={c.tone}
-              dot={item.to === "/automation" ? counts.automation : null}
             />
           );
         })}
         <div className="flex-1" />
+        {operations.map((item) => (
+          <NavRow key={item.to} item={item} collapsed={collapsed} dot={counts.automation} />
+        ))}
         {collapsed && (
           <Tooltip content="Expand sidebar" side="right">
             <button
