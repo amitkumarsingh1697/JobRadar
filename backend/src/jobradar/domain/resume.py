@@ -25,7 +25,7 @@ from typing import Any
 from jobradar.domain import taxonomy as tax
 from jobradar.domain.text import fold
 
-EXTRACTOR_VERSION = "det-1"
+EXTRACTOR_VERSION = "det-2"
 MIN_TEXT_CHARS = 300
 
 # --------------------------------------------------------------------------- redaction
@@ -299,6 +299,8 @@ class Experience:
 
 def _pieces(text: str) -> list[str]:
     cleaned = _EMPLOYMENT_NOISE.sub(" ", text)
+    # "Engineer (Mumbai)": a bracketed part is its own piece, so a city never joins a title
+    cleaned = re.sub(r"[(\[]([^()\[\]]*)[)\]]", r" | \1 | ", cleaned)
     cleaned = re.sub(r"[()\[\]]", " ", cleaned)
     return [p.strip(" -–—|,:") for p in _SPLIT.split(cleaned) if p and p.strip(" -–—|,:")]
 
@@ -313,6 +315,7 @@ def _name_entry(pieces: list[str]) -> tuple[str | None, str | None]:
     pieces = [p for p in pieces if len(p) >= 2 and not re.fullmatch(r"[\d\s/.-]+", p)]
     title = next((p for p in pieces if _ROLE_WORDS.search(p)), None)
     employer = next((p for p in pieces if p != title and not _looks_like_place(p)), None)
+    employer = _without_place(employer) if employer else None
     return (title[:160] if title else None), (employer[:160] if employer else None)
 
 
@@ -327,6 +330,16 @@ _PLACES = re.compile(
 
 def _looks_like_place(text: str) -> bool:
     return bool(_PLACES.match(text.strip()))
+
+
+_CITIES = [c for c in _PLACES.pattern[2:].split(")")[0].split("|")
+           if c not in {"remote", "india", "usa", "uk", "germany"}]  # fmt: skip
+_TRAILING_PLACE = re.compile(r"(?<!\bof)(?<!&)\s+(?:" + "|".join(_CITIES) + r")$", re.I)
+
+
+def _without_place(employer: str) -> str:
+    """ "Acme Technology Noida" -> "Acme Technology" (a city run into the name, det-2)."""
+    return _TRAILING_PLACE.sub("", employer).strip() or employer
 
 
 def experiences(lines: list[str], today: date) -> list[Experience]:
@@ -374,6 +387,10 @@ def experiences(lines: list[str], today: date) -> list[Experience]:
                 and any(_BULLET.match(b) for b in body)
             ):
                 body.pop()
+        if employer is None and entries and not entries[-1].lines and not above:
+            # Stacked titles under one company (a promotion): the role directly above,
+            # with no body of its own, names the employer (det-2)
+            employer = entries[-1].employer
         internship = bool(_INTERN.search(" ".join(filter(None, [title, same]))))
         entries.append(Experience(title, employer, dates, body, internship))
     return entries

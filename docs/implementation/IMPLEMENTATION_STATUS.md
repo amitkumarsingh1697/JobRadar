@@ -897,3 +897,17 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | C Security | Pass | No new inputs or endpoints; the status file holds counts only |
 | D Documentation | Pass | Status, changelog, known issues, test report, runbook |
 | E Operational | Pending | Mac deploy and comparison rerun |
+
+## 34. M3.2c — Resume reader fixes from the first real resume (no migration)
+
+| | |
+|---|---|
+| Objective | Fix what the owner's own resume showed when it was loaded on the Mac (12 Dec): roles stacked under one company lost the employer, and a bracketed city joined the title |
+| Backlog items | EB-030 |
+| Implemented | `domain/resume.py` (extractor `det-2`): a role directly under another role with no body of its own takes that role's employer (a promotion); a bracketed part ("Engineer (Mumbai)") is its own piece, so a city is never part of a title; a city run into the employer's name ("Acme Technology Noida") is dropped, but not a name ending "of <place>" ("Bank of India") |
+| Deviations | None. Existing resumes keep their det-1 reading until `jobradar resume reread`; the profile never overwrites what the user entered |
+| Files changed | `domain/resume.py`; tests `unit/test_resume.py` (+1) |
+| Database changes | None |
+| API changes | None |
+| Tests | Unit 1,027 passed (golden set targets still met); `integration/test_resumes.py` and `test_career.py` 21 passed in each edition; full suites in CI |
+| Remaining | On the Mac: `resume reread` and `career from-resume` |

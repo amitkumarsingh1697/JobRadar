@@ -223,6 +223,29 @@ def test_overlaps_count_once_and_gaps_are_reported() -> None:
     assert r.gaps == [{"from": "2017-04", "to": "2017-12"}]
 
 
+def test_stacked_titles_keep_the_company_and_cities_stay_out() -> None:  # det-2
+    text = "\n".join(
+        [
+            "Experience",
+            "Globex Systems | Client: Initech                Pune, India",
+            "Lead Engineer                                   Apr 2023 - Oct 2024",
+            "Senior Engineer (Mumbai)                        Sep 2021 - Apr 2023",
+            "- Built the order service in Java",
+            "Hooli Labs Noida",
+            "Engineer                                        Mar 2019 - Aug 2021",
+            "- Wrote tests",
+        ]
+        + ["Some more words so the resume is long enough to read."] * 8
+    )
+    got = [(e.title, e.employer) for e in R.experiences(text.splitlines()[1:], date(2026, 12, 8))]
+    assert got == [
+        ("Lead Engineer", "Globex Systems"),
+        ("Senior Engineer", "Globex Systems"),  # promoted: the company is the one above
+        ("Engineer", "Hooli Labs"),  # a city run into the company name is dropped
+    ]
+    assert R.EXTRACTOR_VERSION == "det-2"
+
+
 def test_too_little_text() -> None:
     with pytest.raises(ValueError, match="no_text"):
         R.extract("Java developer", today=date(2026, 12, 8))
