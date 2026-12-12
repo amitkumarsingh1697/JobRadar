@@ -21,16 +21,17 @@ import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.compensation import latest_rate
+from jobradar.application.tasks import TaskQueue
 from jobradar.domain import career
 from jobradar.domain import match as vocab
 from jobradar.domain import matching as m
@@ -55,8 +56,13 @@ from jobradar.infrastructure.db.models import (
     UserSearchPreference,
 )
 from jobradar.infrastructure.db.scope import mine, scoped_user_id
+from jobradar.infrastructure.db.session import transaction
 
 BATCH = 500
+RESCORE = "match.user_rescore"
+JOBS = "match.jobs"
+QUEUE = "match"
+DEBOUNCE = timedelta(seconds=60)  # JOB_MATCHING_ENGINE §4: coalesce bursts of edits
 TOP = 50
 SHOWN_VALUES = tuple(str(s) for s in SHOWN)
 
@@ -99,6 +105,53 @@ class MatchService:
         self._log = data_dir / "shadow" / "match_compare.jsonl"
         self._taxonomy = taxonomy
         self._now = now
+        self._queue = TaskQueue(sessions)
+
+    # --------------------------------------------------------------- triggers
+
+    def request_rescore_in(self, session: Session) -> None:
+        """Queue a rescore of the scope's user in the caller's transaction.
+
+        One open task per user (the key), starting a minute later, so a burst of edits
+        to the profile, role families or preferences becomes one rescore.
+        """
+        uid = scoped_user_id(session)
+        if uid is None:
+            return
+        self._queue.enqueue_in(
+            session, QUEUE, RESCORE, {}, user_id=uid, idempotency_key=f"rescore:{uid}",
+            run_after=self._now() + DEBOUNCE, max_attempts=3,
+        )  # fmt: skip
+
+    def request_rescore(self) -> None:
+        with transaction(self._sessions) as session:
+            self.request_rescore_in(session)
+
+    def candidates(self, job_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[uuid.UUID]]:
+        """Users worth matching against these jobs (``match_candidates``, §3)."""
+        out: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+        if not job_ids:
+            return out
+        with self._sessions() as session, session.begin():
+            rows = session.execute(
+                text("SELECT user_id, job_id FROM match_candidates(CAST(:ids AS uuid[]))"),
+                {"ids": [str(j) for j in job_ids]},
+            ).all()
+        for user_id, job_id in rows:
+            out[user_id].append(job_id)
+        return dict(out)
+
+    def enqueue_jobs(self, job_ids: list[uuid.UUID]) -> int:
+        """Queue matching of new or changed jobs for each candidate user. Returns tasks."""
+        tasks = 0
+        with transaction(self._sessions) as session:
+            for uid, jobs in self.candidates(job_ids).items():
+                for start in range(0, len(jobs), BATCH):
+                    chunk = sorted(str(j) for j in jobs[start : start + BATCH])
+                    self._queue.enqueue_in(session, QUEUE, JOBS, {"job_ids": chunk},
+                                           user_id=uid, max_attempts=3)  # fmt: skip
+                    tasks += 1
+        return tasks
 
     # -------------------------------------------------------------------- run
 

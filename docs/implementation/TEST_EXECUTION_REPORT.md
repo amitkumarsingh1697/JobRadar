@@ -5,6 +5,16 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.4c — 8 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator | Pass | |
+| pytest, `JR_MODE=self_hosted` | **1,769 passed**, 1 skipped | |
+| pytest, `JR_MODE=saas` | **1,769 passed**, 1 skipped | |
+| New: `integration/test_matching.py` | +3 tests | Edits to profile, roles and preferences queue one delayed rescore per user (TC-MATCH-08/09); candidate selection by family, parent, other family and excluded employer (TC-MATCH-01); the worker's match lane runs a `match.jobs` task |
+| New: `test_cross_tenant.py::test_candidate_selection_crosses_users_but_reads_nothing_else` | Pass | Under the RLS-bound probe role `candidate_role` reads return nothing; `match_candidates` returns only the matching user's id pair |
+
 ## M3.4b — 8 Dec 2026
 
 | Test | Result | Notes |

@@ -12,6 +12,7 @@ tables, so row-level security does not filter it.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -57,9 +58,16 @@ class BackfillResult:
 
 
 class SearchPreferenceService:
-    def __init__(self, sessions: sessionmaker[Session], *, personal: bool) -> None:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        *,
+        personal: bool,
+        on_change: Callable[[Session], None] | None = None,
+    ) -> None:
         self._sessions = sessions
         self._personal = personal  # the employer registry's statuses are the owner's own
+        self._on_change = on_change  # queues a rescore in the same transaction (M3.4c)
 
     # ------------------------------------------------------------------- reads
 
@@ -107,6 +115,7 @@ class SearchPreferenceService:
             for c in clean:
                 session.add(UserLocationPreference(user_id=uid, **c))
             session.flush()
+            self._changed(session)
             audit.record(session, actor, "preferences.locations", "user", str(uid),
                          count=len(clean))  # fmt: skip
             return self._locations(session)
@@ -137,6 +146,7 @@ class SearchPreferenceService:
                     "A salary floor needs an amount, a currency and a period (or none of them)."
                 )
             session.flush()
+            self._changed(session)
             audit.record(session, actor, "preferences.search", "user", str(uid),
                          fields=sorted(clean))  # fmt: skip
             return {f: _plain(getattr(row, f)) for f in SEARCH_FIELDS}
@@ -166,6 +176,7 @@ class SearchPreferenceService:
                 session.add(row)
             row.preference, row.reason = preference, reason
             session.flush()
+            self._changed(session)
             audit.record(session, actor, f"preferences.employer_{preference}", "employer",
                          str(eid))  # fmt: skip
             return {"employer_id": str(eid), "name": employer.name, "preference": preference,
@@ -196,6 +207,7 @@ class SearchPreferenceService:
                     UserEmployerPreference.employer_id == eid,
                 )
             )
+            self._changed(session)
             audit.record(session, actor, "preferences.employer_cleared", "employer", str(eid))
 
     # ---------------------------------------------------------------- backfill
@@ -273,6 +285,10 @@ class SearchPreferenceService:
             return BackfillResult(places, True, employers)
 
     # ---------------------------------------------------------------- helpers
+
+    def _changed(self, session: Session) -> None:
+        if self._on_change is not None:
+            self._on_change(session)
 
     def _uid(self, session: Session) -> uuid.UUID:
         uid = scoped_user_id(session)

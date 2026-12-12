@@ -800,7 +800,7 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 |---|---|---|
 | M3.4a | Pure engine: eligibility rules, relevance components with coverage, preference fit, rank, band, confidence, salary status, template explanations | None |
 | M3.4b | Matching service on the stored facts; results kept as score history beside the v1 scores (shadow), `jobradar match` CLI and a comparison report | 0018d (`job_match_score`, explanation columns) |
-| M3.4c | Triggers: new jobs per batch with candidate selection, rescoring on profile, role and preference changes (debounced tasks) | None planned |
+| M3.4c | Triggers: new jobs per batch with candidate selection, rescoring on profile, role and preference changes (debounced tasks) | 0018e (`match_candidates` function; was "none planned") |
 | M3.4d | Switch the owner's views to the new matches once the comparison is reviewed; needs Amit's go because it changes what he sees | None planned |
 
 | | |
@@ -848,3 +848,27 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | C Security | Pass | RLS on `job_match_score`; per-user rows tested on the owner connection |
 | D Documentation | Pass | Status, changelog, test report, traceability, runbook |
 | E Operational | Pending | Mac upgrade to 0018d needs Amit's go |
+
+## 32. M3.4c — Matching follows changes (migration 0018e)
+
+| | |
+|---|---|
+| Objective | Keep each user's matches current without a manual run: after profile, role-family and preference edits, after each job search, and for new or changed jobs in SaaS collection (JOB_MATCHING_ENGINE §3, §4; PRD-MATCH-001, PRD-PROFILE-004, PRD-PREF-006) |
+| Backlog items | EB-036 (triggers part) |
+| Implemented | Migration 0018e: `match_candidates(job_ids uuid[])`, a `SECURITY DEFINER` SQL function with a pinned `search_path` that returns (user, job) id pairs: approved family equal to the job's family or its parent or child, remote or a country in common (or no country on either side), employer not excluded; unmapped jobs go to users with an approved family whose skills cover at least half of the job's skills. `MatchService`: `request_rescore_in` (one open `match.user_rescore` task per user, starting a minute later, enqueued in the transaction of the edit), `candidates`, `enqueue_jobs` (one `match.jobs` task per user and 500 jobs). Hooks: `CareerService` on every profile version, `RoleService` on add and update, `SearchPreferenceService` on locations, search settings and employer choices. The worker has a `match` lane (its own thread) for both kinds; after each job search run it queues the owner's rescore; the daily shadow task also records the owner's match comparison. SaaS processing queues `match.jobs` for the new and changed jobs of each source page |
+| Deviations | (1) A migration was not planned for M3.4c: the selection crosses users, and in SaaS the application role sees one user per transaction, so it needs a definer function. It returns ids only and takes only job ids. (2) Debounce is "one open task per user, started a minute after the first edit", not a sliding window. (3) Preference-only changes rescore everything rather than eligibility and fit alone (TC-MATCH-09's cheaper path), since a full run of the owner's ~10k jobs takes seconds |
+| Files changed | `migrations/versions/20261211_0018e_match_candidates.py`, `application/matching.py`, `application/worker.py`, `application/ingestion.py`, `application/career.py`, `application/roles.py`, `application/search_prefs.py`, `bootstrap.py`; tests `integration/test_matching.py` (+3), `integration/test_cross_tenant.py` (+1), `integration/test_migrations_v2.py` (head) |
+| Database changes | One function (expand only); downgrade drops it |
+| API changes | None |
+| Tests | Self-hosted 1,769 passed, 1 skipped; SaaS 1,769 passed, 1 skipped |
+| Remaining | M3.4d switch-over after the comparison on the Mac is reviewed |
+
+### Gate status
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A Functional | Pass | Edits queue one rescore per user; candidate selection (family, parent, other family, excluded employer); worker lane runs `match.jobs` |
+| B Quality | Pass | ruff, mypy strict, import contracts; both suites |
+| C Security | Pass | Under a role bound by RLS, `candidate_role` reads return nothing while `match_candidates` returns only the matching user's id pair |
+| D Documentation | Pass | Status, changelog, test report, traceability, runbook |
+| E Operational | Pending | Mac upgrade to 0018e needs Amit's go |

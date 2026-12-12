@@ -59,10 +59,12 @@ class RoleService:
         *,
         taxonomy: Callable[[], tax.Taxonomy] = tax.load,
         today: Callable[[], date] = lambda: datetime.now(UTC).date(),
+        on_change: Callable[[Session], None] | None = None,
     ) -> None:
         self._sessions = sessions
         self._taxonomy = taxonomy
         self._today = today
+        self._on_change = on_change  # queues a rescore in the same transaction (M3.4c)
 
     # --------------------------------------------------------------- catalogue
 
@@ -138,6 +140,7 @@ class RoleService:
             row.state, row.decided_at = "approved", datetime.now(UTC)
             session.flush()
             audit.record(session, actor, "role_family.approved", "role_family", f.slug)
+            self._changed(session)
             return self._view(row)
 
     def update(
@@ -193,6 +196,7 @@ class RoleService:
             if excluded_titles is not None:
                 row.excluded_titles = _titles(excluded_titles)
             session.flush()
+            self._changed(session)
             return self._view(row)
 
     # --------------------------------------------------------------- strategy
@@ -258,6 +262,10 @@ class RoleService:
                 ))  # fmt: skip
             session.flush()
             return len(wanted)
+
+    def _changed(self, session: Session) -> None:
+        if self._on_change is not None:
+            self._on_change(session)
 
     def _uid(self, session: Session) -> uuid.UUID:
         uid = scoped_user_id(session)

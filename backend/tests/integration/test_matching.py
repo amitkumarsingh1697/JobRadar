@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,13 +13,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.actor import Actor
 from jobradar.application.career import CareerService
-from jobradar.application.matching import MatchService, _spearman
+from jobradar.application.matching import JOBS, RESCORE, MatchService, _spearman
 from jobradar.application.roles import RoleService
+from jobradar.application.schedules import ScheduleService
 from jobradar.application.search_prefs import SearchPreferenceService
 from jobradar.application.upgrade_checks import PASS, UpgradeChecks
+from jobradar.application.worker import Worker
 from jobradar.domain import matching
-from jobradar.infrastructure.db.models import AppUser, JobMatchScore, ScoringConfig
+from jobradar.infrastructure.db.models import AppUser, JobMatchScore, ScoringConfig, Task
 from jobradar.infrastructure.db.scope import user_scope
+from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
 from tests.integration.test_taxonomy import _job, collected  # noqa: F401 (fixture)
 
 pytestmark = pytest.mark.integration
@@ -162,3 +167,88 @@ def test_migration_seed_is_the_code() -> None:
     spec.loader.exec_module(module)
     assert module.WEIGHTS == matching.WEIGHTS
     assert module.THRESHOLDS["low_evidence_coverage"] == matching.LOW_EVIDENCE
+
+
+# ------------------------------------------------------------------ M3.4c triggers
+
+
+def _tasks(sessions: sessionmaker[Session], kind: str) -> list[Task]:
+    with sessions() as s:
+        return list(s.scalars(select(Task).where(Task.kind == kind).order_by(Task.created_at)))
+
+
+def test_profile_role_and_preference_edits_queue_one_rescore(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:  # TC-MATCH-08/09: a burst of edits is one rescore task per user
+    hook = MatchService(sessions, tmp_path).request_rescore_in
+    career = CareerService(sessions, on_change=hook)
+    roles = RoleService(sessions, on_change=hook)
+    prefs = SearchPreferenceService(sessions, personal=False, on_change=hook)
+    a, b = _user(sessions, "a@x.test"), _user(sessions, "b@x.test")
+    with user_scope(a):
+        career.add_skill(ACTOR, "Java")
+        roles.add(ACTOR, "java_backend")
+        prefs.put_locations(ACTOR, [{"country_code": "IN"}])
+        prefs.patch_search(ACTOR, {"min_relevance": 60})
+    with user_scope(b):
+        career.add_skill(ACTOR, "Go")
+    tasks = _tasks(sessions, RESCORE)
+    assert sorted(str(t.user_id) for t in tasks) == sorted([a, b])
+    assert all(t.queue == "match" and t.status == "queued" for t in tasks)
+    assert all(t.run_after > t.created_at for t in tasks)  # waits for more edits
+
+
+@pytest.mark.usefixtures("collected")
+def test_candidate_selection(sessions: sessionmaker[Session], tmp_path: Path) -> None:
+    # TC-MATCH-01: approved family (or its parent), location or remote, not excluded.
+    svc = MatchService(sessions, tmp_path)
+    with sessions.begin() as s:
+        java, sales, llm = (_job(s, n) for n in (1, 2, 3))
+        ids = [java.id, sales.id, llm.id]
+        employer = java.company_id
+    users = {k: _user(sessions, f"{k}@x.test") for k in ("java", "parent", "front", "blocked")}
+    roles = RoleService(sessions)
+    prefs = SearchPreferenceService(sessions, personal=False)
+    for key, family in (("java", "java_backend"), ("parent", "backend_engineering"),
+                        ("front", "frontend"), ("blocked", "java_backend")):  # fmt: skip
+        with user_scope(users[key]):
+            roles.add(ACTOR, family)
+    with user_scope(users["blocked"]):
+        prefs.set_employer(ACTOR, str(employer), "exclude")
+    found = {str(u): set(j) for u, j in svc.candidates(ids).items()}
+    assert java.id in found[users["java"]] and java.id in found[users["parent"]]
+    assert users["front"] not in found and users["blocked"] not in found
+    with user_scope(users["java"]):
+        tasks = svc.enqueue_jobs(ids)
+    assert tasks == len(found)
+    assert {str(t.user_id) for t in _tasks(sessions, JOBS)} == set(found)
+
+
+@pytest.mark.usefixtures("collected")
+def test_worker_runs_match_tasks(sessions: sessionmaker[Session], tmp_path: Path) -> None:
+    svc = MatchService(sessions, tmp_path)
+    a = _user(sessions, "a@x.test")
+    with user_scope(a):
+        _java_dev(sessions)
+    with sessions.begin() as s:
+        java = _job(s, 1).id
+    svc.enqueue_jobs([java])
+    worker = Worker(
+        sessions, FakeRuns(), FakeDiscovery(), FakeMaterials(), ScheduleService(sessions),
+        tick_s=60, matching=svc,
+    )  # type: ignore[arg-type]  # fmt: skip
+    try:
+        worker.tick()
+        deadline = datetime.now(UTC) + timedelta(seconds=30)
+        while datetime.now(UTC) < deadline:
+            states = [t.status for t in _tasks(sessions, JOBS)]
+            if states and states[0] in ("succeeded", "failed", "dead"):
+                break
+            worker._dispatch_all()
+            time.sleep(0.1)
+    finally:
+        worker.stop(wait=True)
+    (task,) = _tasks(sessions, JOBS)
+    assert task.status == "succeeded" and task.result == {"jobs": 1, "written": 1}
+    with user_scope(a):
+        assert svc.show(java) is not None

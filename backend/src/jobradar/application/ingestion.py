@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.application.evaluation import EvaluationService
+from jobradar.application.matching import MatchService
 from jobradar.application.runs import (
     FetcherFactory,
     RunService,
@@ -84,6 +85,7 @@ class IngestionService:
         *,
         queue: TaskQueue | None = None,
         evaluation: EvaluationService | None = None,
+        matching: MatchService | None = None,
         saas: bool = False,
         raw_ttl_days: int = 30,
     ) -> None:
@@ -93,6 +95,7 @@ class IngestionService:
         self._fetcher_factory = fetcher_factory
         self._queue = queue or TaskQueue(sessions)
         self._evaluation = evaluation
+        self._matching = matching
         self._saas = saas
         self._raw_ttl = timedelta(days=raw_ttl_days)
 
@@ -331,7 +334,10 @@ class IngestionService:
         verified = self._runs.verify_outcomes(None, [out], now)
         stale = self._runs.sweep_stale(now)
         evaluated = self._evaluation.evaluate_ids(out.job_ids) if self._evaluation else {}
+        # WF-MATCH: new and changed jobs, for the users they may suit (M3.4c).
+        matched = self._matching.enqueue_jobs(out.job_ids) if self._matching else 0
         return {
+            "match_tasks": matched,
             "status": fetch.status.value,
             "new": fetch.new,
             "updated": fetch.updated,
