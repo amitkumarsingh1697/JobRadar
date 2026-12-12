@@ -8,13 +8,14 @@ SaaS edition offers must show a user only their own data.
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, text
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.accounts import AccountService
@@ -22,6 +23,7 @@ from jobradar.application.actor import Actor
 from jobradar.application.auth import hash_password
 from jobradar.application.identity import MultiUserIdentity
 from jobradar.application.mail import OutboxMailer
+from jobradar.application.taxonomy import TaxonomyService
 from jobradar.bootstrap import Services, build_services
 from jobradar.config.settings import Mode, Settings
 from jobradar.infrastructure.db.models import AppUser, UserIdentity
@@ -279,3 +281,24 @@ def test_search_preferences_stay_with_their_owner(tenant_svc: Services) -> None:
         mine = asha.get("/api/v1/preferences").json()
         assert [p["city"] for p in mine["locations"]] == ["Pune"]
         assert mine["search"]["min_relevance"] == 80
+
+
+def test_candidate_selection_crosses_users_but_reads_nothing_else(
+    tenant_svc: Services,
+    api_svc: Services,  # noqa: F811
+    sessions: sessionmaker[Session],
+) -> None:  # G1-4: match_candidates is the only cross-user read, and it returns ids only
+    job = uuid.UUID(_job(api_svc))
+    TaxonomyService(sessions).backfill()
+    asha, ravi = (_client(tenant_svc, e) for e in USERS)
+    with asha, ravi:
+        r = asha.post("/api/v1/career/roles", json={"family": "java_backend"}, headers=_h(asha))
+        assert r.status_code == 201, r.text
+        r = ravi.post("/api/v1/career/roles", json={"family": "frontend"}, headers=_h(ravi))
+        assert r.status_code == 201
+    with tenant_svc.matching._sessions() as s:  # the probe role, no user in scope
+        assert s.scalar(text("SELECT count(*) FROM candidate_role")) == 0  # RLS hides rows
+    found = tenant_svc.matching.candidates([job])
+    with sessions() as s:
+        asha_id = s.scalar(select(AppUser.id).where(AppUser.email == USERS[0]))
+    assert found == {asha_id: [job]}

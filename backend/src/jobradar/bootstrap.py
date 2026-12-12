@@ -262,11 +262,13 @@ def build_services(settings: Settings | None = None) -> Services:
 
     compensation = CompensationService(sessions)
     shadow = ShadowService(sessions, settings.data_dir)
+    matching = MatchService(sessions, settings.data_dir)
+    rescore = matching.request_rescore_in
     fx_daily = settings.fx_daily if settings.fx_daily is not None else not self_hosted
     fx = FxService(sessions, fetch_ecb=lambda: _fetch_text(fetcher, ECB_DAILY_URL))
     ingestion = IngestionService(
         sessions, runs, adapters, fetcher, evaluation=evaluation,
-        saas=not self_hosted, raw_ttl_days=settings.raw_payload_ttl_days,
+        saas=not self_hosted, raw_ttl_days=settings.raw_payload_ttl_days, matching=matching,
     )  # fmt: skip
 
     return Services(
@@ -305,6 +307,7 @@ def build_services(settings: Settings | None = None) -> Services:
             fx=fx if fx_daily else None,
             compensation=compensation,
             shadow=shadow,
+            matching=matching,
         ),
         telegram=telegram,
         notifications=notifications,
@@ -327,10 +330,10 @@ def build_services(settings: Settings | None = None) -> Services:
             data_key,
             limits=PERSONAL_LIMITS if self_hosted else SAAS_LIMITS,
         ),
-        career=CareerService(sessions),
-        roles=RoleService(sessions),
-        search_prefs=SearchPreferenceService(sessions, personal=self_hosted),
-        matching=MatchService(sessions, settings.data_dir),
+        career=CareerService(sessions, on_change=rescore),
+        roles=RoleService(sessions, on_change=rescore),
+        search_prefs=SearchPreferenceService(sessions, personal=self_hosted, on_change=rescore),
+        matching=matching,
         fx=fx,
     )
 

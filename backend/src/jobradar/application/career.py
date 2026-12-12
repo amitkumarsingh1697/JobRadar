@@ -135,9 +135,11 @@ class CareerService:
         sessions: sessionmaker[Session],
         *,
         taxonomy: Callable[[], tax.Taxonomy] = tax.load,
+        on_change: Callable[[Session], None] | None = None,
     ) -> None:
         self._sessions = sessions
         self._taxonomy = taxonomy
+        self._on_change = on_change  # queues a rescore in the same transaction (M3.4c)
 
     # ------------------------------------------------------------------ reads
 
@@ -624,6 +626,8 @@ class CareerService:
             note=note,
         ))  # fmt: skip
         session.flush()
+        if self._on_change is not None:
+            self._on_change(session)
 
 
 # -------------------------------------------------------------------- validation

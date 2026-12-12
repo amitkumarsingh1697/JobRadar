@@ -37,6 +37,9 @@ from jobradar.application.discovery import DiscoveryService
 from jobradar.application.errors import AppError, NotFoundError, RunAlreadyActiveError
 from jobradar.application.gmail import GmailService, SyncResult
 from jobradar.application.ingestion import COLLECT, PROCESS, IngestionService
+from jobradar.application.matching import JOBS as MATCH_JOBS
+from jobradar.application.matching import RESCORE as MATCH_RESCORE
+from jobradar.application.matching import MatchService
 from jobradar.application.materials import MaterialsService
 from jobradar.application.retention import RetentionService
 from jobradar.application.runs import RunService
@@ -108,7 +111,10 @@ class Worker:
         fx: FxService | None = None,
         compensation: CompensationService | None = None,
         shadow: ShadowService | None = None,
+        matching: MatchService | None = None,
     ) -> None:
+        # M3.4c: per-user matching runs as tasks on its own lane, beside v1 scoring.
+        self._matching = matching
         # M2.5c: one v1/v2 open-set comparison a day, appended for the week-long watch.
         self._shadow = shadow
         self._shadow_day: str | None = None
@@ -140,6 +146,7 @@ class Worker:
         self._mail = ThreadPoolExecutor(1, thread_name_prefix="jr-upkeep")
         self._collect = ThreadPoolExecutor(1, thread_name_prefix="jr-collect")
         self._process = ThreadPoolExecutor(1, thread_name_prefix="jr-process")
+        self._match = ThreadPoolExecutor(1, thread_name_prefix="jr-match")
         self._lock = threading.Lock()
         self._queue = TaskQueue(sessions)
         self._identity = worker_identity()
@@ -151,6 +158,8 @@ class Worker:
             "materials": (self._generate, ("user",), None),
             "upkeep": (self._mail, ("maintenance",), None),
         }
+        if matching is not None:
+            self._lanes["match"] = (self._match, ("match",), None)
         if ingestion is not None:
             self._lanes["collect"] = (self._collect, ("collect",), ("collect.",))
             self._lanes["process"] = (self._process, ("process",), None)
@@ -163,6 +172,8 @@ class Worker:
             PROCESS: _Handler("process", "process", 1, self._run_process),
             FX_TASK: _Handler("maintenance", "upkeep", 3, self._run_fx),
             SHADOW_TASK: _Handler("maintenance", "upkeep", 1, self._run_shadow),
+            MATCH_RESCORE: _Handler("match", "match", 3, self._run_rescore),
+            MATCH_JOBS: _Handler("match", "match", 3, self._run_match_jobs),
         }
         self._inflight: set[str] = set()
         self._stop = threading.Event()
@@ -188,7 +199,7 @@ class Worker:
             self._thread.join(timeout=5)
         for pool in (
             self._pipeline, self._company, self._generate, self._mail, self._collect,
-            self._process,
+            self._process, self._match,
         ):  # fmt: skip
             pool.shutdown(wait=wait, cancel_futures=True)
         self._release_leader()
@@ -390,7 +401,23 @@ class Worker:
         if self._shadow is None:
             raise NotFoundError("the shadow comparison is not available in this process")
         report = self._shadow.compare(record=True)
-        return {"jobs": report.jobs, "disagreements": report.disagreements}
+        result: dict[str, Any] = {"jobs": report.jobs, "disagreements": report.disagreements}
+        if self._matching is not None:  # the owner's new matches against v1 (M3.4c)
+            result["match_jobs"] = self._matching.compare(record=True).jobs
+        return result
+
+    def _run_rescore(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._matching is None:
+            raise NotFoundError("matching is not available in this process")
+        r = self._matching.run()
+        return {"jobs": r.jobs, "written": r.written}
+
+    def _run_match_jobs(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._matching is None:
+            raise NotFoundError("matching is not available in this process")
+        ids = [uuid.UUID(str(i)) for i in payload.get("job_ids", [])]
+        r = self._matching.run(ids)
+        return {"jobs": r.jobs, "written": r.written}
 
     def _run_fx(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
         if self._fx is None:
@@ -425,6 +452,12 @@ class Worker:
         finally:
             with self._lock:
                 self._inflight.discard(run_id)
+        if self._matching is not None:  # the owner's matches follow the run (M3.4c)
+            try:
+                self._matching.request_rescore()
+                self._dispatch("match")
+            except Exception as exc:
+                log.warning("worker.match_schedule_failed", error=_safe(exc))
         self._finished(run_id)
 
     def _finished(self, run_id: str) -> None:

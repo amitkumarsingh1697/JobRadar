@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.4c — Matches follow your changes (8 Dec 2026)
+
+### Added
+- The new matches update themselves: a minute after you change your profile, role families or search preferences, and after each job search. Still kept beside today's scores; nothing you see changes yet.
+
 ## M3.4b — New matches beside today's scores (8 Dec 2026)
 
 ### Added
