@@ -685,6 +685,13 @@ class Job(Base):
         TSVECTOR, Computed(JOB_SEARCH_TSV, persisted=True), deferred=True
     )
     __table_args__ = (
+        Index("ix_job_search_tsv", "search_tsv", postgresql_using="gin"),
+        Index(
+            "ix_job_normalized_title_trgm",
+            "normalized_title",
+            postgresql_using="gin",
+            postgresql_ops={"normalized_title": "gin_trgm_ops"},
+        ),
         CheckConstraint(
             "remote_type IN ('onsite','hybrid','remote','unknown')", name="remote_type"
         ),
