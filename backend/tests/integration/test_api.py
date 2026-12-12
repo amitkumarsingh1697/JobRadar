@@ -457,3 +457,18 @@ def test_jobs_api_lists_other_postings_with_their_own_ids(
     detail = client.get(f"/api/v1/jobs/{other}").json()["job"]
     assert detail["id"] == other  # each posting opens on its own
     assert [x["id"] for x in detail["other_postings"]] == [row["id"]]
+
+
+def test_owner_sees_consents_and_the_ai_reader(client: TestClient, svc: Services) -> None:
+    """EB-034: the Account page names the AI reader; the owner's consent can change."""
+    _login(client, svc)
+    got = client.get("/api/v1/me/consents")
+    assert got.status_code == 200, got.text
+    ai = got.json()["ai"]
+    assert ai["available"] is False  # llm_enabled=False here; SaaS has no provider yet
+    put = client.post(
+        "/api/v1/me/consents", json={"kind": "marketing", "granted": True}, headers=_headers(client)
+    )
+    assert put.status_code == 200
+    kinds = {c["kind"]: c["granted"] for c in client.get("/api/v1/me/consents").json()["consents"]}
+    assert kinds["marketing"] is True

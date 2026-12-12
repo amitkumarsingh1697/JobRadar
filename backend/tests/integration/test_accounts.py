@@ -533,3 +533,67 @@ def test_public_csrf_answer_names_the_edition(web: TestClient, api_svc: Services
             own = client.get("/api/v1/auth/csrf").json()
         assert own["mode"] == "self_hosted" and "owner_configured" in own
         assert "terms_version" not in own
+
+
+# ------------------------------------------------------- consents (EB-034, M3.5b)
+
+
+def test_consents_are_logged_and_the_latest_counts(
+    accounts: AccountService, sessions: sessionmaker[Session], clock: Clock
+) -> None:  # TC-PRIV-01
+    _register(accounts)
+    uid = str(_user(sessions).id)
+    state = {c.kind: c for c in accounts.consents(uid)}
+    assert state["terms"].granted and state["privacy"].granted
+    assert state["ai_processing"].granted is True  # CONSENTS opted in at sign-up
+    assert state["marketing"].granted is False
+
+    clock.now += timedelta(minutes=1)
+    accounts.set_consent(uid, "ai_processing", False, client=IP, user_agent="UA")
+    assert accounts.has_consent(uid, "ai_processing") is False
+    clock.now += timedelta(minutes=1)
+    accounts.set_consent(uid, "ai_processing", True)
+    assert accounts.has_consent(uid, "ai_processing") is True
+    with sessions() as s:
+        rows = s.scalars(
+            select(UserConsent).where(UserConsent.kind == "ai_processing").order_by(UserConsent.at)
+        ).all()
+        assert [r.granted for r in rows] == [True, False, True]  # never edited, only appended
+        assert rows[1].ip_prefix is not None and rows[1].user_agent == "UA"
+
+    for kind in ("terms", "privacy", "telegram_alerts", "nonsense"):
+        with pytest.raises(ValidationFailedError):
+            accounts.set_consent(uid, kind, False)
+
+
+def test_api_consents_name_the_ai_service(web: TestClient) -> None:
+    web.post("/api/v1/auth/register", json=_body(), headers=_h(web))
+    web.post(
+        "/api/v1/auth/session",
+        json={"email": "asha@example.com", "password": PHRASE},
+        headers=_h(web),
+    )
+    got = web.get("/api/v1/me/consents").json()
+    kinds = {c["kind"]: c["granted"] for c in got["consents"]}
+    assert kinds == {"terms": True, "privacy": True, "ai_processing": False, "marketing": False}
+    assert got["ai"]["available"] is False and got["ai"]["provider"] is None  # none until EB-033
+
+    put = web.post(
+        "/api/v1/me/consents", json={"kind": "ai_processing", "granted": True}, headers=_h(web)
+    )
+    assert put.status_code == 200 and put.json()["consent"]["granted"] is True
+    kinds = {c["kind"]: c["granted"] for c in web.get("/api/v1/me/consents").json()["consents"]}
+    assert kinds["ai_processing"] is True
+
+    assert (
+        web.post(
+            "/api/v1/me/consents", json={"kind": "terms", "granted": False}, headers=_h(web)
+        ).status_code
+        == 422
+    )
+    assert (
+        web.post("/api/v1/me/consents", json={"kind": "ai_processing", "granted": "yes please"},
+                headers=_h(web)).status_code == 422
+    )  # fmt: skip
+    no_csrf = web.post("/api/v1/me/consents", json={"kind": "marketing", "granted": True})
+    assert no_csrf.status_code == 403

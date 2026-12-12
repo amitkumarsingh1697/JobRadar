@@ -116,7 +116,7 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         "account", "Your account, profile and signed-in devices", Layer.EVERYDAY, BOTH,
-        api=("/me", "/me/sessions", "/me/sessions/{session_id}"),
+        api=("/me", "/me/sessions", "/me/sessions/{session_id}", "/me/consents"),
     ),
     Capability(
         "accounts", "Sign up, verify email and reset password", Layer.EVERYDAY, SAAS_ONLY,

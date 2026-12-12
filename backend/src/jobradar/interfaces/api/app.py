@@ -39,7 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from jobradar.application import capabilities
+from jobradar.application import capabilities, resume_assist
 from jobradar.application.accounts import PRIVACY_VERSION, TERMS_VERSION, Consents, Profile
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.auth import (
@@ -110,6 +110,11 @@ class LoginIn(_Body):
     username: str | None = Field(default=None, min_length=1, max_length=64)
     email: str | None = Field(default=None, min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
+
+
+class ConsentIn(_Body):
+    kind: str = Field(max_length=30)
+    granted: bool
 
 
 class ConsentsIn(_Body):
@@ -669,6 +674,28 @@ def create_app(services: Services) -> FastAPI:
     @app.get(f"{API}/me/sessions")
     def my_sessions(session: Owner) -> dict[str, Any]:
         return {"sessions": jsonable_encoder(accounts.sessions(_uid(session), session.id))}
+
+    @app.get(f"{API}/me/consents")
+    def my_consents(session: Owner) -> dict[str, Any]:
+        info = resume_assist.notice(
+            mode, llm_enabled=settings.llm_enabled, llm_model=settings.llm_model
+        )
+        return {
+            "consents": jsonable_encoder(accounts.consents(_uid(session))),
+            "ai": jsonable_encoder(info),
+        }
+
+    @app.post(f"{API}/me/consents")
+    def set_my_consent(body: ConsentIn, request: Request, session: Owner) -> dict[str, Any]:
+        """API-AUTH-16: grant or withdraw an optional consent."""
+        state = accounts.set_consent(
+            _uid(session),
+            body.kind,
+            body.granted,
+            client=client_of(request),
+            user_agent=request.headers.get("user-agent"),
+        )
+        return {"consent": jsonable_encoder(state)}
 
     @app.delete(f"{API}/me/sessions/{{session_id}}")
     def revoke_my_session(

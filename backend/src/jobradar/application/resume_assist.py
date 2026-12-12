@@ -63,6 +63,47 @@ SCHEMA: dict[str, Any] = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class AiNotice:
+    """What the consent screen names (PRIVACY_AND_CONSENT §3, EB-034)."""
+
+    available: bool
+    provider: str | None
+    label: str
+    where: str
+    retention: str
+
+
+def notice(mode: str, *, llm_enabled: bool, llm_model: str) -> AiNotice:
+    """The AI reader on offer. SaaS has none until Amit picks a provider (EB-033);
+    the personal edition offers the owner's local model."""
+    if mode == "saas":
+        return AiNotice(
+            False,
+            None,
+            "No AI service is switched on",
+            "Your resume is read only by JobRadar's own reader",
+            "Nothing is sent to an AI service",
+        )
+    if not llm_enabled:
+        return AiNotice(False, None, "Local AI is turned off", "This computer", "Nothing is sent")
+    return AiNotice(
+        True,
+        "ollama",
+        f"Your local model ({llm_model})",
+        "This computer",
+        "Nothing leaves this computer",
+    )
+
+
+def ai_reading_allowed(mode: str, info: AiNotice, *, consented: bool) -> bool:
+    """SaaS needs the user's ``ai_processing`` consent and a provider; the personal
+    edition only a local model."""
+    if not info.available:
+        return False
+    return consented if mode == "saas" else True
+
+
 class LlmProvider(Protocol):
     provider: str
     model: str

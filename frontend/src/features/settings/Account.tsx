@@ -12,7 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PASSWORD_HINT, passwordProblem } from "@/features/auth/AuthFrame";
 import { api, errorMessage } from "@/lib/api";
 import { dateTime, relativeTime } from "@/lib/format";
-import { keys, useAccount, useCapabilities, useDeviceSessions, useSession } from "@/lib/queries";
+import { Switch } from "@/components/ui/switch";
+import { keys, useAccount, useCapabilities, useConsents, useDeviceSessions, useSession } from "@/lib/queries";
 import type { Account as AccountT, DeviceSession } from "@/lib/types";
 
 /** A readable device name from a user agent, without fingerprinting detail. */
@@ -222,6 +223,78 @@ function Devices() {
   );
 }
 
+/** Optional consents (EB-034). The AI row names the service that would read a resume. */
+function Privacy({ saas }: { saas: boolean }) {
+  const consents = useConsents();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState<string | null>(null);
+  const set = async (kind: string, granted: boolean) => {
+    setBusy(kind);
+    try {
+      await api.post("/me/consents", { kind, granted });
+      await qc.invalidateQueries({ queryKey: keys.consents });
+      toast.success(granted ? "Turned on." : "Turned off.");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (consents.isPending) return <Skeleton className="h-24" />;
+  if (!consents.data) return null;
+  const { ai } = consents.data;
+  const granted = (kind: string) => consents.data.consents.some((c) => c.kind === kind && c.granted);
+  return (
+    <Panel title="Privacy" bodyClassName="space-y-4 p-4 text-sm">
+      <div className="space-y-2">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-fg">AI help reading your resume</p>
+            <p className="text-xs text-muted">
+              {saas
+                ? "When on, your resume is sent to the AI service below, with your name, email, phone, address and links removed, to find skills and jobs JobRadar's own reader missed."
+                : "On this Mac, AI help uses your local model. Nothing is sent anywhere."}
+            </p>
+          </div>
+          {saas && (
+            <Switch
+              checked={granted("ai_processing")}
+              disabled={busy === "ai_processing"}
+              onCheckedChange={(v) => void set("ai_processing", v)}
+              label="AI help reading your resume"
+            />
+          )}
+        </div>
+        <Rows>
+          <dt className="text-faint">Service</dt>
+          <dd className="text-fg">{ai.label}</dd>
+          <dt className="text-faint">Where</dt>
+          <dd className="text-fg">{ai.where}</dd>
+          <dt className="text-faint">Kept</dt>
+          <dd className="text-fg">{ai.retention}</dd>
+        </Rows>
+        {saas && !ai.available && (
+          <p className="text-xs text-faint">Your choice is saved. Nothing is sent until an AI service is switched on and named here.</p>
+        )}
+      </div>
+      {saas && (
+        <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
+          <div>
+            <p className="text-fg">Product news by email</p>
+            <p className="text-xs text-muted">Occasional updates about JobRadar. Account emails are always sent.</p>
+          </div>
+          <Switch
+            checked={granted("marketing")}
+            disabled={busy === "marketing"}
+            onCheckedChange={(v) => void set("marketing", v)}
+            label="Product news by email"
+          />
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 export function AccountSettings({ revision, savedAt }: { revision: number | undefined; savedAt: string | null | undefined }) {
   const session = useSession();
   const caps = useCapabilities();
@@ -250,6 +323,7 @@ export function AccountSettings({ revision, savedAt }: { revision: number | unde
       </Panel>
       {account.data && <ProfileForm account={account.data} />}
       {saas && account.data && <ChangePassword email={account.data.email} />}
+      {caps.has("account") && <Privacy saas={saas} />}
       {caps.has("account") && <Devices />}
       {!saas && (
         <Panel title="From the Mac's terminal" bodyClassName="space-y-3 p-4 text-sm">

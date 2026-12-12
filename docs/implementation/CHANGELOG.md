@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.5b — Privacy choices in Settings (12 Dec 2026)
+
+### Added
+- Settings → Account → Privacy shows which AI service would read your resume, where and how long it is kept. In the SaaS edition each user can turn AI help and product news on or off; every change is logged.
+
 ## M3.5a — Groundwork for optional AI resume reading (12 Dec 2026)
 
 ### Added
