@@ -20,6 +20,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application.actor import Actor
 from jobradar.application.upgrade_checks import UpgradeChecks
 from jobradar.bootstrap import Services
+from jobradar.domain.matching import SCORING_VERSION as MATCHING_VERSION
+from jobradar.domain.preferences import SCORING_VERSION as V1_VERSION
 from jobradar.infrastructure.db.models import AppUser, Job, JobEvent, JobMatch
 from jobradar.infrastructure.db.scope import user_scope
 from tests.integration.test_api import _job
@@ -254,6 +256,18 @@ def test_backfill_maps_every_job_for_the_owner(
     }
     assert checks["Job and match"].result == "pass"
     assert checks["Lifecycle"].result == "pass"
+    with sessions.begin() as s:  # the new matching's own verdicts are not v1 drift (M3.4d)
+        s.execute(
+            text("UPDATE job_match SET eligibility = 'eligible', scoring_version = :v"),
+            {"v": MATCHING_VERSION},
+        )
+    checks = {
+        c.name: c
+        for c in UpgradeChecks(sessions, expected_head=lambda: None, baseline=lambda: None).run()
+    }
+    assert checks["Job and match"].result == "pass"
+    with sessions.begin() as s:
+        s.execute(text("UPDATE job_match SET scoring_version = :v"), {"v": V1_VERSION})
     with sessions.begin() as s:  # drift and a newly closed job are caught
         s.execute(text("UPDATE job_match SET eligibility = 'eligible'"))
         s.execute(text("UPDATE job SET lifecycle_status = 'closed' WHERE id = :j"), {"j": ids[0]})

@@ -1255,3 +1255,12 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Tests | `features/profile/ProfilePage.test.ts`; browser check in SaaS mode |
 | Remaining | Code-only Mac deploy |
 
+## 62. verify-v2 accepts the new matching (no migration)
+
+| | |
+|---|---|
+| Objective | After the Mac upgrade to 0026 (13 Dec), `db verify-v2` "Job and match" failed with 4,581 matches "out of step": it still compared every `job_match` row with the v1 eligibility, but since M3.4d the rows come from the new matching |
+| Implemented | `upgrade_checks._matches` compares only rows the v1 evaluation wrote (`scoring_version` = the v1 version); rows from the new matching (`m2.0`) are its own verdicts |
+| Tests | `integration/test_job_match_lifecycle.py` (new-matching rows pass; v1 drift still fails) |
+| Remaining | Code-only Mac deploy |
+
