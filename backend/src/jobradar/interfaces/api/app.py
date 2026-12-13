@@ -1657,6 +1657,23 @@ def create_app(services: Services) -> FastAPI:
         rows = services.admin_ops.users(status=status, email=email, limit=limit)
         return {"items": jsonable_encoder(rows)}
 
+    @app.get(f"{API}/admin/users/{{user_id}}/usage")
+    def admin_user_usage(
+        session: Owner, user_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """API-OPS-10: counters and plan only, no profile data."""
+        return {"usage": jsonable_encoder(services.plans.usage(user_id))}
+
+    @app.get(f"{API}/me/usage")
+    def my_usage(session: Owner) -> dict[str, Any]:
+        """API-AUTH-22 (SCR-23)."""
+        return {"usage": jsonable_encoder(services.plans.usage())}
+
+    @app.get(f"{API}/plans")
+    def plans() -> dict[str, Any]:
+        """API-AUTH-23: the plan every account is on, with its limits (public)."""
+        return {"plans": [jsonable_encoder(services.plans.plan)]}
+
     @app.post(f"{API}/admin/users/{{user_id}}/suspend")
     def admin_user_suspend(
         session: Owner, user_id: Annotated[str, Path(max_length=36)]

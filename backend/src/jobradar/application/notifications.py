@@ -155,8 +155,11 @@ class NotificationService:
         exports: ExportService,
         preferences: PreferenceService,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        caps: Mapping[str, int] | None = None,
     ) -> None:
+        """``caps``: plan limits per settings kind and day (the beta plan's fair use)."""
         self._sessions = sessions
+        self._caps = dict(caps or {})
         self._runs = runs
         self._exports = exports
         self._preferences = preferences
@@ -380,11 +383,10 @@ class NotificationService:
         if uid is None:
             return "pending", None
         pref = session.get(NotificationPreference, (uid, "telegram", cat))
-        if pref is None:
-            return "pending", None
-        if not pref.enabled:
+        if pref is not None and not pref.enabled:
             return "suppressed", None
-        if pref.max_per_day:
+        caps = [c for c in (pref.max_per_day if pref else None, self._caps.get(cat)) if c]
+        if caps:
             sent = session.scalar(
                 select(func.count())
                 .select_from(Notification)
@@ -396,9 +398,9 @@ class NotificationService:
                     _category_clause(cat),
                 )
             )
-            if (sent or 0) >= pref.max_per_day:
+            if (sent or 0) >= min(caps):
                 return "suppressed", None
-        if pref.quiet_start is not None and pref.quiet_end is not None:
+        if pref is not None and pref.quiet_start is not None and pref.quiet_end is not None:
             tz = session.scalar(select(AppUser.timezone).where(AppUser.id == uid)) or "UTC"
             return "pending", quiet_until(now, tz, pref.quiet_start, pref.quiet_end)
         return "pending", None

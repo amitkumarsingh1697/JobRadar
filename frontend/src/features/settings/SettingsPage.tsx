@@ -1,4 +1,5 @@
 import { DeliverySettings } from "./Delivery";
+import { PlanSettings } from "./Plan";
 import { SavedSearches } from "./SavedSearches";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -29,6 +30,7 @@ const SECTIONS = [
   { key: "integrations", label: "Integrations", anyOf: ["own_telegram_bot", "gmail_sync"] },
   { key: "apply", label: "Apply assist", capability: "apply_assist" },
   { key: "appearance", label: "Appearance" },
+  { key: "plan", label: "Plan and usage", capability: "plan" },
   { key: "account", label: "Account" },
 ] as const satisfies readonly SectionDef[];
 type Section = (typeof SECTIONS)[number]["key"];
@@ -291,6 +293,8 @@ export function SettingsPage() {
           <ApplyAssistSettings prefs={p} />
         ) : current === "appearance" ? (
           <Appearance />
+        ) : current === "plan" ? (
+          <PlanSettings />
         ) : (
           <AccountSettings revision={prefs.data?.revision} savedAt={prefs.data?.created_at} />
         )}

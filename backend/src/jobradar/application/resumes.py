@@ -37,6 +37,7 @@ from jobradar.application import audit
 from jobradar.application.actor import Actor
 from jobradar.application.errors import AppError, NotFoundError, ValidationFailedError
 from jobradar.domain import resume as resume_domain
+from jobradar.domain.plans import BETA
 from jobradar.infrastructure.crypto import DataKey, Sealed
 from jobradar.infrastructure.db.models import AuditEvent, Resume, ResumeExtraction
 from jobradar.infrastructure.db.scope import mine, scoped_user_id
@@ -71,7 +72,7 @@ class Limits:
     uploads_per_day: int
 
 
-SAAS_LIMITS = Limits(stored=5, uploads_per_day=10)
+SAAS_LIMITS = Limits(stored=BETA.limit("resumes") or 3, uploads_per_day=10)  # beta plan
 PERSONAL_LIMITS = Limits(stored=50, uploads_per_day=50)
 
 

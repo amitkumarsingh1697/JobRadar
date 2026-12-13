@@ -6,6 +6,14 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M5.6 — Plan and usage (13 Dec 2026)
+
+### Added
+- Settings → Plan and usage. Online accounts are on the free beta with a few fair-use limits (3 stored resumes, 5 saved searches, 20 new-job alerts on Telegram a day). The Mac app shows that it has no limits.
+
+### Changed
+- Going over the saved-search limit now answers "quota exceeded" (429) instead of a validation error.
+
 ## M5.4c — Review duplicates (13 Dec 2026)
 
 ### Added

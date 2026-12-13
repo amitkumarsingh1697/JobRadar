@@ -45,6 +45,7 @@ from jobradar.application.mail import OutboxMailer
 from jobradar.application.matching import MatchService
 from jobradar.application.materials import MaterialsService
 from jobradar.application.notifications import NotificationService
+from jobradar.application.plans import PlanService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
 from jobradar.application.resumes import PERSONAL_LIMITS, SAAS_LIMITS, ResumeService
@@ -68,6 +69,8 @@ from jobradar.config.settings import Mode, Settings, get_settings
 from jobradar.config.validation import check_settings
 from jobradar.domain.fx import ECB_DAILY_URL
 from jobradar.domain.intake import MANUAL_SOURCE
+from jobradar.domain.plans import BETA, PERSONAL_SAVED_SEARCHES
+from jobradar.domain.plans import PERSONAL as PERSONAL_PLAN
 from jobradar.infrastructure.browser.apply_browser import PlaywrightApplyBrowser
 from jobradar.infrastructure.crypto import DataKey, load_data_key
 from jobradar.infrastructure.db import host_rate
@@ -124,6 +127,7 @@ class Services:
     admin_ops: AdminOpsService
     contributions: ContributionService
     duplicates: DuplicateReviewService
+    plans: PlanService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -192,7 +196,11 @@ def build_services(settings: Settings | None = None) -> Services:
         tailor_cover_letters=settings.llm_cover_letters,
     )
     schedules = ScheduleService(sessions)
-    notifications = NotificationService(sessions, runs, exports, preferences)
+    plan = PERSONAL_PLAN if self_hosted else BETA
+    notifications = NotificationService(
+        sessions, runs, exports, preferences,
+        caps={} if self_hosted else {"instant_alert": BETA.limit("instant_alerts") or 0},
+    )  # fmt: skip
 
     def data_key() -> DataKey:
         raw = settings.data_key.get_secret_value() if settings.data_key else ""
@@ -280,12 +288,14 @@ def build_services(settings: Settings | None = None) -> Services:
     compensation = CompensationService(sessions)
     shadow = ShadowService(sessions, settings.data_dir)
     matching = MatchService(sessions, settings.data_dir)
-    search = SearchService(sessions)
+    search = SearchService(
+        sessions, max_saved=PERSONAL_SAVED_SEARCHES if self_hosted else BETA.limit("saved_searches")
+    )  # fmt: skip
     resumes = ResumeService(
         sessions,
         settings.data_dir,
         data_key,
-        limits=PERSONAL_LIMITS if self_hosted else SAAS_LIMITS,
+        limits=PERSONAL_LIMITS if self_hosted else SAAS_LIMITS,  # SAAS_LIMITS.stored = beta plan
     )
     account_data = AccountDataService(sessions, settings.data_dir, resumes)
     digests = DigestService(sessions, search, notifications)
@@ -368,6 +378,7 @@ def build_services(settings: Settings | None = None) -> Services:
         admin_ops=AdminOpsService(sessions),
         contributions=ContributionService(sessions, discovery, notifications),
         duplicates=DuplicateReviewService(sessions),
+        plans=PlanService(sessions, plan),
         review=ReviewService(
             sessions, personal=self_hosted, unclear_jobs=lambda: runs.job_counts().review
         ),
