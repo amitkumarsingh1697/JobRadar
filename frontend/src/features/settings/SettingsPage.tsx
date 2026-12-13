@@ -1,4 +1,5 @@
 import { DeliverySettings } from "./Delivery";
+import { OfficialTelegramPanel } from "./OfficialTelegram";
 import { PlanSettings } from "./Plan";
 import { SavedSearches } from "./SavedSearches";
 import { Monitor, Moon, Sun } from "lucide-react";
@@ -27,7 +28,7 @@ const SECTIONS = [
   { key: "preferences", label: "Search preferences" },
   { key: "matching", label: "Match score" },
   { key: "notifications", label: "Notifications" },
-  { key: "integrations", label: "Integrations", anyOf: ["own_telegram_bot", "gmail_sync"] },
+  { key: "integrations", label: "Integrations", anyOf: ["own_telegram_bot", "official_bot", "gmail_sync"] },
   { key: "apply", label: "Apply assist", capability: "apply_assist" },
   { key: "appearance", label: "Appearance" },
   { key: "plan", label: "Plan and usage", capability: "plan" },
@@ -287,6 +288,7 @@ export function SettingsPage() {
         ) : current === "integrations" ? (
           <div className="space-y-5">
             {caps.has("own_telegram_bot") && <TelegramPanel />}
+            {caps.has("official_bot") && <OfficialTelegramPanel />}
             {caps.has("gmail_sync") && <GmailPanel />}
           </div>
         ) : current === "apply" ? (

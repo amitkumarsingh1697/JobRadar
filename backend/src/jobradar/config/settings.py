@@ -109,6 +109,18 @@ class Settings(BaseSettings):
         description="Bot API base URL (tests point this at a local stub).",
     )
     telegram_enabled: bool = True
+    official_bot_token: SecretStr | None = Field(
+        default=None,
+        description="SaaS: the official bot's token, from the secret manager (DEC-05.2).",
+    )
+    telegram_webhook_path: SecretStr | None = Field(
+        default=None,
+        description="SaaS: secret path part of the bot webhook URL (32+ random characters).",
+    )
+    telegram_webhook_secret: SecretStr | None = Field(
+        default=None,
+        description="SaaS: secret_token Telegram sends in X-Telegram-Bot-Api-Secret-Token.",
+    )
     apply_browser_channel: str = Field(
         default="chrome",
         description="Browser for apply assist: an installed channel (chrome, msedge), or "

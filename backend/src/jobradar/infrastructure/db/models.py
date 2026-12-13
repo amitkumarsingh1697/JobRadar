@@ -1497,6 +1497,17 @@ class TelegramLink(Base):
     )
 
 
+class TelegramUpdate(Base):
+    """An update the official bot's webhook accepted (redelivery is processed once)."""
+
+    __tablename__ = "telegram_update"
+    update_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    received_at: Mapped[datetime] = _ts(server_default=func.now())
+    processed_at: Mapped[datetime | None] = _ts(nullable=True)
+    outcome: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    __table_args__ = (Index("ix_telegram_update_received_at", "received_at"),)
+
+
 class Notification(Base):
     """Outbox for messages to the owner. ``dedupe_key`` makes every alert send once."""
 

@@ -112,6 +112,18 @@ class BotApi:
     def delete_webhook(self) -> None:
         self.call("deleteWebhook", {"drop_pending_updates": False})
 
+    def set_webhook(self, url: str, secret_token: str) -> None:
+        """Official bot (SaaS): Telegram posts updates to ``url`` with this secret header."""
+        self.call(
+            "setWebhook",
+            {
+                "url": url,
+                "secret_token": secret_token,
+                "allowed_updates": ["message", "callback_query", "my_chat_member"],
+                "drop_pending_updates": False,
+            },
+        )
+
     def get_updates(self, offset: int | None, timeout_s: int = 25) -> list[dict[str, Any]]:
         result = self.call(
             "getUpdates",

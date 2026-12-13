@@ -11,6 +11,7 @@ profile, preferences, exports, the audit trail) are kept until the owner deletes
 | Cached LLM answers                | until they expire (30 days)     |
 | Sent / failed / expired Telegram  | 30 days                         |
 | Telegram pairing codes            | 7 days                          |
+| Official bot update ids           | 7 days                          |
 | Schedule events                   | 90 days                         |
 | Expired web sessions              | removed once expired            |
 | Finished background tasks         | 7 days; failed ones 30 days     |
@@ -38,12 +39,14 @@ from jobradar.infrastructure.db.models import (
     SourceRun,
     Task,
     TelegramPairing,
+    TelegramUpdate,
     WebSession,
 )
 from jobradar.infrastructure.db.session import transaction
 
 NOTIFICATIONS = timedelta(days=30)
 PAIRINGS = timedelta(days=7)
+TELEGRAM_UPDATES = timedelta(days=7)
 SOURCE_RUNS = timedelta(days=180)
 HEALTH_EVENTS = timedelta(days=365)
 SCHEDULE_EVENTS = timedelta(days=90)
@@ -84,6 +87,10 @@ class RetentionService:
             (
                 "pairing codes",
                 delete(TelegramPairing).where(TelegramPairing.created_at < now - PAIRINGS),
+            ),
+            (
+                "telegram updates",
+                delete(TelegramUpdate).where(TelegramUpdate.received_at < now - TELEGRAM_UPDATES),
             ),
             (
                 "schedule events",
