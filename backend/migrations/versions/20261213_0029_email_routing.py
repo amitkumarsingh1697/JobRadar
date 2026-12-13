@@ -50,11 +50,15 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_index("ix_email_message_needs_action", table_name=T)
     op.drop_constraint(op.f("ck_email_message_kind_source"), T, type_="check")
-    op.execute(sa.text(f"UPDATE {T} SET review_state = 'accepted' WHERE review_state = 'auto'"))
-    op.execute(sa.text(
-        f"UPDATE {T} SET kind = 'other' WHERE kind IN ('info_request','position_closed',"
-        "'promotional')"
-    ))  # fmt: skip
+    op.execute(
+        sa.text("UPDATE email_message SET review_state = 'accepted' WHERE review_state = 'auto'")
+    )
+    op.execute(
+        sa.text(
+            "UPDATE email_message SET kind = 'other'"
+            " WHERE kind IN ('info_request','position_closed','promotional')"
+        )
+    )
     op.drop_constraint(op.f("ck_email_message_review_state"), T, type_="check")
     op.create_check_constraint(
         op.f("ck_email_message_review_state"), T,
