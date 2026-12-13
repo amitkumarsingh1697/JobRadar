@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M5.3 — Alerts from saved searches (13 Dec 2026)
+
+### Added
+- Settings → Notifications → Saved searches and alerts: save a search by keywords and match level, and choose to hear about new jobs within the hour, daily or weekly. Each job is announced once, even if it fits several searches.
+
 ## M5.2 — Messages under the bell, and quiet hours for Telegram (13 Dec 2026)
 
 ### Added

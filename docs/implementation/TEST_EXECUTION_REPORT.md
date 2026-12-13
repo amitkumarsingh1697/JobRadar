@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M5.3 — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check`, docs validator; frontend tsc, lint, vitest (29), build | Pass | |
+| New: `integration/test_digests.py` | 2 passed (both modes) | |
+| Related: test_telegram, test_notification_inbox, test_scheduler, test_search, test_migrations_v2 | Pass | 85 + 28 + 158 run; full suites run in CI on the PR |
+| Browser (Playwright, SaaS edition over https) | Pass | Empty name refused, create, change to weekly survives a reload, delete |
+
 ## M5.2 — 13 Dec 2026
 
 | Test | Result | Notes |

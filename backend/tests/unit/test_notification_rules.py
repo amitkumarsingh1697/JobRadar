@@ -49,3 +49,21 @@ def test_quiet_until_uses_the_users_time_zone() -> None:
 )
 def test_every_message_has_a_kind(kind: str, key: str, cat: str) -> None:
     assert category(kind, key) == cat
+
+
+def test_digests_are_due_after_their_period_and_eight_in_the_morning() -> None:
+    from datetime import timedelta
+
+    from jobradar.application.digests import bands_at_least, is_due
+
+    morning = datetime(2026, 12, 13, 3, 0, tzinfo=UTC)  # 08:30 in India
+    night = datetime(2026, 12, 12, 20, 0, tzinfo=UTC)  # 01:30 in India
+    assert is_due("daily", None, morning, "Asia/Kolkata")
+    assert not is_due("daily", None, night, "Asia/Kolkata")
+    assert not is_due("daily", morning - timedelta(hours=20), morning, "Asia/Kolkata")
+    assert is_due("daily", morning - timedelta(hours=23, minutes=45), morning, "Asia/Kolkata")
+    assert not is_due("weekly", morning - timedelta(days=3), morning, "Asia/Kolkata")
+    assert is_due("instant", night - timedelta(hours=1), night, "Asia/Kolkata")  # any hour
+    assert not is_due("none", None, morning, "UTC")
+    assert bands_at_least("good") == ("strong", "good")
+    assert bands_at_least(None) == ()

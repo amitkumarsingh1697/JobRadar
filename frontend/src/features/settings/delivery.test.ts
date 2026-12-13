@@ -23,3 +23,12 @@ describe("inboxLink", () => {
     expect(inboxLink({ category: "account", job_id: null })).toBeNull();
   });
 });
+
+describe("saved search description", () => {
+  it("says what the search looks for in plain words", async () => {
+    const { describe: say } = await import("./SavedSearches");
+    expect(say({ filters: {}, min_band: null })).toBe("All jobs");
+    expect(say({ filters: { q: "java" }, min_band: "good" })).toBe("“java” · good matches or better");
+    expect(say({ filters: { country: ["IN", "DE"] }, min_band: "strong" })).toBe("country: IN, DE · strong matches only");
+  });
+});

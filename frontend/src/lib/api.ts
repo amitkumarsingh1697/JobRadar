@@ -90,6 +90,7 @@ export async function upload<T>(path: string, form: FormData): Promise<T> {
 export const v2 = {
   get: <T>(path: string, query?: Query) => request<T>("GET", path, undefined, query, "/api/v2"),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body, undefined, "/api/v2"),
+  patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body, undefined, "/api/v2"),
   del: <T>(path: string) => request<T>("DELETE", path, undefined, undefined, "/api/v2"),
 };
 
