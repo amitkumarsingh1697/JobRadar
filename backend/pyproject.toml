@@ -66,6 +66,7 @@ ignore = ["PLR0913", "PLR0917", "PLR2004", "PLR0911", "PLR0912", "PLR0915", "RUF
 "migrations/versions/**" = ["E501"]
 "tests/**" = ["E501", "S101", "S105", "S106", "PLR2004", "PLC0415"]
 "src/jobradar/infrastructure/resume/golden.py" = ["E501", "PLC0415", "S311"]
+"src/jobradar/infrastructure/resume/heldout.py" = ["E501", "S311"]
 
 [tool.mypy]
 python_version = "3.12"

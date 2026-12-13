@@ -24,7 +24,7 @@ from jobradar.domain import career
 from jobradar.domain import resume as R
 from jobradar.domain import taxonomy as tax
 from jobradar.infrastructure.llm.client import LlmError, LlmResult
-from jobradar.infrastructure.resume import golden, reader
+from jobradar.infrastructure.resume import golden, heldout, reader
 
 MAX_CHARS = 24_000  # ≈ 6k tokens: the per-request cap (THIRD_PARTY_INTEGRATIONS §2)
 MIN_GAIN = 0.03
@@ -187,6 +187,9 @@ def merged_entries(extraction: R.Extraction, s: Suggestion) -> list[dict[str, An
 # ---------------------------------------------------------------- golden-set check
 
 
+DATASETS = ("golden", "heldout")
+
+
 @dataclass(slots=True)
 class Score:
     skill_precision: float
@@ -251,11 +254,16 @@ def evaluate(
     *,
     limit: int | None = None,
     progress: Callable[[int, int], None] | None = None,
+    dataset: str = "golden",
 ) -> Evaluation:
-    """Score the deterministic reader, and with ``provider`` the assisted one, on the
-    synthetic golden set. Sends only synthetic resumes."""
+    """Score the deterministic reader, and with ``provider`` the assisted one, on a
+    synthetic set: ``golden`` (written with the reader) or ``heldout`` (written after it,
+    never used to tune it). Sends only synthetic resumes."""
+    if dataset not in DATASETS:
+        raise ValueError(f"unknown resume set {dataset!r}")
     t = tax.load()
-    resumes = golden.golden_set()[:limit] if limit else golden.golden_set()
+    every = golden.golden_set() if dataset == "golden" else heldout.heldout_set()
+    resumes = every[:limit] if limit else every
     alone, helped = _Tally(), _Tally()
     ev = Evaluation(len(resumes), Score(0, 0, 0, 0))
     if provider is not None:

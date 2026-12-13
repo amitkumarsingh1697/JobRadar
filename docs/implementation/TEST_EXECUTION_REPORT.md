@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.5c prep and hosting report — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy, import-linter | Pass | |
+| `unit/test_resume_assist.py` (two new, one extended) + `unit/test_resume.py` | 52 passed | Held-out set fixed and labelled, only redacted synthetic text sent, `--set heldout` CLI |
+| `jobradar resume eval --set heldout` (reader alone) | Observed: skill P 1.000, R 0.785, F1 0.879; jobs found 0.434 | Baseline a provider has to beat; golden set still 1.000 |
+| `tools/validate_docs.py` | PASS | New HOSTING_AND_EMAIL_COMPARISON.md |
+
 ## M5.5b — 13 Dec 2026
 
 | Test | Result | Notes |

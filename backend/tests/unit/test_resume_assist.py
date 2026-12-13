@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from jobradar.application import resume_assist as A
 from jobradar.domain import resume as R
+from jobradar.domain import taxonomy as tax
 from jobradar.infrastructure.llm.client import LlmError, LlmResult
-from jobradar.infrastructure.resume import golden
+from jobradar.infrastructure.resume import golden, heldout
 
 TEXT = """Asha Rao
 asha.rao@example.com | +91 98765 43210 | linkedin.com/in/asharao
@@ -154,6 +157,36 @@ def test_eval_command_runs_locally() -> None:
     assert "Resumes: 3" in ok.output and "Reader alone" in ok.output
     bad = CliRunner().invoke(app, ["resume", "eval", "--provider", "openai"])
     assert bad.exit_code == 2
+    held = CliRunner().invoke(app, ["resume", "eval", "--set", "heldout", "--limit", "2"])
+    assert held.exit_code == 0 and "Resumes: 2" in held.output, held.output
+    assert CliRunner().invoke(app, ["resume", "eval", "--set", "mine"]).exit_code == 2
+
+
+def test_the_held_out_set_is_fixed_labelled_and_separate() -> None:
+    first, again = heldout.heldout_set(), heldout.heldout_set()
+    assert len(first) == 40
+    assert [g.text for g in first] == [g.text for g in again]  # same seed, same set
+    assert {g.fmt for g in first} == {"text", "docx", "pdf"}
+    known = set(tax.load().skills)
+    for g in first:
+        assert g.skills and g.skills <= known
+        assert g.entries and all(e.dated for e in g.entries)
+    # Written apart from the golden set: no shared employers or wording.
+    golden_text = "\n".join(g.text for g in golden.golden_set())
+    assert not any(e in golden_text for e in heldout.EMPLOYERS)
+
+
+def test_evaluate_on_the_held_out_set_sends_only_redacted_synthetic_text() -> None:
+    noisy = Fake({"skills": ["Python", "REST APIs"], "jobs": []})
+    ev = A.evaluate(noisy, limit=4, dataset="heldout")
+    assert ev.resumes == 4 and ev.assisted is not None
+    for g, sent in zip(heldout.heldout_set()[:4], noisy.seen, strict=True):
+        assert "@" not in sent
+        assert g.text.splitlines()[0].strip() not in sent  # the name
+        phone = g.text.splitlines()[1].split(" · ")[0].removeprefix("Phone ")
+        assert phone not in sent
+    with pytest.raises(ValueError):
+        A.evaluate(limit=1, dataset="other")
 
 
 def test_saas_offers_no_ai_until_a_provider_is_picked() -> None:
