@@ -5,6 +5,14 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M5.5b — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy, alembic upgrade + check | Pass | |
+| `integration/test_official_bot.py` (one new) | 8 passed (self-hosted), 7 + 1 skipped (SaaS) | |
+| Related: test_telegram, notification inbox, digests, migrations, editions, plans | 148 passed + 1 skipped (self-hosted) | Full suites run in CI on the PR |
+
 ## M3.4d — 13 Dec 2026
 
 | Test | Result | Notes |

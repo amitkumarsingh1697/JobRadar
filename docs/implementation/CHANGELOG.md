@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M5.5b — Alerts and /top through the official bot (13 Dec 2026)
+
+### Added
+- Online version: once Telegram is connected, alerts arrive in that chat, and /top and /saved answer there. If you block the bot, Settings → Integrations says so.
+
 ## M3.4d — Jobs ranked by the new matching (13 Dec 2026)
 
 ### Changed

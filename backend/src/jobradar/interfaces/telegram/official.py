@@ -3,7 +3,7 @@
 Like :class:`~jobradar.interfaces.telegram.handlers.Dispatcher`, it never talks to
 Telegram itself: :meth:`OfficialDispatcher.handle` turns one update into actions, and the
 webhook route performs them. This first step links accounts and unlinks them; the
-command set of the personal bot moves over per account in the next step (M5.5b).
+step links accounts; M5.5b adds `/top`, `/saved` and alert delivery (:class:`OfficialDelivery`).
 
 Rules:
 * private chats only; the bot leaves groups and channels;
@@ -14,16 +14,24 @@ Rules:
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from typing import Any
 
 import structlog
 
 from jobradar.application.auth import RateLimitedError
+from jobradar.application.notifications import NotificationService
+from jobradar.application.search import SearchService
 from jobradar.application.telegram_links import TelegramLinkService
+from jobradar.domain.job_filter import JobFilter
+from jobradar.infrastructure.db.scope import user_scope
+from jobradar.infrastructure.telegram.client import BotApi, TelegramError
 from jobradar.interfaces.telegram.handlers import Action
 from jobradar.observability.logging import redact
 
 log = structlog.get_logger(__name__)
+SEND_GAP_S = 1.05  # about one message a second per chat
 
 NOT_LINKED = (
     "To connect, open {brand} → Settings → Telegram and press Connect. "
@@ -36,22 +44,29 @@ LINKED_ELSEWHERE = (
     "Send /disconnect here first, then open the link again."
 )
 COMMANDS: list[tuple[str, str]] = [
+    ("top", "Your best open matches: /top 10"),
+    ("saved", "Jobs you saved"),
     ("start", "Connect or say hello"),
     ("help", "What this bot does"),
     ("disconnect", "Stop using this chat"),
 ]
 HELP = (
     "{brand} sends your job alerts here.\n"
-    "/help - this message\n"
+    "/top - your best open matches (/top 10 for more)\n"
+    "/saved - jobs you saved\n"
     "/disconnect - stop using this chat\n"
-    "More commands are on the way; until then, the web app has everything."
+    "Everything else is in the web app."
 )
+TOP_DEFAULT, TOP_MAX = 5, 10
 
 
 class OfficialDispatcher:
-    def __init__(self, links: TelegramLinkService, brand: str) -> None:
+    def __init__(
+        self, links: TelegramLinkService, brand: str, search: SearchService | None = None
+    ) -> None:
         self.links = links
         self.brand = brand
+        self.search = search
 
     def handle(self, update: dict[str, Any]) -> tuple[list[Action], str]:
         """Actions to perform and a short outcome for the update log."""
@@ -110,6 +125,10 @@ class OfficialDispatcher:
             ], "disconnect_asked"
         if cmd == "start":
             return [self._say(chat_id, "You're connected. " + HELP)], "start"
+        if cmd in ("top", "saved") and (search := self.search) is not None:
+            with user_scope(account):
+                text = _top(search, rest) if cmd == "top" else _saved(search)
+            return [Action("send", chat_id, text)], cmd
         return [self._say(chat_id, HELP)], "help"
 
     def _claim(
@@ -200,3 +219,97 @@ class OfficialDispatcher:
         if verb == "keep":
             return [answer, edit("Still connected.")], "kept"
         return [answer], "ignored"
+
+
+def _top(search: SearchService, arg: str) -> str:
+    n = max(1, min(int(arg) if arg.strip().isdigit() else TOP_DEFAULT, TOP_MAX))
+    page = search.search(JobFilter(), limit=n)
+    if not page.items:
+        return "No open matches yet. Check Profile and Search preferences in the web app."
+    return "Your best open matches:\n\n" + "\n\n".join(job_line(c) for c in page.items)
+
+
+def _saved(search: SearchService) -> str:
+    page = search.saved_jobs(limit=10)
+    if not page.items:
+        return "You haven't saved any jobs yet."
+    return "Saved jobs:\n\n" + "\n\n".join(job_line(c) for c in page.items)
+
+
+def job_line(card: dict[str, Any]) -> str:
+    """One job in a bot message: title, employer, match, link (no ids)."""
+    employer = (card.get("employer") or {}).get("name") or "Unknown employer"
+    match = card.get("match") or {}
+    band = f" · {match['band']} match" if match.get("band") else ""
+    url = f"\n{card['url']}" if card.get("url") else ""
+    return f"{card.get('title') or 'Untitled job'} — {employer}{band}{url}"
+
+
+class OfficialDelivery:
+    """Sends each linked account's waiting Telegram messages through the official bot.
+
+    The server runs :meth:`run_once` every few seconds (SaaS only). Messages are read
+    and marked inside each account's scope; Telegram's limits are kept: about one
+    message a second per chat, and a 429 makes the whole round wait.
+    """
+
+    def __init__(
+        self,
+        links: TelegramLinkService,
+        notifications: NotificationService,
+        search: SearchService,
+        api: Callable[[], BotApi],
+        *,
+        per_user: int = 10,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.links, self.notifications, self.search = links, notifications, search
+        self._api, self._per_user, self._sleep = api, per_user, sleep
+
+    def run_once(self) -> int:
+        targets = self.links.outbox()
+        if not targets:
+            return 0
+        api = self._api()
+        sent = 0
+        try:
+            for uid, chat_id in targets:
+                with user_scope(uid):
+                    done, stop = self._account(api, uid, chat_id)
+                sent += done
+                if stop:
+                    break
+        finally:
+            api.close()
+        return sent
+
+    def _account(self, api: BotApi, uid: Any, chat_id: int) -> tuple[int, bool]:
+        sent = 0
+        for note in self.notifications.pending(self._per_user):
+            try:
+                if note.kind == "job_alert":
+                    card = self.search.detail(str(note.payload.get("job_id")))
+                    api.send_message(chat_id, "New match\n" + job_line(card))
+                elif note.kind == "text":
+                    api.send_message(chat_id, str(note.payload.get("text") or "")[:4000])
+                else:  # files go to the web app in SaaS
+                    self.notifications.mark_failed(note.id, "not sent by the official bot",
+                                                   final=True)  # fmt: skip
+                    continue
+            except TelegramError as exc:
+                if exc.code == 429:
+                    self.notifications.defer(note.id, exc.retry_after or 5)
+                    return sent, True
+                if exc.code in (400, 403):  # blocked, or the chat is gone
+                    self.links.set_delivery(uid, "blocked" if exc.code == 403 else "chat_not_found")
+                    self.notifications.mark_failed(note.id, exc.description, final=True)
+                    return sent, False
+                self.notifications.mark_failed(note.id, exc.description, 30)
+                continue
+            except Exception as exc:  # e.g. the job was removed: never retry forever
+                self.notifications.mark_failed(note.id, redact(type(exc).__name__), final=True)
+                continue
+            self.notifications.mark_sent(note.id)
+            sent += 1
+            self._sleep(SEND_GAP_S)
+        return sent, False

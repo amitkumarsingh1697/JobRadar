@@ -1386,6 +1386,8 @@ def api(
 
         bot = TelegramBotRunner(svc)
         bot.start()
+    if svc.official_bot is not None and svc.telegram_links.available:
+        _start_official_delivery(svc)
     typer.echo(f"{brand_from(settings).name} is running at http://{host}:{settings.api_port}")
     try:
         uvicorn.run(
@@ -1551,6 +1553,27 @@ def secrets_init() -> None:
 
 
 # ------------------------------------------------------------------ telegram
+
+
+def _start_official_delivery(svc: Any, every_s: float = 5.0) -> None:
+    """SaaS: send waiting Telegram messages through the official bot (M5.5b)."""
+    import threading  # noqa: PLC0415
+
+    from jobradar.interfaces.telegram.official import OfficialDelivery  # noqa: PLC0415
+
+    delivery = OfficialDelivery(svc.telegram_links, svc.notifications, svc.search,
+                                svc.official_bot)  # fmt: skip
+
+    def loop() -> None:
+        while True:
+            try:
+                delivery.run_once()
+            except Exception as exc:  # the loop must survive anything
+                typer.echo(f"Official bot delivery failed: {type(exc).__name__}", err=True)
+            threading.Event().wait(every_s)
+
+    threading.Thread(target=loop, name="jr-official-bot", daemon=True).start()
+
 
 telegram_app = typer.Typer(
     help="Your Telegram bot (created by you in @BotFather).", no_args_is_help=True
