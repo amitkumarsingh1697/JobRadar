@@ -38,6 +38,7 @@ from jobradar.domain import match as vocab
 from jobradar.domain import matching as m
 from jobradar.domain import taxonomy as tax
 from jobradar.domain.lifecycle import SHOWN
+from jobradar.domain.remote_evidence import remote_evidence
 from jobradar.infrastructure.db.models import (
     CandidateProfile,
     CandidateRole,
@@ -505,6 +506,9 @@ class MatchService:
                 remote_regions=frozenset(r.get("region", set())),
                 visa=job.visa_sponsorship or "unknown",
                 pay=tuple(pay.get(job.id, ())),
+                evidence=remote_evidence(
+                    job.title, " / ".join(job.locations or []), job.description_text
+                ),
             )
         return out
 

@@ -68,6 +68,7 @@ USER_OWNED: frozenset[str] = frozenset(
         "data_export",
         "notification_preference",
         "notification_item",
+        "job_eligibility_override",
         "preference_revision",
         "profile_revision",
         "claim",
@@ -988,6 +989,27 @@ class JobMatch(Base):
         Index("ix_job_match_feed", "user_id", "eligibility", text("rank_score DESC")),
         Index("ix_job_match_new", "user_id", text("first_matched_at DESC")),
         Index("ix_job_match_job_id", "job_id"),
+    )
+
+
+class JobEligibilityOverride(Base):
+    """A person's own verdict on a job: wins over the matching (JR-P1-01; 0028)."""
+
+    __tablename__ = "job_eligibility_override"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    )
+    verdict: Mapped[str] = mapped_column(String(12))
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("verdict IN ('eligible','ineligible')", name="verdict"),
+        CheckConstraint("note IS NULL OR length(note) <= 500", name="note_length"),
+        Index("ix_job_eligibility_override_job_id", "job_id"),
     )
 
 

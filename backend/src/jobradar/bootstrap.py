@@ -33,6 +33,7 @@ from jobradar.application.dedupe_review import DuplicateReviewService
 from jobradar.application.digests import DigestService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.doctor import DoctorService
+from jobradar.application.eligibility_review import EligibilityReviewService
 from jobradar.application.evaluation import EvaluationService
 from jobradar.application.exports import ExportService
 from jobradar.application.feed import FeedService
@@ -122,6 +123,7 @@ class Services:
     resumes: ResumeService
     career: CareerService
     profile_details: ProfileDetailsService
+    eligibility_review: EligibilityReviewService
     roles: RoleService
     search_prefs: SearchPreferenceService
     matching: MatchService
@@ -186,6 +188,7 @@ def build_services(settings: Settings | None = None) -> Services:
         evaluation=evaluation,
         export_hook=(lambda rid: exports.export_run(system, rid)) if settings.auto_export else None,
         saas=not self_hosted,
+        match_source=settings.match_source,
     )
     discovery = DiscoveryService(
         sessions,
@@ -387,6 +390,7 @@ def build_services(settings: Settings | None = None) -> Services:
         resumes=resumes,
         career=CareerService(sessions, on_change=rescore),
         profile_details=ProfileDetailsService(sessions),
+        eligibility_review=EligibilityReviewService(sessions, runs, matching),
         roles=RoleService(sessions, on_change=rescore),
         search_prefs=SearchPreferenceService(
             sessions, personal=self_hosted, on_change=rescore, mirror_floor=preferences.set_value

@@ -6,6 +6,17 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section A, part 2 — Needs Review you can act on (13 Dec 2026)
+
+### Changed
+- "Needs review" now uses the new matching, like the rest of Jobs. Jobs the matching already ruled out no longer wait for you there.
+- Remote jobs that don't say where they hire are read more closely: US-only benefits and paperwork count against them, and India, IST, rupee pay or APAC hiring count for them.
+
+### Added
+- On every job: why it needs review, what's missing, the signals found, the confidence and what to do next.
+- "I can apply" and "Not for me" buttons with an optional note, and Undo. Your decision stays through every re-match and is logged.
+- Telegram: /review, /canapply, /notforme, /undecide.
+
 ## Section A, part 1 — Expected salary and profile details (13 Dec 2026)
 
 ### Added

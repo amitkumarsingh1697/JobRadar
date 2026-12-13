@@ -143,6 +143,10 @@ class JobView:
     # EB-074: more postings merged into this job by a deterministic key (same job,
     # another site or link). Inspect them with GET /api/v2/jobs/{id}/postings.
     also_posted: int = 0
+    # Who decided ``eligibility`` (JR-P1-01): "you" (your own verdict), "matching" (the
+    # per-user matching) or "v1" (the old evaluator, when no match exists).
+    eligibility_source: str = "v1"
+    salary_status: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

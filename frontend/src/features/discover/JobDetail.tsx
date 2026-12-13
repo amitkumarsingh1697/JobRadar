@@ -20,6 +20,7 @@ import { useCapabilities, useJob, useJobV2 } from "@/lib/queries";
 import { lifecycleBadge, locationFit, matchBand, sourceLabel } from "@/lib/vocab";
 import { AnalysisTab } from "./AnalysisTab";
 import { DescriptionTab } from "./DescriptionTab";
+import { EligibilityPanel } from "./EligibilityReview";
 import { JobActions } from "./JobActions";
 import { Postings } from "./Postings";
 
@@ -132,6 +133,7 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
           <JobActions job={job} onGenerate={() => setTab("application")} />
         </div>
         <Postings job={job} />
+        <EligibilityPanel job={job} />
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex min-h-0 flex-1 flex-col">

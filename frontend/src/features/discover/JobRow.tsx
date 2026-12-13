@@ -8,11 +8,19 @@ import { age, experience, salary } from "@/lib/format";
 import type { Job } from "@/lib/types";
 import { isTracked, locationFit, STATUS_LABEL, STATUS_TONE } from "@/lib/vocab";
 
+/** JR-P1-06: a short salary note on the row, only where it tells you something. */
+const SALARY_CHIP: Record<string, { label: string; tone: "success" | "warning" }> = {
+  meets_target: { label: "Preferred pay", tone: "success" },
+  near_floor: { label: "Near your minimum", tone: "warning" },
+  below_floor: { label: "Below your minimum", tone: "warning" },
+};
+
 export function jobState(job: Job, since: string): { label: string; tone: "accent" | "warning" | "info" | "neutral" | "success" } | null {
   const s = job.application_status;
   if (s === "skipped") return { label: "Dismissed", tone: "neutral" };
   if (isTracked(s)) return { label: STATUS_LABEL[s], tone: STATUS_TONE[s] === "danger" ? "neutral" : (STATUS_TONE[s] as "accent") };
   if (job.eligibility === "uncertain") return { label: "Needs review", tone: "warning" };
+  if (job.eligibility_source === "you") return { label: job.eligibility === "eligible" ? "You can apply" : "Not for you", tone: "neutral" };
   if (job.first_seen_at >= since) return { label: "New", tone: "accent" };
   return null;
 }
@@ -33,6 +41,7 @@ export const JobRow = forwardRef<HTMLDivElement, Props>(function JobRow({ job, s
   const pay = salary(job.salary);
   const posted = job.posted_at ? age(job.posted_at) : `seen ${age(job.first_seen_at)}`;
   const meta = [exp, pay, posted].filter(Boolean) as string[];
+  const salaryFit = job.salary_status ? SALARY_CHIP[job.salary_status] : undefined;
   const dismissed = job.application_status === "skipped";
 
   return (
@@ -82,6 +91,9 @@ export const JobRow = forwardRef<HTMLDivElement, Props>(function JobRow({ job, s
         </p>
         <div className="mt-1 flex items-center gap-1.5 text-sm text-faint">
           <span className="truncate">{meta.join(" · ")}</span>
+          {salaryFit && (
+            <span className={cn("shrink-0 text-xs", salaryFit.tone === "warning" ? "text-warning" : "text-success")}>{salaryFit.label}</span>
+          )}
           {state && (
             <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted">
               <StatusDot tone={state.tone} />

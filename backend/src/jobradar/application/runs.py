@@ -25,8 +25,11 @@ from sqlalchemy import (
     ColumnElement,
     CursorResult,
     and_,
+    case,
     delete,
     func,
+    literal,
+    null,
     or_,
     select,
     text,
@@ -85,6 +88,8 @@ from jobradar.infrastructure.db.models import (
     DedupeCandidate,
     DiscoverySignal,
     Job,
+    JobEligibilityOverride,
+    JobMatch,
     RawPayloadRow,
     Run,
     RunJob,
@@ -189,9 +194,14 @@ class RunService:
         evaluation: EvaluationService | None = None,
         export_hook: RunHook | None = None,
         saas: bool = False,
+        match_source: str = "v1",
     ) -> None:
         self._sessions = sessions
-        self._saas = saas  # source permissions (SourcePolicy) are stricter in SaaS
+        self._saas = saas
+        # "new": lists and counts read the per-user matching (JR-P1-01, M3.4d)
+        self._new_match = (
+            match_source == "new"
+        )  # source permissions (SourcePolicy) are stricter in SaaS
         self._evaluation = evaluation
         self._export_hook = export_hook
         self._adapters = adapters
@@ -1083,11 +1093,14 @@ class RunService:
         f = filters or JobFilters()
         f.validate()
         with self._sessions() as session:
-            query = (
-                select(Job, Company.name, Application.status)
+            elig, source, salary = _effective(session, self._new_match)
+            query = _with_verdicts(
+                session,
+                select(Job, Company.name, Application.status, elig, source, salary)
                 .join(Company, Company.id == Job.company_id)
                 .outerjoin(Application, _my_application(session))
-                .limit(limit)
+                .limit(limit),
+                self._new_match,
             )
             if sort == "priority":
                 query = query.order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
@@ -1098,39 +1111,49 @@ class RunService:
             # A reviewed duplicate is hidden unless this person tracks it (M5.4c).
             query = query.where(or_(Job.merged_into_id.is_(None), Application.id.is_not(None)))
             if eligibility:
-                query = query.where(Job.eligibility.in_(list(eligibility)))
+                query = query.where(elig.in_(list(eligibility)))
             query = _apply_filters(query, f, datetime.now(UTC))
             rows = list(session.execute(query))
-            extra = _also_posted(session, [j.id for j, _, _ in rows])
+            extra = _also_posted(session, [r[0].id for r in rows])
         return [
-            replace(_job_view(j, name, status), also_posted=extra.get(j.id, 0))
-            for j, name, status in rows
+            replace(
+                _job_view(j, name, status),
+                also_posted=extra.get(j.id, 0),
+                eligibility=e,
+                eligibility_source=src,
+                salary_status=sal,
+            )
+            for j, name, status, e, src, sal in rows
         ]
 
     def job_counts(self, since: datetime | None = None) -> JobCounts:
         """Counts for the Discover quick views (one per job, like the list)."""
         cutoff = since or (datetime.now(UTC) - timedelta(hours=48))
         with self._sessions() as session:
+            elig, _source, _salary = _effective(session, self._new_match)
             rows = session.execute(
-                select(
-                    Job.company_id,
-                    Job.normalized_title,
-                    Job.eligibility,
-                    Job.first_seen_at,
-                    Application.status,
+                _with_verdicts(
+                    session,
+                    select(
+                        Job.company_id,
+                        Job.normalized_title,
+                        elig,
+                        Job.first_seen_at,
+                        Application.status,
+                    )
+                    .outerjoin(Application, _my_application(session))
+                    .where(Job.is_fixture.is_(False), elig.in_(["eligible", "uncertain"]))
+                    .where(or_(Job.merged_into_id.is_(None), Application.id.is_not(None))),
+                    self._new_match,
                 )
-                .outerjoin(Application, _my_application(session))
-                .where(Job.is_fixture.is_(False), Job.eligibility.in_(["eligible", "uncertain"]))
-                .where(or_(Job.merged_into_id.is_(None), Application.id.is_not(None)))
-                .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
             ).all()
         top = new = review = saved = total = 0
-        for _company_id, _title, elig, first_seen, status in rows:
+        for _company_id, _title, verdict, first_seen, status in rows:
             total += 1
             untouched = status in (None, "new")
-            if elig == "eligible" and untouched:
+            if verdict == "eligible" and untouched:
                 top += 1
-            if elig == "uncertain" and untouched:
+            if verdict == "uncertain" and untouched:
                 review += 1
             if status == "shortlisted":
                 saved += 1
@@ -1166,11 +1189,16 @@ class RunService:
         except ValueError as exc:
             raise NotFoundError("job not found") from exc
         with self._sessions() as session:
+            elig, source, salary = _effective(session, self._new_match)
             row = session.execute(
-                select(Job, Company.name, Application.status)
-                .join(Company, Company.id == Job.company_id)
-                .outerjoin(Application, _my_application(session))
-                .where(Job.id == key)
+                _with_verdicts(
+                    session,
+                    select(Job, Company.name, Application.status, elig, source, salary)
+                    .join(Company, Company.id == Job.company_id)
+                    .outerjoin(Application, _my_application(session))
+                    .where(Job.id == key),
+                    self._new_match,
+                )
             ).first()
             if row is None:
                 raise NotFoundError("job not found")
@@ -1178,7 +1206,56 @@ class RunService:
             return replace(
                 _job_view(j, row[1], row[2]),
                 also_posted=_also_posted(session, [j.id]).get(j.id, 0),
+                eligibility=row[3],
+                eligibility_source=row[4],
+                salary_status=row[5],
             )
+
+
+# The matching's verdicts as the list's words (JR-P1-01): "likely eligible" (only work
+# authorisation unconfirmed) counts as eligible; "unknown" is what needs your review.
+MATCH_TO_LIST = {
+    "eligible": "eligible",
+    "likely_eligible": "eligible",
+    "unknown": "uncertain",
+    "ineligible": "rejected",
+}
+OVERRIDE_TO_LIST = {"eligible": "eligible", "ineligible": "rejected"}
+
+
+def _effective(session: Session, new_match: bool) -> tuple[Any, Any, Any]:
+    """SQL expressions for a job's eligibility as lists show it, who decided it, and its
+    salary status. Your own verdict wins, then the matching (when it is the source),
+    then the old evaluator."""
+    mine_override = JobEligibilityOverride.verdict
+    has_match = and_(JobMatch.job_id.is_not(None), JobMatch.scoring_version != "none")
+    whens: list[Any] = [(mine_override == k, literal(v)) for k, v in OVERRIDE_TO_LIST.items()]
+    sources: list[Any] = [(mine_override.is_not(None), literal("you"))]
+    if new_match:
+        whens += [(and_(has_match, JobMatch.eligibility == k), literal(v))
+                  for k, v in MATCH_TO_LIST.items()]  # fmt: skip
+        sources.append((has_match, literal("matching")))
+    elig = case(*whens, else_=Job.eligibility).label("effective_eligibility")
+    source = case(*sources, else_=literal("v1")).label("eligibility_source")
+    salary = (case((has_match, JobMatch.salary_status), else_=None) if new_match else null()).label(
+        "salary_status"
+    )
+    return elig, source, salary
+
+
+def _with_verdicts(session: Session, query: Any, new_match: bool) -> Any:
+    query = query.outerjoin(
+        JobEligibilityOverride,
+        and_(
+            JobEligibilityOverride.job_id == Job.id,
+            owned_by_scope(session, JobEligibilityOverride.user_id),
+        ),
+    )
+    if new_match:
+        query = query.outerjoin(
+            JobMatch, and_(JobMatch.job_id == Job.id, owned_by_scope(session, JobMatch.user_id))
+        )
+    return query
 
 
 def _also_posted(session: Session, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
