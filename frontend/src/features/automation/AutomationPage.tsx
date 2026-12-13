@@ -17,9 +17,10 @@ import { keys, useCapabilities, useRuns, useSchedules } from "@/lib/queries";
 import type { Run, Schedule } from "@/lib/types";
 import { cronWords, RUN_STATUS_TONE, SCHEDULE_KIND_LABEL, sourceLabel, TRIGGER_LABEL } from "@/lib/vocab";
 import { ScheduleSheet } from "./ScheduleSheet";
+import { HealthTab } from "./HealthTab";
 import { SourcesTab } from "./SourcesTab";
 
-type Tab = "searches" | "runs" | "sources";
+type Tab = "searches" | "runs" | "sources" | "health";
 
 function Tabs({ current }: { current: Tab }) {
   const caps = useCapabilities();
@@ -37,6 +38,7 @@ function Tabs({ current }: { current: Tab }) {
       {tab("/automation", "Searches", current === "searches")}
       {tab("/automation/runs", "Run history", current === "runs")}
       {caps.has("source_admin") && tab("/automation/sources", "Sources", current === "sources")}
+      {caps.has("admin_ops") && tab("/automation/health", "Health", current === "health")}
     </div>
   );
 }
@@ -289,11 +291,17 @@ function History() {
 
 export function AutomationPage() {
   const path = useLocation().pathname;
-  const current: Tab = path.startsWith("/automation/runs") ? "runs" : path.startsWith("/automation/sources") ? "sources" : "searches";
+  const current: Tab = path.startsWith("/automation/runs")
+    ? "runs"
+    : path.startsWith("/automation/sources")
+      ? "sources"
+      : path.startsWith("/automation/health")
+        ? "health"
+        : "searches";
   return (
     <div>
       <Tabs current={current} />
-      {current === "runs" ? <History /> : current === "sources" ? <SourcesTab /> : <Searches />}
+      {current === "runs" ? <History /> : current === "sources" ? <SourcesTab /> : current === "health" ? <HealthTab /> : <Searches />}
     </div>
   );
 }

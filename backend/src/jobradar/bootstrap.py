@@ -21,6 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from jobradar.application.account_data import AccountDataService
 from jobradar.application.accounts import AccountService
 from jobradar.application.actor import Actor, ActorKind
+from jobradar.application.admin_ops import AdminOpsService
 from jobradar.application.apply_assist import ApplyAssistService
 from jobradar.application.auth import AuthService, DbFailureLimiter, ensure_owner
 from jobradar.application.backups import BackupService
@@ -118,6 +119,7 @@ class Services:
     feed: FeedService
     review: ReviewService
     account_data: AccountDataService
+    admin_ops: AdminOpsService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -359,6 +361,7 @@ def build_services(settings: Settings | None = None) -> Services:
         search=search,
         feed=FeedService(sessions, search),
         account_data=account_data,
+        admin_ops=AdminOpsService(sessions),
         review=ReviewService(
             sessions, personal=self_hosted, unclear_jobs=lambda: runs.job_counts().review
         ),
