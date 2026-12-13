@@ -57,6 +57,7 @@ FX_TASK = "maintenance.fx_fetch"
 FX_AFTER_UTC = (15, 30)  # ECB reference rates appear around 16:00 CET
 SHADOW_TASK = "maintenance.shadow_compare"
 ACCOUNT_TASK = "maintenance.account_upkeep"  # expire data exports, erase accounts past grace
+DIGEST_TASK = "maintenance.digests"  # saved-search alerts and digests, hourly (M5.3)
 SHADOW_AFTER_UTC = 3  # after the 02:30 IST (21:00 UTC) backup and the night's runs
 # The web page and Telegram know four states; the queue has seven.
 _VIEW_STATUS = {
@@ -114,10 +115,13 @@ class Worker:
         shadow: ShadowService | None = None,
         matching: MatchService | None = None,
         account_upkeep: Callable[[], dict[str, Any]] | None = None,
+        digests: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         # M5.1: once a day, expire 7-day exports and erase accounts past their grace period.
         self._account_upkeep = account_upkeep
         self._account_day: str | None = None
+        self._digests = digests
+        self._digest_hour: str | None = None
         # M3.4c: per-user matching runs as tasks on its own lane, beside v1 scoring.
         self._matching = matching
         # M2.5c: one v1/v2 open-set comparison a day, appended for the week-long watch.
@@ -178,6 +182,7 @@ class Worker:
             FX_TASK: _Handler("maintenance", "upkeep", 3, self._run_fx),
             SHADOW_TASK: _Handler("maintenance", "upkeep", 1, self._run_shadow),
             ACCOUNT_TASK: _Handler("maintenance", "upkeep", 3, self._run_account_upkeep),
+            DIGEST_TASK: _Handler("maintenance", "upkeep", 2, self._run_digests),
             MATCH_RESCORE: _Handler("match", "match", 3, self._run_rescore),
             MATCH_JOBS: _Handler("match", "match", 3, self._run_match_jobs),
         }
@@ -234,6 +239,7 @@ class Worker:
         started += self._queue_fx(datetime.now(UTC))
         started += self._queue_shadow(datetime.now(UTC))
         started += self._queue_account_upkeep(datetime.now(UTC))
+        started += self._queue_digests(datetime.now(UTC))
         for due in self._schedules.claim_due():
             started += self._fire(due)
         if self._ingestion is not None and self._collect_due:
@@ -421,6 +427,29 @@ class Worker:
             log.warning("worker.account_upkeep_schedule_failed", error=_safe(exc))
             return 0
         return self._dispatch("upkeep")
+
+    def _queue_digests(self, now: datetime) -> int:
+        """Queue this hour's saved-search alerts once."""
+        if self._digests is None:
+            return 0
+        hour = now.strftime("%Y-%m-%dT%H")
+        if self._digest_hour == hour:
+            return 0
+        key = f"digests:{hour}"
+        try:
+            if not self._queue.seen(key):
+                self._queue.enqueue("maintenance", DIGEST_TASK, {}, idempotency_key=key,
+                                    max_attempts=2)  # fmt: skip
+            self._digest_hour = hour
+        except Exception as exc:
+            log.warning("worker.digests_schedule_failed", error=_safe(exc))
+            return 0
+        return self._dispatch("upkeep")
+
+    def _run_digests(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._digests is None:
+            raise NotFoundError("digests are not available in this process")
+        return self._digests()
 
     def _run_account_upkeep(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
         if self._account_upkeep is None:

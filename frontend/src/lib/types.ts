@@ -321,6 +321,17 @@ export interface DeliverySetting {
   quiet_end: string | null;
 }
 
+export interface SavedSearch {
+  id: string;
+  name: string;
+  filters: Record<string, unknown>;
+  alert_mode: "none" | "instant" | "daily" | "weekly";
+  min_band: "strong" | "good" | "partial" | "weak" | null;
+  channels: ("web" | "telegram" | "email")[];
+  is_default: boolean;
+  created_at: string;
+}
+
 export interface DataExport {
   id: string;
   status: "ready" | "downloaded" | "expired" | "failed";

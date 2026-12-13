@@ -1,4 +1,5 @@
 import { DeliverySettings } from "./Delivery";
+import { SavedSearches } from "./SavedSearches";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, useParams } from "react-router";
@@ -278,6 +279,7 @@ export function SettingsPage() {
         ) : current === "notifications" ? (
           <div className="space-y-5">
             <Notifications prefs={p} />
+            {caps.has("job_search") && <SavedSearches telegram={caps.has("own_telegram_bot")} />}
             {caps.has("notifications") && <DeliverySettings />}
           </div>
         ) : current === "integrations" ? (

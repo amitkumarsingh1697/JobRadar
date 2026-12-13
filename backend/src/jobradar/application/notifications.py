@@ -33,6 +33,7 @@ from jobradar.infrastructure.db.models import (
     EmailMessage,
     Job,
     Notification,
+    NotificationItem,
     NotificationPreference,
 )
 from jobradar.infrastructure.db.scope import mine, scoped_user_id
@@ -63,7 +64,7 @@ INBOX_LIMIT = 100
 
 def category(kind: str, key: str) -> str:
     """The settings kind a queued message belongs to."""
-    if kind == "job_alert":
+    if kind == "job_alert" or key.startswith("digest:instant:"):
         return "instant_alert"
     if key.startswith("digest:daily:"):
         return "daily_digest"
@@ -81,7 +82,7 @@ def _category_clause(cat: str) -> ColumnElement[bool]:
     other = ~key.like("email:%") & ~key.like("reminder:%") & ~key.like("run:%")
     other &= ~key.like("digest:%") & (Notification.kind != "job_alert")
     return {
-        "instant_alert": Notification.kind == "job_alert",
+        "instant_alert": (Notification.kind == "job_alert") | key.like("digest:instant:%"),
         "daily_digest": key.like("digest:daily:%"),
         "weekly_digest": key.like("digest:weekly:%"),
         "application_reminder": key.like("email:%") | key.like("reminder:%"),
@@ -163,12 +164,27 @@ class NotificationService:
 
     # --------------------------------------------------------------- producers
 
-    def enqueue(self, kind: str, key: str, payload: dict[str, Any]) -> bool:
-        """Queue one message. Returns False when this key was queued before."""
+    def enqueue(
+        self,
+        kind: str,
+        key: str,
+        payload: dict[str, Any],
+        *,
+        channel: str = "telegram",
+        job_ids: Sequence[uuid.UUID] = (),
+    ) -> bool:
+        """Queue one message. Returns False when this key was queued before.
+
+        ``channel="web"`` puts it in the in-app inbox only. ``job_ids`` records which jobs
+        it carried (``notification_item``), so they are not announced again.
+        """
         now = self._now()
         with transaction(self._sessions) as session:
             uid = scoped_user_id(session)
-            status, not_before = self._delivery(session, uid, category(kind, key), now)
+            if channel == "web":
+                status, not_before = "sent", None
+            else:
+                status, not_before = self._delivery(session, uid, category(kind, key), now)
             created = session.scalar(
                 pg_insert(Notification)
                 .values(
@@ -180,13 +196,39 @@ class NotificationService:
                     status=status,
                     attempts=0,
                     not_before=not_before,
-                    channel="telegram",
+                    channel=channel,
                     created_at=now,
+                    sent_at=now if channel == "web" else None,
                 )
                 .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])
                 .returning(Notification.id)
             )
+            if created is not None and job_ids and uid is not None:
+                known = set(session.scalars(select(Job.id).where(Job.id.in_(list(job_ids)))))
+                rows = [
+                    {"notification_id": created, "job_id": j, "user_id": uid, "position": i}
+                    for i, j in enumerate(job_ids)
+                    if j in known
+                ]
+                if rows:
+                    session.execute(
+                        pg_insert(NotificationItem).values(rows).on_conflict_do_nothing()
+                    )
             return created is not None
+
+    def announced(self, job_ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+        """Which of ``job_ids`` an earlier message already carried to this user."""
+        if not job_ids:
+            return set()
+        with self._sessions() as session:
+            return set(
+                session.scalars(
+                    select(NotificationItem.job_id).where(
+                        mine(session, NotificationItem.user_id),
+                        NotificationItem.job_id.in_(list(job_ids)),
+                    )
+                )
+            )
 
     def text(self, key: str, text: str, buttons: list[list[dict[str, str]]] | None = None) -> bool:
         return self.enqueue("text", key, {"text": text, "buttons": buttons})
@@ -233,7 +275,8 @@ class NotificationService:
                 lines.append("Sources with errors: " + ", ".join(failed[:8]))
             queued += self.text(f"run:{run_id}:summary", "\n".join(lines))
         for r in fresh:
-            queued += self.enqueue("job_alert", f"alert:{r['job_id']}", {"job_id": r["job_id"]})
+            queued += self.enqueue("job_alert", f"alert:{r['job_id']}", {"job_id": r["job_id"]},
+                                   job_ids=[uuid.UUID(str(r["job_id"]))])  # fmt: skip
         return queued
 
     def mail_synced(self, _result: object = None, limit: int = 10) -> int:
@@ -286,6 +329,7 @@ class NotificationService:
                 select(Notification)
                 .where(
                     Notification.status == "pending",
+                    Notification.channel == "telegram",
                     (Notification.not_before.is_(None)) | (Notification.not_before <= now),
                 )
                 .order_by(Notification.created_at)

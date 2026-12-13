@@ -7,6 +7,7 @@ so every interface uses exactly the same business logic (ADR-031, one backend).
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ from jobradar.application.backups import BackupService
 from jobradar.application.career import CareerService
 from jobradar.application.catalog import CatalogService
 from jobradar.application.compensation import CompensationService, FxService
+from jobradar.application.digests import DigestService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.doctor import DoctorService
 from jobradar.application.evaluation import EvaluationService
@@ -280,6 +282,7 @@ def build_services(settings: Settings | None = None) -> Services:
         limits=PERSONAL_LIMITS if self_hosted else SAAS_LIMITS,
     )
     account_data = AccountDataService(sessions, settings.data_dir, resumes)
+    digests = DigestService(sessions, search, notifications)
 
     def account_upkeep() -> dict[str, Any]:
         erased = [] if self_hosted else accounts.purge_due(account_data.purge_user)
@@ -331,6 +334,7 @@ def build_services(settings: Settings | None = None) -> Services:
             shadow=shadow,
             matching=matching,
             account_upkeep=account_upkeep,
+            digests=lambda: dataclasses.asdict(digests.run()),
         ),
         telegram=telegram,
         notifications=notifications,

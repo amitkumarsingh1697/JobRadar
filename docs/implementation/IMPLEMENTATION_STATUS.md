@@ -13,7 +13,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15), M2.4a (§16) and M2.4b (§17) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | In progress: plan §22; M3.1 role taxonomy and job classification (§23, Mac at 0017c), M3.1b tuning (§24, deployed), M3.2a resume reading (§25) |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
-| M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | In progress (M5.1 export and deletion, M5.2 inbox and delivery settings) |
+| M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | In progress (M5.1 export and deletion, M5.2 inbox and delivery settings, M5.3 digests) |
 | M6 | V2-6 | Public beta readiness → R3, Gate 6 | Not started |
 
 ## 2. Milestone map
@@ -1124,5 +1124,18 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Database changes | 0021: additive columns and table; the unique key changes from global to per user (no existing rows collide: one user). Downgrade restores the global key and turns `suppressed` into `expired` |
 | API changes | Additive |
 | Tests | `unit/test_notification_rules.py` (14: quiet hours across midnight and time zones, kinds), `integration/test_notification_inbox.py` (8: inbox titles and links, read and read-all, 404s, CSRF, defaults, validation, off/cap/quiet hours and release after quiet hours); migrations head 0021; frontend `delivery.test.ts` (3); browser check |
+| Remaining | Merged as PR #82 (e405364). Mac upgrade needs Amit's go |
+
+## 51. M5.3 — Saved-search alerts and digests (migration 0022)
+
+| | |
+|---|---|
+| Objective | Hear about new jobs from a saved search as they arrive, daily or weekly, never twice (PRD-NOTIF, AT-21) |
+| Backlog / requirements | EB-054, AT-21, CANONICAL §8 |
+| Implemented | Migration **0022**: `notification_item` (user-owned, RLS; the jobs each message carried) and `saved_search.last_alert_at`. `application/digests.py` `DigestService.run`: for each active person, under their own scope, saved searches with an alert mode are due when their period has passed (instant 1 h, daily 1 day, weekly 7 days, 30 minutes' slack) and, for digests, after 08:00 in their time zone. A due search runs its filters with "first seen after the last alert" (15-minute look-back) and its band floor, leaves out jobs already announced to that person, and sends at most 10 in one message: through Telegram when the search lists it (subject to M5.2's delivery settings), otherwise to the in-app inbox only (`channel = web`, delivered at once). Instant alerts from runs now also record their job, so a saved search never repeats it. `NotificationService.enqueue(channel=, job_ids=)`, `announced()`; the Telegram sender only reads Telegram rows. Worker task `maintenance.digests` once an hour. Web: Settings → Notifications → "Saved searches and alerts" (create with name, keywords and match floor; change the alert; Telegram on/off in the personal edition; delete) |
+| Deviations | (1) Weekly digests go out seven days after the last one rather than on a fixed weekday. (2) No `search_schedule` table: the alert mode on the saved search is the schedule. (3) Email digests wait for an approved provider (EB-045, EB-053) |
+| Database changes | 0022, additive; downgrade drops the table and column |
+| API changes | None new (saved-search fields already existed); `/api/v2` client gains PATCH |
+| Tests | `unit/test_notification_rules.py` (+1: due rules and band floors), `integration/test_digests.py` (2: one message per new job across two searches, nothing new sends nothing, a later job alone, items recorded, worker queues once an hour); migrations head 0022; frontend (+1); browser check |
 | Remaining | Mac upgrade needs Amit's go |
 

@@ -67,6 +67,7 @@ USER_OWNED: frozenset[str] = frozenset(
         "saved_search",
         "data_export",
         "notification_preference",
+        "notification_item",
         "preference_revision",
         "profile_revision",
         "claim",
@@ -1514,6 +1515,21 @@ class Notification(Base):
     )
 
 
+class NotificationItem(Base):
+    """A job a message carried, so it is never announced twice (M5.2/5.3, AT-21)."""
+
+    __tablename__ = "notification_item"
+    notification_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("notification.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(SmallInteger)
+    __table_args__ = (Index("ix_notification_item_user_id_job_id", "user_id", "job_id"),)
+
+
 class NotificationPreference(Base):
     """Per channel and kind: on/off, a daily cap and quiet hours (M5.2, DATA_MODEL §10).
 
@@ -2580,6 +2596,7 @@ class SavedSearch(Base):
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = _ts(server_default=func.now())
     updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    last_alert_at: Mapped[datetime | None] = _ts(nullable=True)  # 0022
     __table_args__ = (
         CheckConstraint("alert_mode IN ('none','instant','daily','weekly')", name="alert_mode"),
         CheckConstraint(
