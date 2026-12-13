@@ -293,6 +293,18 @@ export interface Account {
   country_code: string | null;
   locale: string;
   created_at: string;
+  /** Set while a deletion is pending (SaaS); it can still be cancelled. */
+  deletion_requested_at?: string | null;
+}
+
+export interface DataExport {
+  id: string;
+  status: "ready" | "downloaded" | "expired" | "failed";
+  created_at: string;
+  expires_at: string;
+  downloaded_at: string | null;
+  size_bytes: number | null;
+  tables: number | null;
 }
 
 export interface ConsentState {

@@ -41,7 +41,12 @@ from jobradar.application.auth import (
     new_password_problem,
     verify_password,
 )
-from jobradar.application.errors import AppError, NotFoundError, ValidationFailedError
+from jobradar.application.errors import (
+    AppError,
+    ConflictError,
+    NotFoundError,
+    ValidationFailedError,
+)
 from jobradar.application.mail import Mail, Mailer
 from jobradar.infrastructure.db.models import (
     AppUser,
@@ -63,7 +68,9 @@ RESET_TTL = timedelta(hours=1)
 SIGNUPS_PER_HOUR = 5  # per IP prefix (RL-SIGNUP)
 RESENDS_PER_HOUR = 3  # per account
 RESETS_PER_HOUR = 5  # per IP prefix
-SIGN_IN_STATUSES = ("active", "pending_verification")
+# A user who asked for deletion can still sign in during the grace period, to cancel it.
+SIGN_IN_STATUSES = ("active", "pending_verification", "deletion_requested")
+DELETION_GRACE = timedelta(days=14)  # API-AUTH-20/21: cancel any time before this ends
 _EMAIL = re.compile(
     r"^[^@\s]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9-]{1,63})+$"
 )
@@ -413,6 +420,73 @@ class AccountService:
             )
         self._mail.send(mail)
 
+    # ----------------------------------------------------------------- deletion
+
+    def request_deletion(
+        self, user_id: str, password: str, *, keep_session: str, client: str
+    ) -> datetime:
+        """API-AUTH-20: re-enter the password; the account is deleted after the grace
+        period unless cancelled. Other sessions end. Returns when deletion happens."""
+        uid = uuid.UUID(user_id)
+        self._limiter.check(client, f"delete:{uid}")
+        with self._sessions() as session:
+            stored = session.scalar(
+                select(UserIdentity.password_hash).where(
+                    UserIdentity.user_id == uid, UserIdentity.provider == "password"
+                )
+            )
+        if not verify_password(password[:MAX_SAAS_PASSWORD], stored or _dummy_hash()):
+            self._limiter.fail(client, f"delete:{uid}")
+            raise ReauthRequiredError("The password is not correct.")
+        self._limiter.reset(client, f"delete:{uid}")
+        now = self._now()
+        with transaction(self._sessions) as session:
+            user = session.get(AppUser, uid, with_for_update=True)
+            if user is None:
+                raise NotAuthenticatedError("Sign in first.")
+            if user.role == "admin":
+                raise DeletionRefusedError(
+                    "An administrator account can't be deleted here. Hand over the role first."
+                )
+            if user.status != "deletion_requested":
+                user.status, user.deleted_at = "deletion_requested", now
+            when = (user.deleted_at or now) + DELETION_GRACE
+            _revoke(session, uid, now, keep=uuid.UUID(keep_session))
+            audit(session, Actor(ActorKind.WEB, str(uid)), "account.deletion_requested",
+                  "user", str(uid), purge_after=when.isoformat())  # fmt: skip
+            mail = Mail(user.email, "Your account will be deleted",
+                        _text_deletion(self._origin, when), "deletion_requested")  # fmt: skip
+        self._mail.send(mail)
+        return when
+
+    def cancel_deletion(self, user_id: str) -> None:
+        """API-AUTH-21: keep the account (only during the grace period)."""
+        uid = uuid.UUID(user_id)
+        with transaction(self._sessions) as session:
+            user = session.get(AppUser, uid, with_for_update=True)
+            if user is None or user.status != "deletion_requested":
+                raise ConflictError("No deletion is pending for this account.")
+            user.status = "active" if user.email_verified_at else "pending_verification"
+            user.deleted_at = None
+            audit(session, Actor(ActorKind.WEB, str(uid)), "account.deletion_cancelled",
+                  "user", str(uid))  # fmt: skip
+
+    def purge_due(self, purge: Callable[[uuid.UUID], int]) -> list[str]:
+        """Delete accounts whose grace period has ended; ``purge`` removes one user's
+        data and returns the rows removed. Returns the purged user ids."""
+        cutoff = self._now() - DELETION_GRACE
+        with self._sessions() as session:
+            due = list(session.scalars(
+                select(AppUser.id).where(
+                    AppUser.status == "deletion_requested", AppUser.deleted_at <= cutoff
+                )
+            ))  # fmt: skip
+        done: list[str] = []
+        for uid in due:
+            purge(uid)
+            done.append(str(uid))
+        return done
+
     # ----------------------------------------------------------------- sessions
 
     def sessions(self, user_id: str, current: str) -> list[SessionItem]:
@@ -692,4 +766,22 @@ def _text_changed(origin: str) -> str:
     return (
         "Your password was just changed and your other sessions were signed out. If this "
         f"was not you, reset your password now at {origin}/forgot-password."
+    )
+
+
+class ReauthRequiredError(AppError):
+    """The action needs the password again (API-AUTH-20: 403 reauth_required)."""
+
+    code = "reauth_required"
+
+
+class DeletionRefusedError(ConflictError):
+    code = "deletion_refused"
+
+
+def _text_deletion(origin: str, when: datetime) -> str:
+    return (
+        f"You asked to delete your account. It will be deleted on {when:%d %b %Y}, with your "
+        "profile, resumes, saved jobs and applications. To keep it, sign in before then at "
+        f"{origin}/settings/account and choose Keep my account."
     )

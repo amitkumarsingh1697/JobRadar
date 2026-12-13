@@ -66,6 +66,8 @@ export const api = {
   /** PATCH with extra headers, e.g. If-Match for optimistic concurrency. */
   patchWith: <T>(path: string, body: unknown, headers: Record<string, string>) => request<T>("PATCH", path, body, undefined, BASE, headers),
   del: <T>(path: string) => request<T>("DELETE", path),
+  /** DELETE with a body, e.g. a password to confirm. */
+  delWith: <T>(path: string, body: unknown) => request<T>("DELETE", path, body),
 };
 
 /** Multipart upload (POST), e.g. a resume file. The browser sets the boundary. */
@@ -91,6 +93,7 @@ export const v2 = {
   del: <T>(path: string) => request<T>("DELETE", path, undefined, undefined, "/api/v2"),
 };
 
+export const exportDownloadUrl = (exportId: string) => `${BASE}/me/export/${encodeURIComponent(exportId)}/download`;
 export const downloadUrl = (materialId: string) => `${BASE}/materials/${encodeURIComponent(materialId)}/download`;
 
 export function errorMessage(err: unknown): string {

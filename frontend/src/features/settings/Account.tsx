@@ -1,20 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { LogOut } from "lucide-react";
+import { Download, LogOut } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CommandLine } from "@/components/ui/command-line";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PASSWORD_HINT, passwordProblem } from "@/features/auth/AuthFrame";
-import { api, errorMessage } from "@/lib/api";
+import { api, errorMessage, exportDownloadUrl } from "@/lib/api";
 import { dateTime, relativeTime } from "@/lib/format";
 import { Switch } from "@/components/ui/switch";
-import { keys, useAccount, useCapabilities, useConsents, useDeviceSessions, useSession } from "@/lib/queries";
-import type { Account as AccountT, DeviceSession } from "@/lib/types";
+import { keys, useAccount, useCapabilities, useConsents, useDeviceSessions, useExports, useSession } from "@/lib/queries";
+import type { Account as AccountT, DataExport, DeviceSession } from "@/lib/types";
 
 /** A readable device name from a user agent, without fingerprinting detail. */
 export function deviceName(ua: string | null): string {
@@ -295,6 +296,169 @@ function Privacy({ saas }: { saas: boolean }) {
   );
 }
 
+export function fileSize(bytes: number | null): string {
+  if (bytes == null) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+const EXPORT_STATUS: Record<DataExport["status"], string> = {
+  ready: "Ready",
+  downloaded: "Downloaded",
+  expired: "Expired",
+  failed: "Failed",
+};
+
+/** Download everything you own (API-AUTH-17..19). */
+function YourData() {
+  const exports = useExports();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const request = async () => {
+    setBusy(true);
+    try {
+      await api.post("/me/export");
+      await qc.invalidateQueries({ queryKey: keys.exports });
+      toast.success("Your export is ready to download.");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const downloaded = () => window.setTimeout(() => void qc.invalidateQueries({ queryKey: keys.exports }), 1500);
+  return (
+    <Panel title="Your data" bodyClassName="space-y-3 p-4 text-sm">
+      <p className="text-muted">
+        Download a ZIP of everything you've stored: profile, skills, applications, saved searches, preferences, privacy choices and your
+        resumes. Passwords, sign-in tokens and encrypted secrets are left out. Each export can be downloaded once, within 7 days.
+      </p>
+      <Button onClick={() => void request()} loading={busy}>
+        Export my data
+      </Button>
+      {exports.data && exports.data.length > 0 && (
+        <ul className="divide-y divide-border rounded-md border border-border">
+          {exports.data.map((e) => (
+            <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
+              <div>
+                <p className="text-fg">
+                  {dateTime(e.created_at)} · {fileSize(e.size_bytes)}
+                </p>
+                <p className="text-xs text-faint">
+                  {EXPORT_STATUS[e.status]}
+                  {e.status === "ready" && ` · until ${dateTime(e.expires_at)}`}
+                </p>
+              </div>
+              {e.status === "ready" && (
+                <a
+                  href={exportDownloadUrl(e.id)}
+                  onClick={downloaded}
+                  className="inline-flex items-center gap-1.5 text-sm text-accent hover:underline"
+                >
+                  <Download className="size-4" aria-hidden />
+                  Download
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+/** SaaS only: delete the account after a 14-day grace period (API-AUTH-20..21). */
+function DeleteAccount({ account }: { account: AccountT }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pending = account.deletion_requested_at;
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.account });
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const password = String(new FormData(e.currentTarget).get("delete_password") ?? "");
+    if (!password) return setError("Enter your password to confirm.");
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delWith("/me", { password });
+      await refresh();
+      setOpen(false);
+      toast.success("Your account will be deleted in 14 days. Your other devices were signed out.");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const keep = async () => {
+    setBusy(true);
+    try {
+      await api.post("/me/deletion/cancel");
+      await refresh();
+      toast.success("Your account is kept.");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel title="Delete account" bodyClassName="space-y-3 p-4 text-sm">
+      {pending ? (
+        <>
+          <p className="text-warning" role="status">
+            Your account and data will be deleted on {dateTime(addDays(pending, 14))}. Until then you can change your mind.
+          </p>
+          <Button onClick={() => void keep()} loading={busy}>
+            Keep my account
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="text-muted">
+            Deletes your account and everything you stored, 14 days after you ask. You can cancel during those 14 days. Export your data first if you
+            want a copy.
+          </p>
+          <Button variant="danger-ghost" onClick={() => setOpen(true)}>
+            Delete my account
+          </Button>
+        </>
+      )}
+      <Dialog open={open} onOpenChange={(v) => (setOpen(v), setError(null))}>
+        <DialogContent title="Delete your account?" description="Enter your password to confirm. Your other devices will be signed out.">
+          <form onSubmit={submit} noValidate className="space-y-3 pb-1">
+            <input type="email" name="username" autoComplete="username" value={account.email} readOnly hidden />
+            <div>
+              <Label htmlFor="delete_password">Password</Label>
+              <Input id="delete_password" name="delete_password" type="password" autoComplete="current-password" maxLength={256} />
+            </div>
+            {error && (
+              <p className="text-sm text-danger" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="danger" loading={busy}>
+                Delete in 14 days
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </Panel>
+  );
+}
+
+export function addDays(iso: string, days: number): string {
+  return new Date(new Date(iso).getTime() + days * 86_400_000).toISOString();
+}
+
 export function AccountSettings({ revision, savedAt }: { revision: number | undefined; savedAt: string | null | undefined }) {
   const session = useSession();
   const caps = useCapabilities();
@@ -325,6 +489,8 @@ export function AccountSettings({ revision, savedAt }: { revision: number | unde
       {saas && account.data && <ChangePassword email={account.data.email} />}
       {caps.has("account") && <Privacy saas={saas} />}
       {caps.has("account") && <Devices />}
+      {caps.has("account") && <YourData />}
+      {saas && account.data && <DeleteAccount account={account.data} />}
       {!saas && (
         <Panel title="From the Mac's terminal" bodyClassName="space-y-3 p-4 text-sm">
           <div>

@@ -1,7 +1,7 @@
 import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
 import { api, ApiError, type Query, v2 } from "./api";
 import { DEFAULT_BRAND, offered } from "./capabilities";
-import type { Account, AiNotice, ConsentState, Application, DeviceSession, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, JobDetailV2, JobPostings, Material, Me, Run, Schedule, Source, Task } from "./types";
+import type { Account, AiNotice, ConsentState, Application, DataExport, DeviceSession, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, JobDetailV2, JobPostings, Material, Me, Run, Schedule, Source, Task } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -18,6 +18,7 @@ export const keys = {
   publicAuth: ["csrf"] as const,
   account: ["account"] as const,
   deviceSessions: ["deviceSessions"] as const,
+  exports: ["exports"] as const,
   consents: ["consents"] as const,
   brand: ["brand"] as const,
   jobs: (q: Query) => ["jobs", q] as const,
@@ -189,6 +190,9 @@ export const useAccount = () => useQuery({ queryKey: keys.account, queryFn: () =
 
 export const useConsents = () =>
   useQuery({ queryKey: keys.consents, queryFn: () => api.get<{ consents: ConsentState[]; ai: AiNotice }>("/me/consents") });
+
+export const useExports = () =>
+  useQuery({ queryKey: keys.exports, queryFn: () => api.get<{ items: DataExport[] }>("/me/exports").then((r) => r.items) });
 
 export const useDeviceSessions = () =>
   useQuery({ queryKey: keys.deviceSessions, queryFn: () => api.get<{ sessions: DeviceSession[] }>("/me/sessions").then((r) => r.sessions) });

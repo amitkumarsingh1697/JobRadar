@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M5.1 — Export your data, delete your account (13 Dec 2026)
+
+### Added
+- Settings → Account → Your data: download a ZIP of everything you stored, including your resumes. Passwords, sign-in tokens and encrypted secrets are left out. Each export downloads once, within 7 days.
+- Online accounts (not the Mac app): delete your account with your password. It is erased after 14 days, and you can keep it until then.
+
 ## M4.6b — Links on your profile (12 Dec 2026)
 
 ### Added
