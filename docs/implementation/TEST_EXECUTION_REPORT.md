@@ -5,6 +5,25 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M5.2 — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check`, upgrade/downgrade/upgrade 0020↔0021, docs validator; frontend tsc, lint, vitest (28), build | Pass | |
+| New: `unit/test_notification_rules.py` | 14 passed | |
+| New: `integration/test_notification_inbox.py` | 8 passed (both modes) | |
+| Related: test_editions, test_telegram, test_retention, test_migrations_v2, test_account_data | 145 passed (self-hosted); editions + telegram + inbox 134 passed (SaaS) | Full suites run in CI on the PR |
+| Browser (Playwright, SaaS edition over https) | Pass | Bell with 2 unread, suppressed note, mark all read; settings: half quiet window refused, saved values survive a reload |
+
+## M5.1 — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check`, docs validator; frontend tsc, lint, vitest (25), build | Pass | |
+| New: `integration/test_account_data.py` | 6 passed (self-hosted), 5 passed + 1 skipped (SaaS) | |
+| CI (PR #81) | **1,878 passed** (self-hosted), **1,879 passed** (SaaS) | Full suites |
+| Browser (Playwright, SaaS edition over https) | Pass | Export, download, wrong password refused, delete, keep my account |
+
 ## M4.5b, M4.5c, M4.6a — 12 Dec 2026
 
 | Test | Result | Notes |

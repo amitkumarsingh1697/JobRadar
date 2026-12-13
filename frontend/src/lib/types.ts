@@ -297,6 +297,30 @@ export interface Account {
   deletion_requested_at?: string | null;
 }
 
+export interface InboxItem {
+  id: string;
+  category: NotifyKind;
+  title: string;
+  body: string | null;
+  job_id: string | null;
+  created_at: string;
+  read_at: string | null;
+  channel: string;
+  delivery: "pending" | "sent" | "failed" | "expired" | "suppressed";
+}
+
+export type NotifyKind = "instant_alert" | "daily_digest" | "weekly_digest" | "application_reminder" | "source_issue" | "account";
+
+export interface DeliverySetting {
+  channel: "telegram";
+  kind: NotifyKind;
+  label: string;
+  enabled: boolean;
+  max_per_day: number | null;
+  quiet_start: string | null;
+  quiet_end: string | null;
+}
+
 export interface DataExport {
   id: string;
   status: "ready" | "downloaded" | "expired" | "failed";

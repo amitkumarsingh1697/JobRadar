@@ -7,7 +7,7 @@ Queries use bound parameters only (SQLAlchemy Core/ORM); no SQL is built from st
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any
 
@@ -30,9 +30,11 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    Time,
     UniqueConstraint,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -64,6 +66,7 @@ USER_OWNED: frozenset[str] = frozenset(
     {
         "saved_search",
         "data_export",
+        "notification_preference",
         "preference_revision",
         "profile_revision",
         "claim",
@@ -1490,17 +1493,53 @@ class Notification(Base):
     user_id: Mapped[uuid.UUID] = _owner()  # v2: 0012, enforced by 0013
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     kind: Mapped[str] = mapped_column(String(30))
-    dedupe_key: Mapped[str] = mapped_column(String(200), unique=True)
+    dedupe_key: Mapped[str] = mapped_column(String(200))  # unique per user (0021)
     payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
     status: Mapped[str] = mapped_column(String(20), default="pending")
+    channel: Mapped[str] = mapped_column(String(12), server_default="telegram", default="telegram")
+    read_at: Mapped[datetime | None] = _ts(nullable=True)  # seen in the in-app inbox
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     not_before: Mapped[datetime | None] = _ts(nullable=True)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
     sent_at: Mapped[datetime | None] = _ts(nullable=True)
     error: Mapped[str | None] = mapped_column(String(300), nullable=True)
     __table_args__ = (
-        CheckConstraint("status IN ('pending','sent','failed','expired')", name="status"),
+        CheckConstraint(
+            "status IN ('pending','sent','failed','expired','suppressed')", name="status"
+        ),
+        CheckConstraint("channel IN ('telegram','email','web')", name="channel"),
+        UniqueConstraint("user_id", "dedupe_key"),
         Index("ix_notification_pending", "status", "created_at"),
+        Index("ix_notification_user_id_created_at", "user_id", "created_at"),
+    )
+
+
+class NotificationPreference(Base):
+    """Per channel and kind: on/off, a daily cap and quiet hours (M5.2, DATA_MODEL §10).
+
+    No row means on, no cap and no quiet hours.
+    """
+
+    __tablename__ = "notification_preference"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    channel: Mapped[str] = mapped_column(String(12), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(24), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)
+    max_per_day: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    quiet_start: Mapped[time | None] = mapped_column(Time, nullable=True)
+    quiet_end: Mapped[time | None] = mapped_column(Time, nullable=True)
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("channel IN ('telegram','email','web')", name="channel"),
+        CheckConstraint(
+            "kind IN ('instant_alert','daily_digest','weekly_digest','application_reminder',"
+            "'source_issue','account')",
+            name="kind",
+        ),
+        CheckConstraint("max_per_day IS NULL OR max_per_day BETWEEN 1 AND 200", name="cap"),
+        CheckConstraint("(quiet_start IS NULL) = (quiet_end IS NULL)", name="quiet_pair"),
     )
 
 
