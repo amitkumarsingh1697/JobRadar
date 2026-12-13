@@ -27,6 +27,7 @@ from jobradar.application.auth import AuthService, DbFailureLimiter, ensure_owne
 from jobradar.application.backups import BackupService
 from jobradar.application.career import CareerService
 from jobradar.application.catalog import CatalogService
+from jobradar.application.company_directory import CompanyDirectoryService
 from jobradar.application.compensation import CompensationService, FxService
 from jobradar.application.contributions import ContributionService
 from jobradar.application.dedupe_review import DuplicateReviewService
@@ -101,6 +102,7 @@ class Services:
     exports: ExportService
     intake: IntakeService
     discovery: DiscoveryService
+    directory: CompanyDirectoryService  # JR-P1-03: open company registry
     materials: MaterialsService
     auth: AuthService
     identity: IdentityProvider
@@ -190,12 +192,16 @@ def build_services(settings: Settings | None = None) -> Services:
         saas=not self_hosted,
         match_source=settings.match_source,
     )
+    directory = CompanyDirectoryService(
+        sessions, fetcher, preferences=preferences, saas=not self_hosted
+    )
     discovery = DiscoveryService(
         sessions,
         adapters,
         fetcher,
         user_agent=settings.user_agent,
         preferences=preferences,
+        recognize=directory.recognize,
     )
     materials = MaterialsService(
         sessions,
@@ -344,6 +350,7 @@ def build_services(settings: Settings | None = None) -> Services:
         exports=exports,
         intake=IntakeService(sessions, fetcher, evaluation),
         discovery=discovery,
+        directory=directory,
         materials=materials,
         auth=auth,
         identity=identity,

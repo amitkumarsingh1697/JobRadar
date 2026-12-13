@@ -347,6 +347,9 @@ class Discovery(_Strict):
     reject_suppression_days: Annotated[int, Field(ge=1, le=3650)] = 180
     suggestion_expiry_days: Annotated[int, Field(ge=1, le=3650)] = 60
     india_evidence_max_age_days: Annotated[int, Field(ge=1, le=3650)] = 90
+    # JR-P1-03: companies the open registry places in these size tiers are added to the
+    # Watchlist automatically, unless you already decided about them. [] turns it off.
+    registry_auto_watch_tiers: list[Annotated[int, Field(ge=1, le=3)]] = [1, 2]
 
     @field_validator("category_scores")
     @classmethod

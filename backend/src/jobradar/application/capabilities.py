@@ -73,7 +73,8 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         "companies", "Follow, review and add companies", Layer.EVERYDAY, BOTH,
-        api=("/companies", "/companies/{company_id}", "/companies/{company_id}/decision"),
+        api=("/companies", "/companies/{company_id}", "/companies/{company_id}/decision",
+             "/companies/decisions", "/companies/directory", "/companies/directory/{qid}/track"),
         telegram=("companies", "company", "addcompany", "approve", "priority", "watch",
                   "block", "reject"),
         telegram_buttons=("co", "ic"),

@@ -11,6 +11,7 @@ import { cn } from "@/lib/cn";
 import { relativeTime, shortDate } from "@/lib/format";
 import { useBrand, useJobs } from "@/lib/queries";
 import { STATUS_LABEL, STATUS_TONE as APP_TONE } from "@/lib/vocab";
+import { TierBadge } from "./parts";
 import { COMPANY_STATUS_LABEL, INDIA, REJECT_REASONS, STATUS_TONE, useCompany, type CompanyDetail } from "./api";
 import { DecisionMenu } from "./DecisionMenu";
 import { FollowControl } from "./FollowControl";
@@ -138,6 +139,7 @@ export function CompanyDetailPage() {
                 <StatusDot tone={STATUS_TONE[c.status] ?? "neutral"} />
                 {COMPANY_STATUS_LABEL[c.status] ?? c.status}
               </span>
+              {c.tier && <TierBadge tier={c.tier} evidence={c.tier_evidence} />}
               {website && (
                 <a href={website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-fg">
                   {c.domain} <ExternalLink className="size-3" />

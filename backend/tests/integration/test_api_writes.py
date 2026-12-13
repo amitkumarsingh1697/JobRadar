@@ -458,3 +458,55 @@ def test_apply_assist_api(owner: TestClient, app_svc: Services) -> None:
     assert owner.get(f"{API}/apply-assist/{uuid.uuid4()}/screenshot").status_code == 404
     assert _post(owner, f"/apply-assist/{uuid.uuid4()}/stop").status_code == 404
     assert _post(owner, f"/materials/{uuid.uuid4()}/review", {"reviewed": True}).status_code == 404
+
+
+def test_bulk_company_decisions_and_paging(owner: TestClient, app_svc: Services) -> None:
+    from jobradar.application.company_registry import company_for
+    from jobradar.infrastructure.db.session import transaction
+
+    with transaction(app_svc.discovery._sessions) as db:
+        ids = []
+        for i in range(3):
+            c = company_for(db, f"Bulk API {i}", "manual")
+            c.status = "suggested"
+            ids.append(str(c.id))
+    page = owner.get(f"{API}/companies", params={"status": "suggested", "limit": 2}).json()
+    assert page["total"] == 3 and len(page["items"]) == 2
+    both = owner.get(f"{API}/companies", params={"status": "suggested,approved", "q": "api 1"})
+    assert [c["name"] for c in both.json()["items"]] == ["Bulk API 1"]
+    missing = str(uuid.uuid4())
+    r = _post(owner, "/companies/decisions?idempotency_key=b1",
+              {"ids": [*ids, missing], "status": "rejected", "reason": "services"})  # fmt: skip
+    assert r.status_code == 200, r.text
+    result = r.json()["result"]
+    assert (result["applied"], result["failed"]) == (3, 1)
+    assert [x["id"] for x in result["results"] if not x["ok"]] == [missing]
+    assert owner.get(f"{API}/companies", params={"status": "suggested"}).json()["total"] == 0
+    assert (
+        _post(owner, "/companies/decisions", {"ids": [], "status": "approved"}).status_code == 422
+    )
+    too_many = {"ids": [str(uuid.uuid4()) for _ in range(201)], "status": "approved"}
+    assert _post(owner, "/companies/decisions", too_many).status_code == 422
+    bad = owner.get(f"{API}/companies", params={"status": "suggested,deleted"})
+    assert bad.status_code == 422
+
+
+def test_company_directory_api(owner: TestClient, app_svc: Services) -> None:
+    from jobradar.application.actor import Actor
+    from jobradar.infrastructure.enrich.wikidata_registry import RegistryRow
+
+    app_svc.directory.import_rows(
+        Actor.cli(),
+        [RegistryRow("Q42", "Acme Corp", "https://acme.io", 20_000, "India")],
+    )
+    r = owner.get(f"{API}/companies/directory", params={"q": "acme"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["total"] == 1 and body["items"][0]["tier"] == 1
+    assert body["stats"]["entries"] == 1
+    t = _post(owner, "/companies/directory/Q42/track", {"status": "priority"})
+    assert t.status_code == 200, t.text
+    assert t.json()["item"]["company_status"] == "priority"
+    assert _post(owner, "/companies/directory/Q43/track", {}).status_code == 404
+    assert _post(owner, "/companies/directory/x;drop/track", {}).status_code in (404, 422)
+    assert owner.get(f"{API}/companies/directory", params={"tier": 9}).status_code == 422

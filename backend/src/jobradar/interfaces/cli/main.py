@@ -23,7 +23,7 @@ from alembic.config import Config
 from jobradar.application import resume_assist
 from jobradar.application.actor import Actor
 from jobradar.application.dto import RunView
-from jobradar.application.errors import AppError
+from jobradar.application.errors import AppError, ValidationFailedError
 from jobradar.application.exports import ExportFilters
 from jobradar.application.probe import write_report
 from jobradar.application.resumes import ResumeView
@@ -368,6 +368,58 @@ def companies_verify(out: Annotated[Path, typer.Option()] = Path("probe-reports"
     for r in results:
         typer.echo(f"{r.target:<30} {'PASS' if r.ok else 'FAIL'} jobs={r.jobs} {r.error or ''}")
     typer.echo(f"Report: {write_report(results, out)}")
+
+
+registry_app = typer.Typer(
+    help="Open company registry (Wikidata, CC0, free): refresh, import, stats.",
+    no_args_is_help=True,
+)
+companies_app.add_typer(registry_app, name="registry")
+
+
+@registry_app.command("refresh")
+def registry_refresh(
+    query: Annotated[
+        list[str] | None, typer.Option(help="Only these query bands; repeatable")
+    ] = None,
+) -> None:
+    """Fetch companies from the Wikidata Query Service, store them, link your companies."""
+    try:
+        result = _ready().directory.refresh(ACTOR, query)
+    except AppError as exc:
+        _fail(exc)
+        return
+    for name, info in result.pop("queries", {}).items():
+        typer.echo(f"  {name:<22} {info}")
+    typer.echo(json.dumps(result, indent=2, default=str))
+
+
+@registry_app.command("import")
+def registry_import(path: Path) -> None:
+    """Import a saved Wikidata Query Service JSON response (or a JSON list of them)."""
+    if path.stat().st_size > 200 * 1024 * 1024:
+        _fail(ValidationFailedError("file is larger than 200 MB"))
+        return
+    try:
+        result = _ready().directory.import_file(ACTOR, path.read_text(encoding="utf-8"))
+    except AppError as exc:
+        _fail(exc)
+        return
+    typer.echo(json.dumps(result, indent=2, default=str))
+
+
+@registry_app.command("recognize")
+def registry_recognize(
+    relink: Annotated[bool, typer.Option(help="Check already linked companies too")] = False,
+) -> None:
+    """Link your companies to registry entries (adds tier and official website)."""
+    typer.echo(json.dumps(_ready().directory.recognize(ACTOR, relink=relink), indent=2))
+
+
+@registry_app.command("stats")
+def registry_stats() -> None:
+    stats = _ready().directory.stats()
+    typer.echo(json.dumps(dataclasses.asdict(stats), indent=2, default=str))
 
 
 # ---------------------------------------------------------------- probe

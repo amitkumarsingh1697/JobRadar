@@ -114,6 +114,7 @@ from jobradar.observability.logging import redact
 STAGES = ("harvest", "lookup", "probe", "website", "wikidata", "score", "complete")
 PROBE_ATS = ("greenhouse", "ashby", "lever", "workable")
 LOOKUP_ATS = ("greenhouse", "ashby", "lever")
+MAX_BULK = 200
 PROBED_STATUSES = ("suggested", "discovered_low", "watch", "dormant")
 SCORED_STATUSES = (
     "suggested",
@@ -183,6 +184,9 @@ class CompanyListItem:
     discovered_via: str | None
     first_discovered_at: datetime | None
     highlighted: bool
+    tier: int | None = None
+    tier_evidence: dict[str, Any] = field(default_factory=dict)
+    registry_qid: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +224,33 @@ class DecisionResult:
     company: CompanyListItem
     applied: bool
     subsidiaries: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class BulkItemResult:
+    id: str
+    ok: bool
+    applied: bool = False
+    name: str | None = None
+    status: str | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BulkDecisionResult:
+    status: str
+    results: list[BulkItemResult]
+    applied: int
+    unchanged: int
+    failed: int
+
+
+@dataclass(frozen=True, slots=True)
+class CompanyPage:
+    items: list[CompanyListItem]
+    total: int
+    offset: int
+    limit: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,8 +292,10 @@ class DiscoveryService:
         *,
         user_agent: str,
         preferences: PreferenceService | None = None,
+        recognize: Callable[[Actor], dict[str, int]] | None = None,
     ) -> None:
         self._sessions = sessions
+        self._recognize = recognize
         self._adapters = adapters
         self._fetcher_factory = fetcher_factory
         self._user_agent = user_agent
@@ -325,7 +358,7 @@ class DiscoveryService:
             ("probe", lambda: self._probe(state, int(params["max_probes"])), True),
             ("website", lambda: self._websites(state), bool(params["websites"])),
             ("wikidata", lambda: self._wikidata(state), bool(params["wikidata"])),
-            ("score", lambda: self._score(state), True),
+            ("score", lambda: self._registry_then_score(actor, state), True),
         ]
         totals: dict[str, Any] = {}
         for stage, action, enabled in plan:
@@ -1171,6 +1204,12 @@ class DiscoveryService:
 
     # ---------------------------------------------------------------- score
 
+    def _registry_then_score(self, actor: Actor, state: _RunState) -> dict[str, Any]:
+        """Link new companies to the open registry (JR-P1-03), then score."""
+        registry = self._recognize(actor) if self._recognize is not None else {}
+        counts = self._score(state)
+        return {**counts, "registry": registry} if registry else counts
+
     def _score(self, state: _RunState) -> dict[str, Any]:
         prefs = state.prefs
         settings = prefs.discovery
@@ -1389,6 +1428,68 @@ class DiscoveryService:
             session.flush()
             return DecisionResult(_item(company, self._settings()), applied, subsidiaries)
 
+    def decide_many(
+        self,
+        actor: Actor,
+        company_ids: Sequence[str],
+        to_status: str,
+        *,
+        reason: str | None = None,
+        note: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> BulkDecisionResult:
+        """One decision for up to 200 companies (JR-P1-04). Each company is its own
+        transaction, so one failure never undoes the others; failures are reported per id
+        and can be retried with the same key without applying anything twice."""
+        ids = list(dict.fromkeys(str(i).strip() for i in company_ids if str(i).strip()))
+        if not ids:
+            raise ValidationFailedError("choose at least one company")
+        if len(ids) > MAX_BULK:
+            raise ValidationFailedError(f"at most {MAX_BULK} companies at a time")
+        if actor.kind not in OWNER_ACTORS:
+            raise ValidationFailedError("only the owner can approve, reject or block a company")
+        if to_status not in ("approved", "priority", "watch", "rejected", "blocked"):
+            raise ValidationFailedError(
+                "status must be one of approved, priority, watch, rejected, blocked"
+            )
+        if to_status == "rejected" and reason not in REJECT_REASONS:
+            raise ValidationFailedError(f"reason must be one of {', '.join(REJECT_REASONS)}")
+        if idempotency_key is not None and len(idempotency_key) > 120:
+            raise ValidationFailedError("idempotency key must be at most 120 characters")
+        results: list[BulkItemResult] = []
+        for cid in ids:
+            try:
+                result = self.decide(
+                    actor,
+                    cid,
+                    to_status,
+                    reason=reason,
+                    note=note,
+                    idempotency_key=f"{idempotency_key}:{cid}" if idempotency_key else None,
+                )
+            except (ValidationFailedError, NotFoundError) as exc:
+                results.append(BulkItemResult(cid, False, error=str(exc)))
+                continue
+            except Exception as exc:  # reported, never hides the other results
+                results.append(BulkItemResult(cid, False, error=_safe_error(exc)))
+                continue
+            results.append(
+                BulkItemResult(
+                    cid, True, result.applied, result.company.name, result.company.status
+                )
+            )
+        ok = [r for r in results if r.ok]
+        applied = sum(1 for r in ok if r.applied)
+        with transaction(self._sessions) as session:
+            audit.record(
+                session, actor, "company.bulk_decision", "company", None,
+                status=to_status, requested=len(ids), applied=applied,
+                failed=len(results) - len(ok),
+            )  # fmt: skip
+        return BulkDecisionResult(
+            to_status, results, applied, len(ok) - applied, len(results) - len(ok)
+        )
+
     def add_seed(self, actor: Actor, url: str, *, name: str | None = None) -> CompanyListItem:
         """Owner input: a careers or company URL. Recorded as a discovery signal and
         resolved at once; the company is checked by the next discovery run."""
@@ -1489,6 +1590,46 @@ class DiscoveryService:
                 max(1, min(limit, 500))
             )
             return [_item(c, settings) for c in session.scalars(query)]
+
+    def page_companies(
+        self,
+        statuses: Sequence[str],
+        *,
+        q: str | None = None,
+        tier: int | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> CompanyPage:
+        """Server-side filtered, paged list with the total (JR-P1-04)."""
+        settings = self._settings()
+        limit = max(1, min(limit, 500))
+        offset = max(0, min(offset, 1_000_000))
+        query = select(Company)
+        if statuses:
+            query = query.where(Company.status.in_(list(statuses)))
+        if q and (term := " ".join(q.split())[:100]):
+            key = normalize_company_name(term) or term.lower()
+            query = query.where(
+                or_(
+                    Company.normalized_name.like(_like(key), escape="\\"),
+                    Company.domain.like(_like(term.lower()), escape="\\"),
+                )
+            )
+        if tier is not None:
+            query = query.where(Company.tier == tier)
+        with self._sessions() as session:
+            total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
+            rows = session.scalars(
+                query.order_by(
+                    Company.relevance.desc().nulls_last(),
+                    Company.tier.asc().nulls_last(),
+                    Company.name,
+                    Company.id,
+                )
+                .offset(offset)
+                .limit(limit)
+            )
+            return CompanyPage([_item(c, settings) for c in rows], int(total), offset, limit)
 
     def counts_by_status(self) -> dict[str, int]:
         with self._sessions() as session:
@@ -1721,6 +1862,12 @@ def _uuid(value: str) -> uuid.UUID:
         raise ValidationFailedError("invalid id") from exc
 
 
+def _like(value: str) -> str:
+    """A LIKE "contains" pattern with the user's text taken literally."""
+    plain = value.replace("\\", "").replace("%", "\\%").replace("_", "\\_")
+    return f"%{plain}%"
+
+
 def _safe_error(exc: Exception) -> str:
     return redact(f"{type(exc).__name__}: {exc}")[:500]
 
@@ -1751,6 +1898,9 @@ def _item(company: Company, settings: Any) -> CompanyListItem:
         discovered_via=company.discovered_via,
         first_discovered_at=company.first_discovered_at,
         highlighted=rel is not None and rel >= settings.highlight_threshold,
+        tier=company.tier,
+        tier_evidence=dict(company.tier_evidence or {}),
+        registry_qid=company.registry_qid,
     )
 
 

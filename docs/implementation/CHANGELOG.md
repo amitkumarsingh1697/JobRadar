@@ -6,6 +6,16 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section A, part 4 — Company directory and bulk decisions (13 Dec 2026)
+
+### Added
+- Directory: real companies from Wikidata (free, open data) with their official websites and a size tier (Tier 1 large, Tier 2 mid-size, Tier 3 smaller or unknown). Hover a tier to see the facts behind it. Add any company to your lists from there.
+- Your companies are recognised in the directory automatically: they get their official website (only when they had none) and their tier.
+- Tier 1 and 2 companies you never decided about are added to your Watchlist automatically, as a recorded decision you can change. Turn it off with the preference `discovery.registry_auto_watch_tiers: []`.
+- Select several companies and approve, watch, make priority or reject them at once. You confirm first, see which ones failed and can retry just those.
+- Search, size filter and pages on Watchlist, Suggestions and Rejected, done on the server.
+- Telegram: /approve, /watch, /priority, /block and /reject take several ids.
+
 ## Section A, part 3 — Email updates sorted automatically (13 Dec 2026)
 
 ### Changed
