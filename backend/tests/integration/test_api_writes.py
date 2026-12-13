@@ -392,6 +392,9 @@ def test_telegram_endpoints_are_private(app_svc: Services, path: str) -> None:
         ("get", f"/emails/{uuid.uuid4()}"),
         ("post", f"/emails/{uuid.uuid4()}/accept"),
         ("post", f"/emails/{uuid.uuid4()}/dismiss"),
+        ("post", f"/emails/{uuid.uuid4()}/undo"),
+        ("post", f"/emails/{uuid.uuid4()}/kind"),
+        ("post", f"/emails/{uuid.uuid4()}/done"),
     ],
 )
 def test_gmail_endpoints_are_private(app_svc: Services, method: str, path: str) -> None:
@@ -429,6 +432,12 @@ def test_gmail_api_status_filters_and_validation(owner: TestClient) -> None:
     assert owner.get(f"{API}/emails/not-a-uuid").status_code == 422
     assert _post(owner, f"/emails/{uuid.uuid4()}/dismiss").status_code == 404
     assert _post(owner, f"/emails/{uuid.uuid4()}/accept", {"status": "<script>"}).status_code == 404
+    # JR-P1-02
+    assert owner.get(f"{API}/emails?view=action").json() == {"emails": []}
+    assert owner.get(f"{API}/emails?view=inbox").status_code == 422
+    assert _post(owner, f"/emails/{uuid.uuid4()}/undo").status_code == 404
+    assert _post(owner, f"/emails/{uuid.uuid4()}/done").status_code == 404
+    assert _post(owner, f"/emails/{uuid.uuid4()}/kind", {"kind": "x';--"}).status_code == 422
 
 
 @pytest.mark.personal

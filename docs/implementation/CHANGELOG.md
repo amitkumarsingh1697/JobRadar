@@ -6,6 +6,18 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section A, part 3 — Email updates sorted automatically (13 Dec 2026)
+
+### Changed
+- When an employer's email clearly belongs to one job and moves it forward (received, test, interview, rejection, closed), the tracker updates itself and tells you, with Undo. Offers, backwards steps and anything unclear still wait for you.
+- An acknowledgement for a job you applied to outside JobRadar now finds that job and starts tracking it, when the title clearly matches.
+- Newsletters and marketing are no longer shown.
+
+### Added
+- Email updates has three views: Needs your action, Needs review, Processed. Mark done, Undo and Change category on every email; your category sticks.
+- New categories: asks for details, position closed, promotional.
+- Telegram: /emails action, /email <id> undo|done|kind.
+
 ## Section A, part 2 — Needs Review you can act on (13 Dec 2026)
 
 ### Changed

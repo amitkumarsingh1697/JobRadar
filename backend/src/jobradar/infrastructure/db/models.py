@@ -1672,10 +1672,19 @@ class EmailMessage(Base):
     excerpt_purged_at: Mapped[datetime | None] = _ts(nullable=True)
     created_at: Mapped[datetime] = _ts(server_default=func.now())
     reviewed_at: Mapped[datetime | None] = _ts(nullable=True)
+    # JR-P1-02 (0029): routing, undo and your corrections
+    needs_action: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    action_done_at: Mapped[datetime | None] = _ts(nullable=True)
+    auto_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    previous_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    kind_source: Mapped[str] = mapped_column(String(10), server_default="rules")
     __table_args__ = (
         CheckConstraint(
-            "review_state IN ('none','pending','accepted','dismissed')", name="review_state"
+            "review_state IN ('none','pending','accepted','dismissed','auto')",
+            name="review_state",
         ),
+        CheckConstraint("kind_source IN ('rules','you')", name="kind_source"),
+        Index("ix_email_message_needs_action", "needs_action"),
         Index("ix_email_message_received_at", "received_at"),
         Index("ix_email_message_thread_id", "thread_id"),
         Index("ix_email_message_review_state", "review_state"),

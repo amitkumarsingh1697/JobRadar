@@ -226,6 +226,10 @@ class ProfilePatchIn(_Body):
     summary: str | None = Field(default=None, max_length=5000)
 
 
+class EmailKindIn(_Body):
+    kind: str = Field(max_length=30, pattern=r"^[a-z_]{2,30}$")
+
+
 class VerdictIn(_Body):
     """Your own eligibility verdict on a job (JR-P1-01)."""
 
@@ -1549,8 +1553,11 @@ def create_app(services: Services) -> FastAPI:
         review: Annotated[str | None, Query(pattern=r"^(none|pending|accepted|dismissed)$")] = None,
         job_id: Annotated[str | None, Query(pattern=r"^[0-9a-f-]{6,36}$")] = None,
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        view: Annotated[str | None, Query(pattern=r"^(action|review|processed)$")] = None,
     ) -> dict[str, Any]:
-        items = services.gmail.messages(kind=kind, review=review, job_id=job_id, limit=limit)
+        items = services.gmail.messages(
+            kind=kind, review=review, job_id=job_id, limit=limit, view=view
+        )
         return _enc({"emails": items})
 
     @app.get(f"{API}/emails/{{email_id}}")
@@ -1562,6 +1569,24 @@ def create_app(services: Services) -> FastAPI:
         view = services.gmail.accept(
             actor(session), str(email_id), job_ref=body.job_id, status=body.status
         )
+        return _enc({"email": view})
+
+    @app.post(f"{API}/emails/{{email_id}}/undo")
+    def email_undo(email_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        """JR-P1-02: put the tracker back after an automatic update."""
+        return _enc({"email": services.gmail.undo(actor(session), str(email_id))})
+
+    @app.post(f"{API}/emails/{{email_id}}/kind")
+    def email_kind(email_id: uuid.UUID, body: EmailKindIn, session: Owner) -> dict[str, Any]:
+        return _enc({"email": services.gmail.set_kind(actor(session), str(email_id), body.kind)})
+
+    @app.post(f"{API}/emails/{{email_id}}/done")
+    def email_done(email_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return _enc({"email": services.gmail.mark_done(actor(session), str(email_id))})
+
+    @app.delete(f"{API}/emails/{{email_id}}/done")
+    def email_reopen(email_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        view = services.gmail.mark_done(actor(session), str(email_id), done=False)
         return _enc({"email": view})
 
     @app.post(f"{API}/emails/{{email_id}}/dismiss")

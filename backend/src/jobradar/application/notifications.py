@@ -46,6 +46,9 @@ EMAIL_LABELS = {
     "assessment": "Assessment",
     "interview": "Interview",
     "offer": "Offer",
+    "info_request": "Request for details",
+    "position_closed": "Position closed",
+    "recruiter": "Recruiter message",
 }
 EXPIRE_AFTER = timedelta(hours=24)
 CHANNELS = ("telegram",)  # email waits for an approved provider (EB-045); web is the inbox
@@ -314,6 +317,25 @@ class NotificationService:
             if not title:
                 lines[-1] = "No tracked job matched. Use /email to choose one."
             queued += self.text(f"email:{row.id}", "\n".join(lines), buttons)
+        return queued + self._auto_applied(limit)
+
+    def _auto_applied(self, limit: int) -> int:
+        """Tell the owner about each automatic tracker update, with an Undo (JR-P1-02)."""
+        with self._sessions() as session:
+            rows = session.execute(
+                select(EmailMessage.id, EmailMessage.auto_status, EmailMessage.previous_status,
+                       Job.title, EmailMessage.subject)
+                .join(Job, Job.id == EmailMessage.job_id)
+                .where(EmailMessage.review_state == "auto")
+                .order_by(EmailMessage.received_at.desc())
+                .limit(limit)
+            ).all()  # fmt: skip
+        queued = 0
+        for email_id, status, previous, title, subject in rows:
+            was = f" (was {previous})" if previous else ""
+            text = f'{title}: now {status}{was}, from the email "{subject[:150]}".'
+            buttons = [[{"text": "Undo", "callback_data": f"em:{email_id.hex}:u"}]]
+            queued += self.text(f"email:{email_id}:auto", text, buttons)
         return queued
 
     # ----------------------------------------------------------------- sender

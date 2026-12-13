@@ -203,6 +203,9 @@ export const EMAIL_KIND_LABEL: Record<string, string> = {
   offer: "Offer",
   recruiter: "Recruiter message",
   job_alert: "Job alert",
+  info_request: "Asks for details",
+  position_closed: "Position closed",
+  promotional: "Promotional",
   other: "Other",
 };
 

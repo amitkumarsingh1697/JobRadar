@@ -454,6 +454,13 @@ export interface Email {
   review_state: string;
   leads: Record<string, unknown>[];
   excerpt: string | null;
+  /** JR-P1-02 */
+  needs_action?: boolean;
+  action_done_at?: string | null;
+  auto_status?: AppStatus | null;
+  previous_status?: AppStatus | null;
+  kind_source?: "rules" | "you";
+  view?: "action" | "review" | "processed";
 }
 
 export interface GmailStatus {
