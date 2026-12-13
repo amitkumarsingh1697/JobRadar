@@ -25,7 +25,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application import audit
@@ -38,6 +38,8 @@ from jobradar.infrastructure.db.models import (
     Base,
     DataExport,
     EmailToken,
+    EmployerSuggestion,
+    JobReport,
     UserConsent,
     UserIdentity,
     WebSession,
@@ -203,6 +205,16 @@ class AccountDataService:
                     if data:
                         zf.writestr(f"data/{name}.json", _dump(data))
                         tables += 1
+                for model in (EmployerSuggestion, JobReport):  # contributed, not RLS-owned
+                    hidden = {"reviewed_by", "resolved_by"}
+                    names = [c.name for c in model.__table__.columns if c.name not in hidden]
+                    data = [
+                        _clean({c: getattr(r, c) for c in names})
+                        for r in session.scalars(select(model).where(model.user_id == uid))
+                    ]
+                    if data:
+                        zf.writestr(f"data/{model.__tablename__}.json", _dump(data))
+                        tables += 1
             for view in self._resumes.list_resumes():
                 if not view.has_file:
                     continue
@@ -234,6 +246,13 @@ class AccountDataService:
                     if table.name in USER_OWNED and "user_id" in table.c:
                         res = session.execute(delete(table).where(table.c.user_id == user_id))
                         removed += res.rowcount or 0  # type: ignore[attr-defined]
+                for contributed in (EmployerSuggestion, JobReport):  # rows stay, unlinked
+                    res = session.execute(
+                        update(contributed)
+                        .where(contributed.user_id == user_id)
+                        .values(user_id=None, note=None)
+                    )
+                    removed += res.rowcount or 0  # type: ignore[attr-defined]
                 for model in (WebSession, UserIdentity, EmailToken):
                     res = session.execute(delete(model).where(model.user_id == user_id))
                     removed += res.rowcount or 0  # type: ignore[attr-defined]
@@ -257,7 +276,8 @@ README = """Your JobRadar data
 account.json   your account details
 consents.json  every privacy choice you made, with its time
 data/*.json    one file per kind of record you own (profile, skills, applications,
-               saved searches, matches, preferences ...)
+               saved searches, matches, preferences, employer suggestions and job
+               reports ...)
 resumes/       the resume files you uploaded, as you uploaded them
 
 Left out on purpose: passwords, sign-in tokens and anything stored encrypted. Shared

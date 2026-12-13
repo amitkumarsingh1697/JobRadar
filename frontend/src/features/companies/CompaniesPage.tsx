@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Building2, Play, Plus, Search, Sparkles } from "lucide-react";
+import { Building2, Lightbulb, Play, Plus, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -12,7 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { relativeTime } from "@/lib/format";
-import { useSummary } from "@/lib/queries";
+import { MySuggestions, SuggestEmployerDialog } from "@/features/contributions/SuggestEmployer";
+import { useCapabilities, useSummary } from "@/lib/queries";
 import { CLOSED, COMPANY_STATUS_LABEL, INDIA, REVIEW, STATUS_TONE, useCompanyLists, WATCH, type CompanyItem } from "./api";
 import { DecisionMenu } from "./DecisionMenu";
 
@@ -67,6 +68,8 @@ export function CompaniesPage() {
   const tab = (["watchlist", "suggestions", "rejected"].includes(params.get("tab") ?? "") ? params.get("tab") : "watchlist") as Tab;
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(params.get("add") === "1");
+  const [suggesting, setSuggesting] = useState(false);
+  const canSuggest = useCapabilities().has("contributions");
   const summary = useSummary();
   const lists = useCompanyLists(STATUSES[tab]);
   const counts = summary.data?.companies_by_status ?? {};
@@ -118,6 +121,11 @@ export function CompaniesPage() {
             <Button icon={<Sparkles />} loading={discover.isPending} onClick={() => discover.mutate()}>
               Find companies
             </Button>
+            {canSuggest && (
+              <Button icon={<Lightbulb />} onClick={() => setSuggesting(true)}>
+                Suggest an employer
+              </Button>
+            )}
             <Button variant="primary" icon={<Plus />} onClick={() => setAdding(true)}>
               Add company
             </Button>
@@ -195,8 +203,10 @@ export function CompaniesPage() {
             </table>
           </div>
         )}
+        {canSuggest && <MySuggestions />}
       </div>
       <AddCompanyDialog open={adding} onOpenChange={setAdding} />
+      {canSuggest && <SuggestEmployerDialog open={suggesting} onOpenChange={setSuggesting} />}
     </div>
   );
 }

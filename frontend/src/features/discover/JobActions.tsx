@@ -1,12 +1,14 @@
-import { Bookmark, BookmarkCheck, Check, ExternalLink, Link2, MoreHorizontal, RotateCcw, Send, Sparkles, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, Check, ExternalLink, Flag, Link2, MoreHorizontal, RotateCcw, Send, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label, Textarea } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ReportJobDialog } from "@/features/contributions/ReportJob";
 import { FollowUpSelect, followUpIso } from "@/features/jobs/FollowUpPicker";
 import { useSetStatus } from "@/features/jobs/useSetStatus";
+import { useCapabilities } from "@/lib/queries";
 import type { AppStatus, Job } from "@/lib/types";
 import { isTracked, PICKABLE, STATUS_LABEL } from "@/lib/vocab";
 
@@ -53,6 +55,8 @@ export function MarkAppliedForm({ onSubmit, busy }: { onSubmit: (followUp: strin
 export function JobActions({ job, onGenerate }: { job: Job; onGenerate: () => void }) {
   const setStatus = useSetStatus();
   const [appliedOpen, setAppliedOpen] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const canReport = useCapabilities().has("contributions");
   const status = job.application_status;
   const untracked = !status || status === "new";
   const previous: AppStatus | null = status;
@@ -165,6 +169,11 @@ export function JobActions({ job, onGenerate }: { job: Job; onGenerate: () => vo
                 <MenuItem icon={<Link2 />} onSelect={copyLink}>
                   Copy link to this job
                 </MenuItem>
+                {canReport && (
+                  <MenuItem icon={<Flag />} onSelect={() => setTimeout(() => setReporting(true), 0)}>
+                    Report a problem…
+                  </MenuItem>
+                )}
                 {isTracked(status) && status !== "withdrawn" && (
                   <>
                     <MenuSeparator />
@@ -195,6 +204,7 @@ export function JobActions({ job, onGenerate }: { job: Job; onGenerate: () => vo
           />
         </PopoverContent>
       </Popover>
+      {canReport && <ReportJobDialog jobId={job.id} open={reporting} onOpenChange={setReporting} />}
     </div>
   );
 }

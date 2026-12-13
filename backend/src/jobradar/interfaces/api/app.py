@@ -338,6 +338,29 @@ class CompanyIn(_Body):
     name: str | None = Field(default=None, max_length=200)
 
 
+class SuggestionIn(_Body):
+    name: str = Field(min_length=1, max_length=200)
+    url: str | None = Field(default=None, max_length=2000)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class SuggestionDecisionIn(_Body):
+    decision: Literal["accepted", "duplicate", "rejected"]
+    employer_id: uuid.UUID | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+class JobReportIn(_Body):
+    kind: Literal["closed", "wrong_location", "wrong_salary", "wrong_employer", "duplicate",
+                  "spam", "other"]  # fmt: skip
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ReportResolveIn(_Body):
+    decision: Literal["confirmed", "rejected"]
+    note: str | None = Field(default=None, max_length=500)
+
+
 class TokenIn(_Body):
     token: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=256)
@@ -1638,6 +1661,78 @@ def create_app(services: Services) -> FastAPI:
     ) -> dict[str, Any]:
         row = services.admin_ops.set_suspended(actor(session), user_id, False)
         return {"user": jsonable_encoder(row)}
+
+    @app.get(f"{API}/admin/employer-suggestions")
+    def admin_suggestions(
+        session: Owner,
+        status: Annotated[
+            str, Query(pattern="^(pending|accepted|duplicate|rejected)$")
+        ] = "pending",
+        limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    ) -> dict[str, Any]:
+        """API-ADM-01: who sent a suggestion is never shown."""
+        rows = services.contributions.suggestion_queue(status, limit)
+        return {"items": jsonable_encoder(rows)}
+
+    @app.post(f"{API}/admin/employer-suggestions/{{suggestion_id}}/decision")
+    def admin_suggestion_decide(
+        body: SuggestionDecisionIn,
+        session: Owner,
+        suggestion_id: Annotated[str, Path(max_length=36)],
+    ) -> dict[str, Any]:
+        """API-ADM-02."""
+        row = services.contributions.decide_suggestion(
+            actor(session), suggestion_id, body.decision,
+            employer_id=str(body.employer_id) if body.employer_id else None, note=body.note,
+        )  # fmt: skip
+        return {"suggestion": jsonable_encoder(row)}
+
+    @app.get(f"{API}/admin/job-reports")
+    def admin_reports(
+        session: Owner,
+        status: Annotated[str, Query(pattern="^(open|confirmed|rejected)$")] = "open",
+        limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    ) -> dict[str, Any]:
+        """API-OPS-11."""
+        return {"items": jsonable_encoder(services.contributions.report_queue(status, limit))}
+
+    @app.post(f"{API}/admin/job-reports/{{report_id}}/resolve")
+    def admin_report_resolve(
+        body: ReportResolveIn,
+        session: Owner,
+        report_id: Annotated[str, Path(max_length=36)],
+    ) -> dict[str, Any]:
+        """API-OPS-12."""
+        row = services.contributions.resolve_report(
+            actor(session), report_id, body.decision, note=body.note
+        )
+        return {"report": jsonable_encoder(row)}
+
+    # ----------------------------------------------------- contributions (v2)
+
+    @app.get(f"{API2}/employer-suggestions")
+    def my_suggestions(session: Owner) -> dict[str, Any]:
+        """API-EMP-06."""
+        return {"items": jsonable_encoder(services.contributions.my_suggestions())}
+
+    @app.post(f"{API2}/employer-suggestions", status_code=201)
+    def suggest_employer(body: SuggestionIn, session: Owner) -> dict[str, Any]:
+        """API-EMP-05."""
+        row = services.contributions.suggest(body.name, body.url, body.note)
+        return {"suggestion": jsonable_encoder(row)}
+
+    @app.post(f"{API2}/jobs/{{job_id}}/reports", status_code=201)
+    def report_job(
+        body: JobReportIn, session: Owner, job_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """API-JOB-12."""
+        row = services.contributions.report_job(job_id, body.kind, body.note)
+        return {"report": jsonable_encoder(row)}
+
+    @app.get(f"{API2}/job-reports")
+    def my_reports(session: Owner) -> dict[str, Any]:
+        """The reports this person sent, with their outcome."""
+        return {"items": jsonable_encoder(services.contributions.my_reports())}
 
     # --------------------------------------------------------- career profile
 
