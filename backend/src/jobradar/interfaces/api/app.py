@@ -1568,6 +1568,77 @@ def create_app(services: Services) -> FastAPI:
     def admin_source_health(session: Owner) -> dict[str, Any]:
         return _enc(services.source_admin.health())
 
+    # ------------------------------------------------- operator screens (M5.4)
+
+    @app.get(f"{API}/admin/overview")
+    def admin_overview(session: Owner) -> dict[str, Any]:
+        """SCR-25: users, the task queue and the daily maintenance jobs."""
+        return jsonable_encoder(services.admin_ops.overview())  # type: ignore[no-any-return]
+
+    @app.get(f"{API}/admin/tasks")
+    def admin_tasks(
+        session: Owner,
+        status: Annotated[str | None, Query(pattern=r"^[a-z_]{2,12}$")] = None,
+        kind: Annotated[str | None, Query(pattern=r"^[a-z0-9_.]{2,60}$")] = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ) -> dict[str, Any]:
+        """API-OPS-06: failed and dead tasks unless a status is given."""
+        rows = services.admin_ops.tasks(status=status, kind=kind, limit=limit)
+        return {"items": jsonable_encoder(rows)}
+
+    @app.post(f"{API}/admin/tasks/{{task_id}}/retry")
+    def admin_task_retry(
+        session: Owner, task_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """API-OPS-07. The worker picks it up on its next tick."""
+        row = services.admin_ops.retry(actor(session), task_id)
+        return {"task": jsonable_encoder(row)}
+
+    @app.post(f"{API}/admin/tasks/{{task_id}}/cancel")
+    def admin_task_cancel(
+        session: Owner, task_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """API-OPS-08."""
+        return {"task": jsonable_encoder(services.admin_ops.cancel(actor(session), task_id))}
+
+    @app.get(f"{API}/admin/audit-events")
+    def admin_audit(
+        session: Owner,
+        action: Annotated[str | None, Query(pattern=r"^[a-z_.]{1,80}$")] = None,
+        target_id: Annotated[str | None, Query(max_length=100)] = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    ) -> dict[str, Any]:
+        """API-OPS-09: newest first; reading is logged."""
+        rows = services.admin_ops.audit_events(
+            actor(session), action=action, target_id=target_id, limit=limit
+        )
+        return {"items": jsonable_encoder(rows)}
+
+    @app.get(f"{API}/admin/users")
+    def admin_users(
+        session: Owner,
+        status: Annotated[str | None, Query(pattern=r"^[a-z_]{2,30}$")] = None,
+        email: Annotated[str | None, Query(max_length=120)] = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    ) -> dict[str, Any]:
+        rows = services.admin_ops.users(status=status, email=email, limit=limit)
+        return {"items": jsonable_encoder(rows)}
+
+    @app.post(f"{API}/admin/users/{{user_id}}/suspend")
+    def admin_user_suspend(
+        session: Owner, user_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """API-OPS-15."""
+        row = services.admin_ops.set_suspended(actor(session), user_id, True)
+        return {"user": jsonable_encoder(row)}
+
+    @app.post(f"{API}/admin/users/{{user_id}}/reinstate")
+    def admin_user_reinstate(
+        session: Owner, user_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        row = services.admin_ops.set_suspended(actor(session), user_id, False)
+        return {"user": jsonable_encoder(row)}
+
     # --------------------------------------------------------- career profile
 
     @app.get(f"{API}/career/profile")

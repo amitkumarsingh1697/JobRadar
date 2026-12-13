@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M5.4a — Operations → Health (13 Dec 2026)
+
+### Added
+- Operations → Health: queue numbers, the last run of each daily upkeep job, failed background tasks with Retry, and the recent audit log. In the online version, operators can also suspend or reinstate accounts.
+
 ## M5.3 — Alerts from saved searches (13 Dec 2026)
 
 ### Added

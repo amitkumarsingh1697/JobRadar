@@ -5,6 +5,14 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M5.4a — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator; frontend tsc, lint, vitest (30), build | Pass | |
+| New: `integration/test_admin_ops.py` | 3 passed (self-hosted), 2 passed + 1 skipped (SaaS) | With test_editions: 46 and 45 + 1 skipped |
+| Browser (Playwright, SaaS edition over https, operator account) | Pass | Health numbers, daily upkeep, failed task retried, account suspended and reinstated |
+
 ## M5.3 — 13 Dec 2026
 
 | Test | Result | Notes |

@@ -29,7 +29,7 @@ from tests.integration.test_telegram import svc as bot_svc  # noqa: F401 (fixtur
 
 pytestmark = pytest.mark.integration
 PERSONAL_ONLY = {"materials", "apply_assist", "gmail_sync", "own_telegram_bot"}
-SAAS_ONLY = {"accounts"}  # self-service sign-up, verification and reset
+SAAS_ONLY = {"accounts", "admin_users"}  # self-service sign-up and reset; operator account list
 ID = "00000000-0000-0000-0000-000000000001"
 
 

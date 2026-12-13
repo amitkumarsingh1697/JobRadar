@@ -166,6 +166,17 @@ CAPABILITIES: tuple[Capability, ...] = (
              "/admin/source-runs/{run_id}", "/admin/source-health"),
     ),
     Capability(
+        "admin_ops", "Platform health, failed background tasks and the audit log",
+        Layer.OPERATIONS, BOTH,
+        api=("/admin/overview", "/admin/tasks", "/admin/tasks/{task_id}/retry",
+             "/admin/tasks/{task_id}/cancel", "/admin/audit-events"),
+    ),
+    Capability(
+        "admin_users", "Accounts: suspend or reinstate", Layer.OPERATIONS, SAAS_ONLY,
+        api=("/admin/users", "/admin/users/{user_id}/suspend",
+             "/admin/users/{user_id}/reinstate"),
+    ),
+    Capability(
         "own_telegram_bot", "Your own Telegram bot", Layer.OPERATIONS, PERSONAL,
         api=("/integrations/telegram", "/integrations/telegram/token",
              "/integrations/telegram/test", "/integrations/telegram/unlink",

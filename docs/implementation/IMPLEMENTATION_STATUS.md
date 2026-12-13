@@ -13,7 +13,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15), M2.4a (§16) and M2.4b (§17) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | In progress: plan §22; M3.1 role taxonomy and job classification (§23, Mac at 0017c), M3.1b tuning (§24, deployed), M3.2a resume reading (§25) |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
-| M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | In progress (M5.1 export and deletion, M5.2 inbox and delivery settings, M5.3 digests) |
+| M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | In progress (M5.1 export and deletion, M5.2 inbox and delivery settings, M5.3 digests, M5.4a operator health) |
 | M6 | V2-6 | Public beta readiness → R3, Gate 6 | Not started |
 
 ## 2. Milestone map
@@ -1137,5 +1137,18 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Database changes | 0022, additive; downgrade drops the table and column |
 | API changes | None new (saved-search fields already existed); `/api/v2` client gains PATCH |
 | Tests | `unit/test_notification_rules.py` (+1: due rules and band floors), `integration/test_digests.py` (2: one message per new job across two searches, nothing new sends nothing, a later job alone, items recorded, worker queues once an hour); migrations head 0022; frontend (+1); browser check |
-| Remaining | Mac upgrade needs Amit's go |
+| Remaining | Merged as PR #83 (1e35d76). Mac upgrade needs Amit's go |
+
+## 52. M5.4a — Operator health screen, failed tasks, audit log, accounts (no migration)
+
+| | |
+|---|---|
+| Objective | SCR-25 "Is the platform healthy?" and SCR-28 "What needs fixing?" for the operator (the owner in the personal edition) |
+| Backlog / requirements | EB-055 (admin console part), API-OPS-06..09, API-OPS-15 |
+| Implemented | `application/admin_ops.py` `AdminOpsService`: `overview` (accounts by status, open tasks, finished in 24 h, failed or dead count, oldest waiting task, last run of each daily upkeep task), `tasks` (failed and dead by default; error text redacted and cut to 300 characters; payloads never returned), `retry` (failed, dead or cancelled → queued, attempts reset), `cancel` (queued only), `audit_events` (filter by action prefix or target; reading is itself audited), `users` (email, status, role, dates only; no profile data) and `set_suspended` (suspend ends every session; admins refused; reinstate returns to active or pending verification). Capabilities `admin_ops` (both editions, operator only in SaaS) and `admin_users` (SaaS only). Routes `GET /admin/overview`, `GET /admin/tasks`, `POST /admin/tasks/{id}/retry`, `POST /admin/tasks/{id}/cancel`, `GET /admin/audit-events`, `GET /admin/users`, `POST /admin/users/{id}/suspend`, `POST /admin/users/{id}/reinstate`. Web: Operations → Health tab (four numbers, daily upkeep, failed tasks with Retry, accounts with Suspend/Reinstate in SaaS, recent audit events) |
+| Deviations | (1) API-OPS-10..14 (usage, job reports, duplicate review) and API-ADM-01..05 (employer suggestions and merge) move to M5.4b. (2) The overview has no notification counts: notifications are user-owned rows under row-level security, so an operator sees only their own |
+| Database changes | None |
+| API changes | Additive |
+| Tests | `integration/test_admin_ops.py` (3: overview, list with redacted error, retry/cancel and 409s, 404, CSRF, audit filter and read logging; suspend ends the session, 409 twice, reinstate, admin refused, non-admin closed; personal edition has no accounts screen), edition boundary updated; frontend `health.test.ts`; browser check |
+| Remaining | M5.4b employer suggestions, duplicate review, job reports |
 
