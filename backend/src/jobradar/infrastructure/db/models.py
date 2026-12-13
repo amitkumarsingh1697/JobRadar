@@ -2628,3 +2628,71 @@ class DataExport(Base):
         CheckConstraint("status IN ('ready','downloaded','expired','failed')", name="status"),
         Index("ix_data_export_user_id_created_at", "user_id", "created_at"),
     )
+
+
+class EmployerSuggestion(Base):
+    """An employer or careers URL a person asks to add (API-EMP-05/06, API-ADM-01/02; 0023).
+    User-contributed global: scoped in code, not by row-level security."""
+
+    __tablename__ = "employer_suggestion"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True
+    )
+    employer_name: Mapped[str] = mapped_column(String(200))
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    employer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employer.id", ondelete="SET NULL"), nullable=True
+    )
+    review_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = _ts(nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','accepted','duplicate','rejected')", name="status"),
+        Index("ix_employer_suggestion_status_created_at", "status", "created_at"),
+        Index("ix_employer_suggestion_user_id_created_at", "user_id", "created_at"),
+    )
+
+
+class JobReport(Base):
+    """A person's report of wrong or outdated job information (API-JOB-12,
+    API-OPS-11/12; 0023). User-contributed global, like ``employer_suggestion``."""
+
+    __tablename__ = "job_report"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="open", server_default="open")
+    resolution_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True
+    )
+    resolved_at: Mapped[datetime | None] = _ts(nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('closed','wrong_location','wrong_salary','wrong_employer','duplicate',"
+            "'spam','other')",
+            name="kind",
+        ),
+        CheckConstraint("status IN ('open','confirmed','rejected')", name="status"),
+        Index("ix_job_report_status_created_at", "status", "created_at"),
+        Index("ix_job_report_user_id_created_at", "user_id", "created_at"),
+        Index(
+            "ux_job_report_open",
+            "user_id",
+            "job_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("status = 'open'"),
+        ),
+    )

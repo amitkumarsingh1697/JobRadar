@@ -36,6 +36,7 @@ export const router = createBrowserRouter([
       { path: "automation/runs", element: <AutomationPage />, handle: handle(() => [{ title: "Operations", to: "/automation" }, { title: "Run history" }]) },
       { path: "automation/sources", element: <AutomationPage />, handle: handle(() => [{ title: "Operations", to: "/automation" }, { title: "Sources" }]) },
       { path: "automation/health", element: <AutomationPage />, handle: handle(() => [{ title: "Operations", to: "/automation" }, { title: "Health" }]) },
+      { path: "automation/review", element: <AutomationPage />, handle: handle(() => [{ title: "Operations", to: "/automation" }, { title: "Review" }]) },
       {
         path: "automation/runs/:runId",
         element: <RunDetailPage />,

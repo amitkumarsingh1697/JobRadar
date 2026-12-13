@@ -79,6 +79,11 @@ CAPABILITIES: tuple[Capability, ...] = (
         telegram_buttons=("co", "ic"),
     ),
     Capability(
+        "contributions", "Suggest employers and report wrong job details",
+        Layer.EVERYDAY, SAAS_ONLY,
+        api=("/v2/employer-suggestions", "/v2/jobs/{job_id}/reports", "/v2/job-reports"),
+    ),
+    Capability(
         "find_companies", "Find new companies", Layer.EVERYDAY, BOTH,
         api=("/discovery/runs",),
         telegram=("discover",),
@@ -175,6 +180,12 @@ CAPABILITIES: tuple[Capability, ...] = (
         "admin_users", "Accounts: suspend or reinstate", Layer.OPERATIONS, SAAS_ONLY,
         api=("/admin/users", "/admin/users/{user_id}/suspend",
              "/admin/users/{user_id}/reinstate"),
+    ),
+    Capability(
+        "admin_review", "Review employer suggestions and job reports",
+        Layer.OPERATIONS, SAAS_ONLY,
+        api=("/admin/employer-suggestions", "/admin/employer-suggestions/{suggestion_id}/decision",
+             "/admin/job-reports", "/admin/job-reports/{report_id}/resolve"),
     ),
     Capability(
         "own_telegram_bot", "Your own Telegram bot", Layer.OPERATIONS, PERSONAL,

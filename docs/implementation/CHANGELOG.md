@@ -6,6 +6,15 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M5.4b — Suggest employers and report jobs (13 Dec 2026)
+
+### Added
+- Online version: suggest an employer from Companies, and report a job whose details are wrong from the job's ··· menu. You hear the outcome in your messages.
+- Operations → Review: operators add, match or reject suggested employers and confirm or reject job reports.
+
+### Fixed
+- Resetting the owner's password from the command line no longer signs other people out.
+
 ## M5.4a — Operations → Health (13 Dec 2026)
 
 ### Added

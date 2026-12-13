@@ -18,9 +18,10 @@ import type { Run, Schedule } from "@/lib/types";
 import { cronWords, RUN_STATUS_TONE, SCHEDULE_KIND_LABEL, sourceLabel, TRIGGER_LABEL } from "@/lib/vocab";
 import { ScheduleSheet } from "./ScheduleSheet";
 import { HealthTab } from "./HealthTab";
+import { ReviewTab } from "./ReviewTab";
 import { SourcesTab } from "./SourcesTab";
 
-type Tab = "searches" | "runs" | "sources" | "health";
+type Tab = "searches" | "runs" | "sources" | "health" | "review";
 
 function Tabs({ current }: { current: Tab }) {
   const caps = useCapabilities();
@@ -39,6 +40,7 @@ function Tabs({ current }: { current: Tab }) {
       {tab("/automation/runs", "Run history", current === "runs")}
       {caps.has("source_admin") && tab("/automation/sources", "Sources", current === "sources")}
       {caps.has("admin_ops") && tab("/automation/health", "Health", current === "health")}
+      {caps.has("admin_review") && tab("/automation/review", "Review", current === "review")}
     </div>
   );
 }
@@ -297,11 +299,13 @@ export function AutomationPage() {
       ? "sources"
       : path.startsWith("/automation/health")
         ? "health"
-        : "searches";
+        : path.startsWith("/automation/review")
+          ? "review"
+          : "searches";
   return (
     <div>
       <Tabs current={current} />
-      {current === "runs" ? <History /> : current === "sources" ? <SourcesTab /> : current === "health" ? <HealthTab /> : <Searches />}
+      {current === "runs" ? <History /> : current === "sources" ? <SourcesTab /> : current === "health" ? <HealthTab /> : current === "review" ? <ReviewTab /> : <Searches />}
     </div>
   );
 }

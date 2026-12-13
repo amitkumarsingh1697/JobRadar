@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M5.4b — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check`, upgrade/downgrade/upgrade 0022↔0023, docs validator; frontend tsc, lint, vitest (33), build | Pass | |
+| New: `integration/test_contributions.py` | 3 passed (self-hosted), 2 passed + 1 skipped (SaaS) | |
+| Related: test_editions, test_account_data, test_accounts, test_api, test_admin_ops, test_migrations_v2, test_isolation, test_notification_inbox | 151 passed (self-hosted), 147 passed + 4 skipped (SaaS) | Full suites run in CI on the PR |
+| Browser (Playwright, SaaS edition over https) | Pass | Suggestion sent and listed, job report sent, Review tab shows both, employer added, report rejected; no page errors |
+
 ## M5.4a — 13 Dec 2026
 
 | Test | Result | Notes |

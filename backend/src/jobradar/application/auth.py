@@ -262,10 +262,11 @@ class AuthService:
             else:
                 row.username, row.password_hash = username, hashed
                 row.updated_at = self._now()
-            _sync_owner_user(session, username, hashed, self._now())
+            owner = _sync_owner_user(session, username, hashed, self._now())
+            # Only the owner's sessions end: in SaaS other people stay signed in.
             session.execute(
                 update(WebSession)
-                .where(WebSession.revoked_at.is_(None))
+                .where(WebSession.revoked_at.is_(None), WebSession.user_id == owner.id)
                 .values(revoked_at=self._now())
             )
             audit(session, actor, "auth.password_set", "owner", "1")
