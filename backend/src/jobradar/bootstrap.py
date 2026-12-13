@@ -29,6 +29,7 @@ from jobradar.application.career import CareerService
 from jobradar.application.catalog import CatalogService
 from jobradar.application.compensation import CompensationService, FxService
 from jobradar.application.contributions import ContributionService
+from jobradar.application.dedupe_review import DuplicateReviewService
 from jobradar.application.digests import DigestService
 from jobradar.application.discovery import DiscoveryService
 from jobradar.application.doctor import DoctorService
@@ -122,6 +123,7 @@ class Services:
     account_data: AccountDataService
     admin_ops: AdminOpsService
     contributions: ContributionService
+    duplicates: DuplicateReviewService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -365,6 +367,7 @@ def build_services(settings: Settings | None = None) -> Services:
         account_data=account_data,
         admin_ops=AdminOpsService(sessions),
         contributions=ContributionService(sessions, discovery, notifications),
+        duplicates=DuplicateReviewService(sessions),
         review=ReviewService(
             sessions, personal=self_hosted, unclear_jobs=lambda: runs.job_counts().review
         ),

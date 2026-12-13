@@ -40,7 +40,7 @@ function Tabs({ current }: { current: Tab }) {
       {tab("/automation/runs", "Run history", current === "runs")}
       {caps.has("source_admin") && tab("/automation/sources", "Sources", current === "sources")}
       {caps.has("admin_ops") && tab("/automation/health", "Health", current === "health")}
-      {caps.has("admin_review") && tab("/automation/review", "Review", current === "review")}
+      {(caps.has("admin_review") || caps.has("admin_dedupe")) && tab("/automation/review", "Review", current === "review")}
     </div>
   );
 }
