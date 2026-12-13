@@ -33,9 +33,12 @@ from jobradar.application.refs import resolve, short
 from jobradar.application.tracker import TrackerService
 from jobradar.domain.companies import name_similarity, registrable_domain
 from jobradar.domain.email import (
+    ACTION_KINDS,
     ALERT_SENDERS,
     ATS_SENDERS,
     MAX_RAW_BYTES,
+    SUGGESTED_STATUS,
+    UNSTORED,
     EmailKind,
     EmailParseError,
     alert_leads,
@@ -43,6 +46,7 @@ from jobradar.domain.email import (
     excerpt,
     parse_rfc822,
     platform_for,
+    route,
 )
 from jobradar.domain.text import normalize_title
 from jobradar.domain.tracker import ACTIVE, AppStatus
@@ -70,7 +74,8 @@ DEFAULT_LOOKBACK_DAYS = 30
 _KEYWORDS = (
     '"thank you for applying" OR "your application" OR "application received" OR '
     'interview OR assessment OR "offer letter" OR "job alert" OR "jobs for you" OR '
-    '"not moving forward" OR "other candidates" OR "next steps"'
+    '"not moving forward" OR "other candidates" OR "next steps" OR "notice period" OR '
+    '"no longer open" OR "on hold"'
 )
 _TRACKED = frozenset(s.value for s in ACTIVE) | {AppStatus.SHORTLISTED.value, "new"}
 
@@ -154,6 +159,15 @@ class EmailView:
     review_state: str
     leads: list[dict[str, Any]]
     excerpt: str | None
+    # JR-P1-02: routing
+    needs_action: bool = False
+    action_done_at: datetime | None = None
+    auto_status: str | None = None
+    previous_status: str | None = None
+    kind_source: str = "rules"
+    # ``action`` (you have to do something), ``review`` (a status change to confirm) or
+    # ``processed`` (handled, or kept for the record)
+    view: str = "processed"
 
 
 class GmailService:
@@ -321,7 +335,7 @@ class GmailService:
         try:
             label_ids = self._label_ids(mail, status.filters.get("label"))
             refs = list(self._list(mail, query, label_ids, max_messages))
-            result = self._ingest(mail, refs)
+            result = self._ingest(actor, mail, refs)
         except GmailError as exc:
             transient = exc.status in (0, 429) or exc.status >= 500
             state = "unreachable" if transient else "connected"
@@ -363,8 +377,9 @@ class GmailService:
         with self._sessions() as session:
             rows = session.execute(
                 select(EmailMessage.id, EmailMessage.provider_id, EmailMessage.kind)
-                .where(EmailMessage.kind != "other",
-                       EmailMessage.review_state.in_(("pending", "none")))
+                .where(EmailMessage.kind.not_in([k.value for k in UNSTORED]),
+                       EmailMessage.review_state.in_(("pending", "none")),
+                       EmailMessage.kind_source == "rules")
             ).all()  # fmt: skip
         mail = self._open_mail()
         changed = withdrawn = became_other = leads_found = 0
@@ -383,8 +398,9 @@ class GmailService:
                     msg = session.get(EmailMessage, row_id, with_for_update=True)
                     if msg is None or msg.review_state not in ("pending", "none"):
                         continue
-                    if label.kind == EmailKind.OTHER:
-                        msg.kind, msg.confidence, msg.evidence, msg.leads = "other", "low", [], []
+                    if label.kind in UNSTORED:
+                        msg.kind, msg.confidence = label.kind.value, "low"
+                        msg.evidence, msg.leads, msg.needs_action = [], [], False
                         msg.sender_address = msg.sender_name = msg.sender_domain = ""
                         msg.subject, msg.excerpt, msg.suggested_status = "", None, None
                         msg.platform = msg.company_hint = msg.role_hint = None
@@ -406,6 +422,8 @@ class GmailService:
                         msg.sender_name = ""
         finally:
             mail.close()
+        for row_id, _provider, _kind in rows:
+            self._settle(actor, row_id, rematch=True)
         with transaction(self._sessions) as session:
             audit.record(session, actor, "gmail.reclassified", "gmail_account", "1",
                          checked=len(rows), changed=changed)  # fmt: skip
@@ -440,7 +458,7 @@ class GmailService:
             if not token or not refs:
                 return
 
-    def _ingest(self, mail: MailPort, refs: list[MessageRef]) -> SyncResult:
+    def _ingest(self, actor: Actor, mail: MailPort, refs: list[MessageRef]) -> SyncResult:
         known: set[str] = set()
         if refs:
             with self._sessions() as session:
@@ -473,8 +491,8 @@ class GmailService:
                 continue
             label = classify(parsed)
             kinds[label.kind.value] += 1
-            if label.kind == EmailKind.OTHER:
-                self._store_marker(raw, received, "other")
+            if label.kind in UNSTORED:
+                self._store_marker(raw, received, label.kind.value)
                 continue
             leads = [dataclasses.asdict(lead) for lead in alert_leads(parsed)] if (
                 label.kind == EmailKind.JOB_ALERT
@@ -515,7 +533,7 @@ class GmailService:
                 ).scalar()  # fmt: skip
             if inserted is not None:
                 stored += 1
-                to_review += review == "pending"
+                to_review += self._settle(actor, inserted) == "pending"
         return SyncResult(
             listed=len(refs), downloaded=downloaded, stored=stored,
             skipped_known=len(known), unreadable=unreadable, by_kind=dict(kinds),
@@ -557,12 +575,23 @@ class GmailService:
         review: str | None = None,
         job_id: str | None = None,
         limit: int = 50,
+        view: str | None = None,
     ) -> list[EmailView]:
         limit = max(1, min(limit, 500))
         if kind is not None and kind not in {k.value for k in EmailKind}:
             raise ValidationFailedError("unknown email kind")
+        if view is not None and view not in ("action", "review", "processed"):
+            raise ValidationFailedError("view must be action, review or processed")
         with self._sessions() as session:
-            stmt = select(EmailMessage).where(EmailMessage.kind != "other")
+            stmt = select(EmailMessage).where(EmailMessage.kind.not_in([k.value for k in UNSTORED]))
+            open_action = and_(EmailMessage.needs_action.is_(True),
+                               EmailMessage.action_done_at.is_(None))  # fmt: skip
+            if view == "review":
+                stmt = stmt.where(EmailMessage.review_state == "pending")
+            elif view == "action":
+                stmt = stmt.where(EmailMessage.review_state != "pending", open_action)
+            elif view == "processed":
+                stmt = stmt.where(EmailMessage.review_state != "pending", ~open_action)
             if kind:
                 stmt = stmt.where(EmailMessage.kind == kind)
             if review:
@@ -627,6 +656,109 @@ class GmailService:
         return self.get(email_id)
 
     # --------------------------------------------------------------- helpers
+
+    # --------------------------------------------------------- routing (JR-P1-02)
+
+    def _settle(self, actor: Actor, email_id: uuid.UUID, *, rematch: bool = False) -> str:
+        """Route one email: set the tracker status when it is safe to (see
+        ``domain.email.route``), otherwise leave it for review; flag what needs action.
+        Returns the review state. Decisions you made are never touched."""
+        with transaction(self._sessions) as session:
+            row = session.get(EmailMessage, email_id, with_for_update=True)
+            if row is None or row.review_state not in ("pending", "none"):
+                return row.review_state if row is not None else "none"
+            if row.kind in {k.value for k in UNSTORED}:
+                return row.review_state
+            if rematch and row.job_id is None:
+                company_id, job_id, reason = _match(
+                    session, row.thread_id, row.sender_domain, row.company_hint, row.role_hint
+                )
+                row.company_id = row.company_id or company_id
+                row.job_id, row.match_reason = job_id, reason or row.match_reason
+            current = _status_of(session, row.job_id)
+            plan = route(EmailKind(row.kind), row.confidence,
+                         job_matched=row.job_id is not None, current=current)  # fmt: skip
+            row.needs_action = plan.needs_action
+            if plan.apply_status is None:
+                row.review_state = "pending" if plan.needs_review else "none"
+                return row.review_state
+            if row.job_id is None:  # route() applies a status only to a matched job
+                return row.review_state
+            job_id, status = row.job_id, plan.apply_status
+        self._tracker.set_status(
+            actor, str(job_id), status, note=f"From email {short(str(email_id))} (automatic)",
+            idempotency_key=f"email:{email_id}:{status}",
+        )  # fmt: skip
+        with transaction(self._sessions) as session:
+            row = session.get(EmailMessage, email_id, with_for_update=True)
+            if row is not None:
+                row.review_state, row.auto_status = "auto", status
+                row.previous_status, row.reviewed_at = current, self._now()
+                audit.record(session, actor, "email.auto_applied", "email_message",
+                             str(email_id), status=status, previous=current)  # fmt: skip
+        return "auto"
+
+    def undo(self, actor: Actor, ref: str) -> EmailView:
+        """Put the tracker back the way it was before an automatic update; the email then
+        waits for your decision."""
+        email_id = self._ref(EmailMessage, ref, "email")
+        with self._sessions() as session:
+            row = session.get(EmailMessage, email_id)
+            if row is None:
+                raise NotFoundError("email not found")
+            if row.review_state != "auto" or row.job_id is None or row.auto_status is None:
+                raise ValidationFailedError("Only an automatic update can be undone.")
+            job_id, applied, previous = row.job_id, row.auto_status, row.previous_status
+            now_status = _status_of(session, job_id)
+        if now_status == applied:  # changed since? then leave the tracker alone
+            self._tracker.set_status(
+                actor, str(job_id), previous or "new",
+                note=f"Undid the automatic update from email {short(str(email_id))}",
+                idempotency_key=f"email:{email_id}:undo:{applied}:{uuid.uuid4().hex[:8]}",
+            )  # fmt: skip
+        with transaction(self._sessions) as session:
+            row = session.get(EmailMessage, email_id, with_for_update=True)
+            if row is not None:
+                row.review_state, row.auto_status, row.previous_status = "pending", None, None
+                row.reviewed_at = self._now()
+                audit.record(session, actor, "email.auto_undone", "email_message",
+                             str(email_id), status=applied, restored=previous)  # fmt: skip
+        return self.get(str(email_id))
+
+    def set_kind(self, actor: Actor, ref: str, kind: str) -> EmailView:
+        """Your correction of the category. It sticks through re-labelling; a status it
+        implies waits for you to accept it."""
+        try:
+            new = EmailKind(kind)
+        except ValueError as exc:
+            raise ValidationFailedError("unknown email kind") from exc
+        email_id = self._ref(EmailMessage, ref, "email")
+        with transaction(self._sessions) as session:
+            row = session.get(EmailMessage, email_id, with_for_update=True)
+            if row is None:
+                raise NotFoundError("email not found")
+            if row.review_state == "auto":
+                raise ValidationFailedError("Undo the automatic update first.")
+            before = row.kind
+            row.kind, row.kind_source = new.value, "you"
+            row.suggested_status = SUGGESTED_STATUS.get(new)
+            row.needs_action = new in ACTION_KINDS and row.action_done_at is None
+            if row.review_state in ("pending", "none"):
+                row.review_state = "pending" if row.suggested_status else "none"
+            audit.record(session, actor, "email.kind_changed", "email_message", str(email_id),
+                         previous=before, kind=new.value)  # fmt: skip
+        return self.get(str(email_id))
+
+    def mark_done(self, actor: Actor, ref: str, *, done: bool = True) -> EmailView:
+        email_id = self._ref(EmailMessage, ref, "email")
+        with transaction(self._sessions) as session:
+            row = session.get(EmailMessage, email_id, with_for_update=True)
+            if row is None:
+                raise NotFoundError("email not found")
+            row.action_done_at = self._now() if done else None
+            audit.record(session, actor, "email.action_done" if done else "email.action_reopened",
+                         "email_message", str(email_id))  # fmt: skip
+        return self.get(str(email_id))
 
     def _ref(self, model: Any, ref: str, what: str) -> uuid.UUID:
         return uuid.UUID(resolve(self._sessions, model, ref, what))
@@ -768,7 +900,31 @@ def _match(
         best, runner_up = scored[0], scored[1] if len(scored) > 1 else (0.0, None)
         if best[0] >= 85 and best[0] - runner_up[0] >= 10:
             return company.id, best[1], f'{reason}; title "{role_hint}"'
+    if not rows and role_hint:
+        # You often apply outside JobRadar: an untracked job at that company whose title
+        # clearly matches, and only one such job (JR-P1-02).
+        open_jobs = session.execute(
+            select(Job.id, Job.title).where(
+                Job.company_id == company.id, Job.merged_into_id.is_(None),
+                Job.is_fixture.is_(False),
+            )
+        ).all()  # fmt: skip
+        target = normalize_title(role_hint)
+        hits = [jid for jid, title in open_jobs
+                if name_similarity(normalize_title(title), target) >= 90]  # fmt: skip
+        if len(hits) == 1:
+            return company.id, hits[0], f'{reason}; title "{role_hint}" (not tracked yet)'
     return company.id, None, reason
+
+
+def _status_of(session: Session, job_id: uuid.UUID | None) -> str | None:
+    if job_id is None:
+        return None
+    return session.scalar(
+        select(Application.status).where(
+            Application.job_id == job_id, mine(session, Application.user_id)
+        )
+    )
 
 
 def _view(session: Session, row: EmailMessage) -> EmailView:
@@ -784,7 +940,18 @@ def _view(session: Session, row: EmailMessage) -> EmailView:
         job_id=str(job.id) if job else None, job_title=job.title if job else None,
         match_reason=row.match_reason, suggested_status=row.suggested_status,
         review_state=row.review_state, leads=list(row.leads or []), excerpt=row.excerpt,
+        needs_action=row.needs_action, action_done_at=row.action_done_at,
+        auto_status=row.auto_status, previous_status=row.previous_status,
+        kind_source=row.kind_source, view=_inbox_view(row),
     )  # fmt: skip
+
+
+def _inbox_view(row: EmailMessage) -> str:
+    if row.review_state == "pending":
+        return "review"
+    if row.needs_action and row.action_done_at is None:
+        return "action"
+    return "processed"
 
 
 def _third_party_sender(domain: str) -> bool:

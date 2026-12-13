@@ -83,8 +83,8 @@ COMMANDS: list[tuple[str, str]] = [
     ("discover", "Find new companies now"),
     ("prefs", "Preferences; /prefs set <path> <value>"),
     ("sheet", "Ranked jobs as an Excel file"),
-    ("emails", "Job emails: /emails [review|interview|rejection|alert]"),
-    ("email", "One email: /email <id> [yes|no|<status> <job id>]"),
+    ("emails", "Job emails: /emails [action|review|processed|interview|rejection|alert]"),
+    ("email", "One email: /email <id> [yes|no|undo|done|kind <kind>|<status> <job id>]"),
     ("gmail", "Gmail status; /gmail sync to check now"),
     ("unlink", "Unlink this Telegram account"),
     ("help", "All commands"),
@@ -640,15 +640,18 @@ class Dispatcher:
         arg = args.strip().lower()
         kinds = {"alert": "job_alert", "alerts": "job_alert", "received": "application_received"}
         review = "pending" if arg in ("review", "pending") else None
-        kind = None if review or not arg else kinds.get(arg, arg)
-        items = self.s.gmail.messages(kind=kind, review=review, limit=15)
+        view = {"action": "action", "todo": "action", "processed": "processed"}.get(arg)
+        kind = None if review or view or not arg else kinds.get(arg, arg)
+        items = self.s.gmail.messages(kind=kind, review=review, view=view, limit=15)
         if not items:
             ctx.say("No job emails yet." if not arg else "No emails match.")
             return
         lines = []
         for e in items:
             who = e.company_name or e.company_hint or e.sender_domain
-            flag = " · to review" if e.review_state == "pending" else ""
+            flag = {"review": " · to review", "action": " · needs action"}.get(e.view, "")
+            if e.review_state == "auto":
+                flag += f" · set to {e.auto_status}"
             lines.append(f"{_when(e.received_at)} · {e.kind} · {who}{flag} #{short(e.id)}")
         ctx.say("\n".join(lines))
 
@@ -674,11 +677,17 @@ class Dispatcher:
             ])  # fmt: skip
         elif e.review_state == "pending":
             buttons.append([{"text": "Dismiss", "callback_data": f"em:{hexid}:d"}])
+        elif e.review_state == "auto":
+            lines.append(f"Set your tracker to {e.auto_status} automatically.")
+            buttons.append([{"text": "Undo", "callback_data": f"em:{hexid}:u"}])
+        if e.view == "action":
+            lines.append(f"Needs your action. Mark it done: /email {short(e.id)} done")
         lines.append(f"#{short(e.id)}")
         return "\n".join(lines)[:3900], buttons
 
     def _email(self, ctx: _Ctx, args: str) -> None:
-        parts = _need(args, "/email <id> [yes|no|<status> <job id>]").split()
+        usage = "/email <id> [yes|no|undo|done|kind <kind>|<status> <job id>]"
+        parts = _need(args, usage).split()
         ref = parts[0]
         if len(parts) == 1:
             ctx.say(*self.email_card(ref))
@@ -688,12 +697,24 @@ class Dispatcher:
             self.s.gmail.dismiss(ctx.actor, ref)
             ctx.say("Dismissed.")
             return
+        if action == "undo":
+            self.s.gmail.undo(ctx.actor, ref)
+            ctx.say("Undone. The email now waits for your decision.")
+            return
+        if action == "done":
+            self.s.gmail.mark_done(ctx.actor, ref)
+            ctx.say("Marked done.")
+            return
+        if action == "kind" and len(parts) == 3:
+            changed = self.s.gmail.set_kind(ctx.actor, ref, parts[2].lower())
+            ctx.say(f"Category changed to {changed.kind}.")
+            return
         if action in ("yes", "accept"):
             view = self.s.gmail.accept(ctx.actor, ref, job_ref=parts[2] if len(parts) > 2 else None)
         elif action in JOB_STATUSES and len(parts) >= 3:
             view = self.s.gmail.accept(ctx.actor, ref, job_ref=parts[2], status=action)
         else:
-            raise ValidationFailedError("Usage: /email <id> [yes|no|<status> <job id>]")
+            raise ValidationFailedError(f"Usage: {usage}")
         ctx.say(f"Done: {view.job_title} is now in your tracker.")
 
     def _gmail(self, ctx: _Ctx, args: str) -> None:
@@ -913,8 +934,11 @@ class Dispatcher:
             else:
                 ctx.say("I couldn't read a job from that page.")
             return "Done"
-        if kind == "em" and len(parts) == 3 and parts[2] in ("a", "d"):
+        if kind == "em" and len(parts) == 3 and parts[2] in ("a", "d", "u"):
             ref = _hex_uuid(parts[1])
+            if parts[2] == "u":
+                view = self.s.gmail.undo(ctx.actor, ref)
+                return f"Undone. {view.job_title or 'The job'} is back as it was."[:190]
             if parts[2] == "d":
                 self.s.gmail.dismiss(ctx.actor, ref)
                 return "Dismissed"

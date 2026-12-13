@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { readLocal, writeLocal } from "@/lib/local";
-import { useApplications, useCapabilities, usePendingEmails } from "@/lib/queries";
+import { useApplications, useCapabilities, useEmails } from "@/lib/queries";
 import type { AppStatus } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
 import { ACTIVE_STATUSES, STATUS_LABEL, stageOf } from "@/lib/vocab";
@@ -39,7 +39,9 @@ export function ApplicationsPage() {
   const inbox = location.pathname.endsWith("/inbox");
   const [params, setParams] = useSearchParams();
   const apps = useApplications();
-  const emails = usePendingEmails();
+  const review = useEmails("review");
+  const action = useEmails("action");
+  const waiting = (review.data?.length ?? 0) + (action.data?.length ?? 0);
   const caps = useCapabilities();
   const now = useNow();
   const [view, setViewState] = useState<View>(() => (params.get("view") as View) || (readLocal("apps.view") as View) || "board");
@@ -115,7 +117,7 @@ export function ApplicationsPage() {
           {caps.has("gmail_sync") && (
             <TabLink to="/applications/inbox" active={inbox}>
               Email updates
-              {(emails.data?.length ?? 0) > 0 && <span className="tabular rounded-full bg-warning/15 px-1.5 text-xs font-semibold text-warning">{emails.data?.length}</span>}
+              {waiting > 0 && <span className="tabular rounded-full bg-warning/15 px-1.5 text-xs font-semibold text-warning">{waiting}</span>}
             </TabLink>
           )}
         </div>

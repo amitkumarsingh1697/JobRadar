@@ -41,7 +41,19 @@ class EmailKind(StrEnum):
     INTERVIEW = "interview"
     OFFER = "offer"
     RECRUITER = "recruiter"
+    INFO_REQUEST = "info_request"  # "please share your notice period / updated CV" (JR-P1-02)
+    POSITION_CLOSED = "position_closed"  # the role was closed, filled elsewhere or put on hold
+    PROMOTIONAL = "promotional"  # newsletters and marketing: kept by id only, like OTHER
     OTHER = "other"
+
+
+# Kinds kept by Gmail id only: nothing to show, nothing to do.
+UNSTORED = frozenset({EmailKind.OTHER, EmailKind.PROMOTIONAL})
+# Kinds that ask you to do something (reply, book a slot, take a test, send details).
+ACTION_KINDS = frozenset(
+    {EmailKind.INTERVIEW, EmailKind.ASSESSMENT, EmailKind.OFFER, EmailKind.INFO_REQUEST,
+     EmailKind.RECRUITER}
+)  # fmt: skip
 
 
 # What a classification suggests for the tracker. The owner confirms every change.
@@ -51,7 +63,42 @@ SUGGESTED_STATUS: dict[EmailKind, str] = {
     EmailKind.ASSESSMENT: "assessment",
     EmailKind.INTERVIEW: "interview",
     EmailKind.OFFER: "offer",
+    EmailKind.POSITION_CLOSED: "closed",
 }
+
+# How far along an application is, to apply a status only when it moves forward.
+_RANK = {
+    None: 0, "new": 0, "shortlisted": 1, "skipped": 1, "applied": 2, "follow_up_due": 2,
+    "no_response": 2, "assessment": 3, "interview": 4, "offer": 5,
+}  # fmt: skip
+_ENDED = frozenset({"rejected", "withdrawn", "closed"})
+
+
+@dataclass(frozen=True, slots=True)
+class Route:
+    """What happens to one classified email (JR-P1-02)."""
+
+    apply_status: str | None  # set this tracker status automatically
+    needs_review: bool  # a status change you have to confirm
+    needs_action: bool  # you have to do something (reply, book, test, send details)
+
+
+def route(kind: EmailKind, confidence: str, *, job_matched: bool, current: str | None) -> Route:
+    """Automatic only when the email is high-confidence, tied to exactly one job, and the
+    status moves the application forward (never back, never out of an ended state, and
+    never an offer: you confirm those yourself). Otherwise a status change waits for you."""
+    action = kind in ACTION_KINDS
+    status = SUGGESTED_STATUS.get(kind)
+    if status is None or (job_matched and current == status):
+        return Route(None, False, action)
+    forward = current not in _ENDED and (
+        status in _ENDED or _RANK.get(status, 0) > _RANK.get(current, 0)
+    )
+    automatic = job_matched and confidence == "high" and forward and kind != EmailKind.OFFER
+    if automatic:
+        return Route(status, False, action)
+    return Route(None, True, action)
+
 
 # Senders of job-alert digests, keyed by registrable domain -> platform label.
 ALERT_SENDERS: dict[str, str] = {
@@ -144,6 +191,20 @@ _REJECTION = _rx(
     r"\bunable to (?:offer|move forward|proceed)\b",
     r"\bnot (?:a|the right) (?:fit|match) (?:for|at) this (?:time|role|moment)\b",
     r"\bother candidates whose\b",
+)
+_INFO_REQUEST = _rx(
+    r"\b(?:share|send|provide|confirm|let (?:me|us) know)\b[^.\n]{0,60}"
+    r"\b(?:current|expected) (?:ctc|salary|compensation)\b",
+    r"\b(?:share|send|provide|confirm|let (?:me|us) know)\b[^.\n]{0,60}\bnotice period\b",
+    r"\b(?:share|send) (?:me |us )?(?:your )?(?:an? )?(?:updated|latest|recent) (?:resume|cv)\b",
+    r"\b(?:fill|complete) (?:out |in )?(?:the|this|our) (?:attached |following )?"
+    r"(?:form|questionnaire|details)\b",
+)
+_CLOSED = _rx(
+    r"\b(?:position|role|opening|requisition|vacancy) (?:is|has been|was) "
+    r"(?:now )?(?:closed|cancelled|canceled|put on hold|on hold|withdrawn)\b",
+    r"\b(?:position|role|opening) is no longer (?:open|available)\b",
+    r"\bhiring (?:for this role )?(?:has been |is )?(?:paused|frozen|on hold)\b",
 )
 _RECEIVED = _rx(
     r"\bthank(?:s| you) for (?:applying|your application|submitting your application)\b",
@@ -445,12 +506,14 @@ def classify(parsed: ParsedEmail) -> Classification:
         # in general; only an applicant-tracking system speaks for an employer in bulk.
         if _ALERT.search(subject):
             return Classification(EmailKind.JOB_ALERT, "low", ["newsletter with job listings"])
-        return Classification(EmailKind.OTHER, "low", ["newsletter"])
+        return Classification(EmailKind.PROMOTIONAL, "low", ["newsletter"])
     for kind, pattern in (
         (EmailKind.OFFER, _OFFER),
         (EmailKind.INTERVIEW, _INTERVIEW),
         (EmailKind.ASSESSMENT, _ASSESSMENT),
         (EmailKind.REJECTION, _REJECTION),
+        (EmailKind.POSITION_CLOSED, _CLOSED),
+        (EmailKind.INFO_REQUEST, _INFO_REQUEST),
         (EmailKind.APPLICATION_RECEIVED, _RECEIVED),
     ):
         in_subject = pattern.search(subject)

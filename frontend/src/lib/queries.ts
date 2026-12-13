@@ -175,11 +175,12 @@ export const useSchedules = () =>
       api.get<{ items: Schedule[]; presets: Record<string, string>; scheduler_active: boolean }>("/schedules"),
   });
 
-export const usePendingEmails = () =>
+/** JR-P1-02: one inbox view (action, review or processed). */
+export const useEmails = (view: "action" | "review" | "processed") =>
   useQuery({
     enabled: useCapabilities().has("gmail_sync"),
-    queryKey: keys.emails("pending"),
-    queryFn: () => api.get<{ emails: Email[] }>("/emails", { review: "pending", limit: 100 }).then((r) => r.emails),
+    queryKey: keys.emails(view),
+    queryFn: () => api.get<{ emails: Email[] }>("/emails", { view, limit: 100 }).then((r) => r.emails),
   });
 
 export const useGmail = () =>

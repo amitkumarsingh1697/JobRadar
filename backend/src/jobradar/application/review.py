@@ -99,6 +99,16 @@ class ReviewService:
                 items.append(_item("email_suggestions", int(pending),
                                    f"{_n(pending, 'email')} suggest an application update.",
                                    "/applications/inbox"))  # fmt: skip
+            todo = session.scalar(
+                select(func.count())
+                .select_from(EmailMessage)
+                .where(EmailMessage.review_state != "pending", EmailMessage.needs_action.is_(True),
+                       EmailMessage.action_done_at.is_(None))
+            )  # fmt: skip
+            if todo:
+                items.append(_item("email_actions", int(todo),
+                                   f"{_n(todo, 'email')} ask you to reply or do something.",
+                                   "/applications/inbox"))  # fmt: skip
             suggested = session.scalar(
                 select(func.count()).select_from(Company).where(Company.status == "suggested")
             )

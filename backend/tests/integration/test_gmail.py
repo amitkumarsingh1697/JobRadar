@@ -404,10 +404,13 @@ def test_reply_matches_the_tracked_job_by_sender_domain(svc: Services, mail: Fak
     connect(svc)
     mail.add("r1", mime("Interview invitation", "Please share your availability."))
     result = svc.gmail.sync(CLI)
-    assert result.to_review == 1
+    # one job, high confidence, moving forward: applied automatically (JR-P1-02)
+    assert result.to_review == 0
     (e,) = svc.gmail.messages()
-    assert e.job_id == job and e.suggested_status == "interview" and e.review_state == "pending"
+    assert e.job_id == job and e.suggested_status == "interview" and e.review_state == "auto"
+    assert (e.auto_status, e.previous_status, e.view) == ("interview", "applied", "action")
     assert e.match_reason and "acme-synthetic.com" in e.match_reason
+    assert svc.tracker.get(job).status == "interview"
 
 
 def test_reply_matches_by_company_name_from_an_ats(svc: Services, mail: FakeMail) -> None:
@@ -520,7 +523,8 @@ def test_review_is_offered_on_telegram_once_and_buttons_work(
 ) -> None:
     job = tracked_job(svc, "Acme", "Senior Java Engineer", domain="acme-synthetic.com")
     connect(svc)
-    mail.add("r1", mime("Interview invitation", "x"))
+    # found in the body only: medium confidence, so it waits for you (JR-P1-02)
+    mail.add("r1", mime("Next steps", "We'd like to invite you to an interview call."))
     task = svc.worker.sync_mail_now(CLI)
     assert wait_for(svc.worker, task.id, 10).status == "succeeded"
     assert svc.notifications.mail_synced() == 0  # already queued by the worker hook
@@ -547,7 +551,7 @@ def test_telegram_commands_list_and_act(svc: Services, mail: FakeMail) -> None:
 
     tracked_job(svc, "Acme", "Senior Java Engineer", domain="acme-synthetic.com")
     connect(svc)
-    mail.add("r1", mime("Interview invitation", "x"))
+    mail.add("r1", mime("Next steps", "We'd like to invite you to an interview call."))
     svc.gmail.sync(CLI)
     d = Dispatcher(svc)
     ctx = _Ctx(1, 5550001, TG)
@@ -555,7 +559,7 @@ def test_telegram_commands_list_and_act(svc: Services, mail: FakeMail) -> None:
     assert "interview · Acme · to review" in ctx.out[-1].text
     eid = svc.gmail.messages()[0].id[:8]
     d._email(ctx, eid)
-    assert "Subject: Interview invitation" in ctx.out[-1].text
+    assert "Subject: Next steps" in ctx.out[-1].text
     d._email(ctx, f"{eid} no")
     assert ctx.out[-1].text == "Dismissed."
     d._gmail(ctx, "")
@@ -651,7 +655,7 @@ def test_reclassify_withdraws_wrong_suggestions_and_keeps_decisions(
     assert (result.checked, result.withdrawn, result.became_other) == (2, 1, 1)
     with sessions() as session:
         by_id = {m.provider_id: m for m in session.scalars(select(EmailMessage))}
-    assert by_id["n1"].kind == "other" and by_id["n1"].review_state == "none"
+    assert by_id["n1"].kind == "promotional" and by_id["n1"].review_state == "none"
     assert by_id["n1"].subject == "" and by_id["n1"].excerpt is None
     assert by_id["n2"].kind == "interview" and by_id["n2"].review_state == "dismissed"  # kept
     alert = by_id["c1"]
@@ -667,3 +671,88 @@ def test_job_board_recruiter_names_are_not_stored(svc: Services, mail: FakeMail)
     svc.gmail.sync(CLI)
     [msg] = [m for m in svc.gmail.messages() if m.kind != "other"]
     assert "Priya" not in msg.sender
+
+
+# ------------------------------------------------------------ routing (JR-P1-02)
+
+
+def test_undo_puts_the_tracker_back_and_asks_you(svc: Services, mail: FakeMail) -> None:
+    job = tracked_job(svc, "Acme", "Senior Java Engineer", domain="acme-synthetic.com")
+    connect(svc)
+    mail.add("r1", mime("We regret to inform you", "Thank you for your time."))
+    svc.gmail.sync(CLI)
+    (e,) = svc.gmail.messages()
+    assert e.review_state == "auto" and svc.tracker.get(job).status == "rejected"
+    undone = svc.gmail.undo(CLI, e.id)
+    assert undone.review_state == "pending" and undone.view == "review"
+    assert svc.tracker.get(job).status == "applied"
+    with pytest.raises(ValidationFailedError):
+        svc.gmail.undo(CLI, e.id)
+    # sync again: nothing is re-applied behind your back
+    svc.gmail.sync(CLI)
+    assert svc.tracker.get(job).status == "applied"
+
+
+def test_never_backwards_never_an_offer(svc: Services, mail: FakeMail) -> None:
+    job = tracked_job(svc, "Acme", "Senior Java Engineer", domain="acme-synthetic.com",
+                      status="interview")  # fmt: skip
+    connect(svc)
+    mail.add("r1", mime("Thank you for applying to Acme", "We have received your application."))
+    mail.add("r2", mime("Your offer letter", "We are pleased to extend an offer."))
+    svc.gmail.sync(CLI)
+    by_subject = {e.subject: e for e in svc.gmail.messages()}
+    ack = by_subject["Thank you for applying to Acme"]
+    assert ack.review_state == "pending"  # applied after interview would go backwards
+    offer = by_subject["Your offer letter"]
+    assert offer.review_state == "pending" and offer.view == "review"
+    assert svc.tracker.get(job).status == "interview"
+
+
+def test_an_untracked_job_is_tracked_from_its_acknowledgement(
+    svc: Services, mail: FakeMail
+) -> None:
+    result = svc.intake.from_text(
+        CLI, title="Platform Engineer", company="Initech", location="Remote",
+        text="Remote role open to India.", url="https://careers.example/initech/platform",
+    )  # fmt: skip
+    job = str(result.job_id)
+    connect(svc)
+    mail.add("r1", mime("Thank you for applying for the Platform Engineer role at Initech",
+                        "We have received your application.",
+                        sender="Initech <no-reply@greenhouse.io>"))  # fmt: skip
+    svc.gmail.sync(CLI)
+    (e,) = svc.gmail.messages()
+    assert e.job_id == job and e.review_state == "auto"
+    assert e.match_reason and "not tracked yet" in e.match_reason
+    assert svc.tracker.get(job).status == "applied"
+
+
+def test_new_kinds_views_and_your_corrections(svc: Services, mail: FakeMail) -> None:
+    connect(svc)
+    mail.add("r1", mime("Quick question", "Could you please share your current CTC and notice "
+                        "period?", sender="Riya <riya@initech-synthetic.com>"))  # fmt: skip
+    mail.add("r2", mime("Position update", "The position has been put on hold for now.",
+                        sender="Globex Careers <careers@globex-synthetic.com>"))  # fmt: skip
+    promo = MimeMessage()
+    promo["From"], promo["To"], promo["Subject"] = "News <n@news.example>", "o@x", "Big sale"
+    promo["List-Unsubscribe"] = "<mailto:u@news.example>"
+    promo.set_content("Upgrade your plan to get interview tips.")
+    mail.add("r3", promo.as_bytes())
+    svc.gmail.sync(CLI)
+    kinds = {e.kind: e for e in svc.gmail.messages()}
+    assert set(kinds) == {"info_request", "position_closed"}  # the newsletter isn't shown
+    info = kinds["info_request"]
+    assert info.view == "action" and [e.id for e in svc.gmail.messages(view="action")] == [info.id]
+    closed = kinds["position_closed"]
+    assert closed.suggested_status == "closed" and closed.view == "review"  # no job: you decide
+
+    done = svc.gmail.mark_done(CLI, info.id)
+    assert done.view == "processed" and svc.gmail.messages(view="action") == []
+
+    fixed = svc.gmail.set_kind(CLI, closed.id, "recruiter")
+    assert (fixed.kind, fixed.kind_source, fixed.suggested_status) == ("recruiter", "you", None)
+    assert fixed.view == "action"
+    with pytest.raises(ValidationFailedError):
+        svc.gmail.set_kind(CLI, closed.id, "spam")
+    with pytest.raises(ValidationFailedError):
+        svc.gmail.messages(view="inbox")
