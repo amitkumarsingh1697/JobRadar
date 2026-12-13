@@ -128,7 +128,7 @@ class SearchService:
             if matched_only
             else select(Job.id).outerjoin(JobMatch, match_on)
         )
-        q = q.where(Job.is_fixture.is_(False)).where(
+        q = q.where(Job.is_fixture.is_(False), Job.merged_into_id.is_(None)).where(
             Job.lifecycle_status.in_(f.lifecycle or DEFAULT_OPEN)
         )
         order: Any = func.coalesce(JobMatch.rank_score, 0)
@@ -680,6 +680,7 @@ def _cards(session: Session, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
                 "posted_at_kind": job.posted_at_kind,
                 "first_seen_at": job.first_seen_at,
                 "lifecycle_status": job.lifecycle_status,
+                "merged_into_id": str(job.merged_into_id) if job.merged_into_id else None,
                 "url": job.apply_url or job.canonical_url,
                 "salary": None
                 if comp is None

@@ -1095,6 +1095,8 @@ class RunService:
                 query = query.order_by(Job.first_seen_at.desc())
             if not include_fixtures:
                 query = query.where(Job.is_fixture.is_(False))
+            # A reviewed duplicate is hidden unless this person tracks it (M5.4c).
+            query = query.where(or_(Job.merged_into_id.is_(None), Application.id.is_not(None)))
             if eligibility:
                 query = query.where(Job.eligibility.in_(list(eligibility)))
             query = _apply_filters(query, f, datetime.now(UTC))
@@ -1119,6 +1121,7 @@ class RunService:
                 )
                 .outerjoin(Application, _my_application(session))
                 .where(Job.is_fixture.is_(False), Job.eligibility.in_(["eligible", "uncertain"]))
+                .where(or_(Job.merged_into_id.is_(None), Application.id.is_not(None)))
                 .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
             ).all()
         top = new = review = saved = total = 0

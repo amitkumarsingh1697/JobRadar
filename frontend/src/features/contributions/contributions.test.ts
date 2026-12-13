@@ -20,3 +20,14 @@ describe("employer suggestions", () => {
     expect(canAcceptAlone({ url: null })).toBe(false);
   });
 });
+
+describe("duplicate review", () => {
+  it("keeps the job seen first by default", async () => {
+    const { defaultSurvivor } = await import("@/features/automation/ReviewTab");
+    const a = { id: "a", first_seen_at: "2026-12-10T00:00:00Z" };
+    const b = { id: "b", first_seen_at: "2026-12-12T00:00:00Z" };
+    expect(defaultSurvivor({ a, b } as never)).toBe("a");
+    expect(defaultSurvivor({ a: b, b: a } as never)).toBe("a");
+    expect(defaultSurvivor({ a: { ...a, id: "z" }, b: { ...a, id: "y" } } as never)).toBe("y");
+  });
+});

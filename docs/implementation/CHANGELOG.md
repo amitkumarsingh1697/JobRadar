@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M5.4c — Review duplicates (13 Dec 2026)
+
+### Added
+- Operations → Review: settle "possible duplicate" jobs. Merge keeps one job (the one seen first, unless you pick the other), moves its postings, saved state and applications across, and hides the other. A merge can be undone. Employers that may be the same company can be merged or kept apart there too.
+
 ## M5.4b — Suggest employers and report jobs (13 Dec 2026)
 
 ### Added

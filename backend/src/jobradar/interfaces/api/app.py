@@ -356,6 +356,16 @@ class JobReportIn(_Body):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class DuplicateDecisionIn(_Body):
+    decision: Literal["merge", "distinct"]
+    keep: uuid.UUID | None = None
+
+
+class EmployerMergeIn(_Body):
+    decision: Literal["merge", "keep_separate"]
+    keep: uuid.UUID | None = None
+
+
 class ReportResolveIn(_Body):
     decision: Literal["confirmed", "rejected"]
     note: str | None = Field(default=None, max_length=500)
@@ -1707,6 +1717,56 @@ def create_app(services: Services) -> FastAPI:
             actor(session), report_id, body.decision, note=body.note
         )
         return {"report": jsonable_encoder(row)}
+
+    @app.get(f"{API}/admin/dedupe-candidates")
+    def admin_duplicates(
+        session: Owner,
+        status: Annotated[str, Query(pattern="^(pending|merged|distinct)$")] = "pending",
+        limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    ) -> dict[str, Any]:
+        """API-OPS-13: possible duplicate jobs, most similar first."""
+        return {"items": jsonable_encoder(services.duplicates.queue(status, limit))}
+
+    @app.post(f"{API}/admin/dedupe-candidates/{{candidate_id}}/decision")
+    def admin_duplicate_decide(
+        body: DuplicateDecisionIn,
+        session: Owner,
+        candidate_id: Annotated[str, Path(max_length=36)],
+    ) -> dict[str, Any]:
+        """API-OPS-14: merge (saves and applications follow the survivor) or distinct."""
+        keep = str(body.keep) if body.keep else None
+        row = services.duplicates.decide(actor(session), candidate_id, body.decision, keep=keep)
+        return {"candidate": jsonable_encoder(row)}
+
+    @app.post(f"{API}/admin/dedupe-candidates/{{candidate_id}}/split")
+    def admin_duplicate_split(
+        session: Owner, candidate_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """Undo a merge (PRD-JOB-007)."""
+        return {
+            "candidate": jsonable_encoder(services.duplicates.split(actor(session), candidate_id))
+        }
+
+    @app.get(f"{API}/admin/employer-merge-candidates")
+    def admin_employer_merges(
+        session: Owner,
+        status: Annotated[str, Query(pattern="^(pending|merged|kept_separate)$")] = "pending",
+    ) -> dict[str, Any]:
+        """API-ADM-05 queue: employers that may be the same company."""
+        return {"items": jsonable_encoder(services.discovery.merge_candidates(status))}
+
+    @app.post(f"{API}/admin/employer-merge-candidates/{{candidate_id}}/decision")
+    def admin_employer_merge(
+        body: EmployerMergeIn,
+        session: Owner,
+        candidate_id: Annotated[str, Path(max_length=36)],
+    ) -> dict[str, Any]:
+        """API-ADM-05: merge two employers, or keep them apart."""
+        keep = str(body.keep) if body.keep else None
+        row = services.discovery.resolve_merge(
+            actor(session), candidate_id, body.decision, keep=keep
+        )
+        return {"candidate": jsonable_encoder(row)}
 
     # ----------------------------------------------------- contributions (v2)
 

@@ -182,6 +182,13 @@ CAPABILITIES: tuple[Capability, ...] = (
              "/admin/users/{user_id}/reinstate"),
     ),
     Capability(
+        "admin_dedupe", "Review possible duplicate jobs and employers",
+        Layer.OPERATIONS, BOTH,
+        api=("/admin/dedupe-candidates", "/admin/dedupe-candidates/{candidate_id}/decision",
+             "/admin/dedupe-candidates/{candidate_id}/split", "/admin/employer-merge-candidates",
+             "/admin/employer-merge-candidates/{candidate_id}/decision"),
+    ),
+    Capability(
         "admin_review", "Review employer suggestions and job reports",
         Layer.OPERATIONS, SAAS_ONLY,
         api=("/admin/employer-suggestions", "/admin/employer-suggestions/{suggestion_id}/decision",

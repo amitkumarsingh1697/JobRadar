@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M5.4c — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check`, upgrade/downgrade/upgrade 0023↔0024, docs validator; frontend tsc, lint, vitest (34), build | Pass | |
+| New: `integration/test_dedupe_review.py` | 2 passed (both modes) | |
+| Related: test_editions, test_search, test_api, test_migrations_v2, test_isolation, test_source_runs, test_telegram | 199 passed (both modes) | Full suites run in CI on the PR |
+| Browser (Playwright, SaaS edition over https, operator) | Pass | Six pairs shown side by side; one merge settled the three pairs that involved the merged job; no page errors |
+
 ## M5.4b — 13 Dec 2026
 
 | Test | Result | Notes |
