@@ -2373,9 +2373,15 @@ def resume_eval(
         str, typer.Option("--provider", help="none, or ollama (your local model)")
     ] = "none",
     limit: Annotated[int, typer.Option("--limit", min=1, help="Only the first N resumes")] = 60,
+    dataset: Annotated[
+        str, typer.Option("--set", help="golden (60, written with the reader) or heldout (40)")
+    ] = "golden",
 ) -> None:
-    """Score the resume reader on 60 synthetic resumes, alone and with an AI model.
+    """Score the resume reader on synthetic resumes, alone and with an AI model.
     Only synthetic resumes are read or sent; your own resume is never used."""
+    if dataset not in resume_assist.DATASETS:
+        typer.secho("--set must be golden or heldout", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
     model: resume_assist.LlmProvider | None = None
     if provider == "ollama":
         s = get_settings()
@@ -2394,7 +2400,7 @@ def resume_eval(
         if model is not None:
             typer.echo(f"  {n}/{total}", err=True)
 
-    ev = resume_assist.evaluate(model, limit=limit, progress=tick)
+    ev = resume_assist.evaluate(model, limit=limit, progress=tick, dataset=dataset)
 
     def line(name: str, sc: resume_assist.Score) -> str:
         return (f"{name:<14} skill precision {sc.skill_precision:.3f}  "

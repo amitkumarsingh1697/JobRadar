@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|---|
 | 1 | Telegram Bot API | Bot interface and alerts | both | Telegram user/chat id, message content (job cards) | Implemented (polling); webhook planned | Rate limits; users blocking bot; bot token leak |
 | 2 | Job source providers (Greenhouse, Lever, Ashby, Workable, aggregators, HN) | Job data | both | None (read-only public endpoints) | Implemented | Terms changes; API changes |
-| 3 | Transactional email (e.g. Amazon SES, Postmark, Resend — choose by price, deliverability and data region) | Verification, reset, digests | saas (self-hosted optional SMTP) | Email address, message content | Planned | Deliverability; DPA needed |
+| 3 | Transactional email (Amazon SES, Postmark, Resend, ZeptoMail compared in [HOSTING_AND_EMAIL_COMPARISON.md](../02-architecture/HOSTING_AND_EMAIL_COMPARISON.md); recommended: SES in Mumbai) | Verification, reset, digests | saas (self-hosted optional SMTP) | Email address, message content | Planned | Deliverability; DPA needed |
 | 4 | LLM provider (ADR-V2-011) | Resume extraction assist; optional job requirement extraction | self: local Ollama ($0); saas: hosted API or self-hosted GPU | Redacted resume text (saas) | Ollama implemented; hosted planned | Privacy, cost, availability; DPA + zero retention required |
 | 5 | Licensed job data feeds (optional) | Coverage for employers without permitted APIs | saas | None | Evaluation only | Cost; licence restrictions on display |
 | 6 | ECB euro reference rates | FX snapshots | both (free) | None | Planned | Publication only on working days; limited currency list |

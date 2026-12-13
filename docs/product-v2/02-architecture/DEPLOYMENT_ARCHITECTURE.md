@@ -112,6 +112,8 @@ CI runs the backend suite twice (`JR_MODE=self_hosted` and `saas`), the migratio
 
 Provider and region stay open until V2-4. The comparison is written then, using current prices, and the choice is approved by the owner before anything is provisioned.
 
+The Stage A comparison with current prices is in [HOSTING_AND_EMAIL_COMPARISON.md](HOSTING_AND_EMAIL_COMPARISON.md) (13 Dec 2026; recommendation: AWS Lightsail in Mumbai, with Amazon SES for email, awaiting Amit's pick).
+
 | Criterion | Questions to answer | Evidence |
 |---|---|---|
 | Data protection and regulation | Which law applies to stored resumes (DPDP Act, GDPR)? Transfer mechanisms needed for users outside the region? Counsel view (DEC-11) | Counsel notes; provider DPA |

@@ -1235,3 +1235,14 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Deviations | The rest of the v2 command list (TELEGRAM_BOT_SPECIFICATION §4) follows as later steps; the web app covers it. Telegram messages for a blocked chat wait in the outbox and expire instead of being marked `suppressed` |
 | Tests | `integration/test_official_bot.py::test_alerts_and_commands_reach_only_the_linked_chat` (alerts to the right chat only, sent once, `/top`, `/saved`, blocked chat stops and shows) in both modes |
 | Remaining | Going live needs Amit's picks: bot username, domain (https webhook) |
+
+## 60. Decision reports: hosting, email, domain (EB-045, EB-051, EB-053) and the held-out resume set (M3.5c prep)
+
+| | |
+|---|---|
+| Objective | Prepare Amit's remaining picks without him, with current prices, and make the AI provider check measurable |
+| Implemented | [HOSTING_AND_EMAIL_COMPARISON.md](../product-v2/02-architecture/HOSTING_AND_EMAIL_COMPARISON.md): five hosting options (AWS Lightsail Mumbai, DigitalOcean Bangalore, Supabase + Lightsail, Render, Hetzner Singapore), four email providers, domain and official-bot notes, monthly totals against the ₹5,000 ceiling. Recommendation: Lightsail Mumbai (one 4 GB server ≈ ₹2,430/month, then a managed 2 GB database ≈ ₹4,050), Amazon SES Mumbai (≈ ₹90/month at beta), a second bot for the online version (one bot cannot poll on the Mac and take webhooks online). `infrastructure/resume/heldout.py`: 40 synthetic resumes in other layouts and wording; `jobradar resume eval --set golden\|heldout`; reader alone scores F1 0.879 and finds 43% of jobs on it |
+| Deviations | None. Nothing was signed up for or provisioned |
+| Tests | `unit/test_resume_assist.py` (held-out set fixed and labelled; redacted text only; CLI `--set`) |
+| Remaining | Amit picks hosting, email, domain and bot username (EB-045/051/053) and the AI provider (EB-033); then M3.5c runs the provider on the held-out set |
+

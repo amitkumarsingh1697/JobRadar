@@ -50,8 +50,10 @@ All four meet the minimums in THIRD_PARTY_INTEGRATIONS §2 on privacy, structure
 
 First result (12 Dec 2026, cloud, no provider): the deterministic reader scores **skill F1 1.000 and entry recall 1.000** on the golden set. That set was written alongside the reader, so it cannot show an AI gain; it shows that the reader handles the layouts it covers. Before a provider is switched on, the check also needs a held-out set the reader was never tuned on (other templates and wording, still synthetic), added with the provider adapter in M3.5b.
 
-1. On the Mac with local Ollama ($0): `uv run jobradar resume eval --provider ollama`, to judge the local model in the personal edition.
-2. After sign-up, one run against the chosen provider: about 60 × 7,500 tokens, under $1.
+**Held-out set (M3.5c prep, 13 Dec 2026):** `jobradar resume eval --set heldout` runs 40 more synthetic resumes (24 text, 8 Word, 8 PDF) in `infrastructure/resume/heldout.py`, written after the reader with other layouts (labelled fields, table lines, dates such as "03.2019", "2019/03", "Mar '19", "Since June 2022") and the way people really name skills (S3 and EC2, Python3, Postgres DB, Node, TF modules, REST endpoints). The reader must never be tuned against it. Reader alone, observed in the cloud: **skill precision 1.000, recall 0.785, F1 0.879; jobs found 0.434**. So there is room for a provider to show a gain, mostly in skill recall and in reading job entries from unfamiliar layouts. The switch-on rule below is judged on this set.
+
+1. On the Mac with local Ollama ($0): `uv run jobradar resume eval --provider ollama --set heldout`, to judge the local model in the personal edition.
+2. After sign-up, one run against the chosen provider on both sets: about 100 × 7,500 tokens, under $1.
 
 A provider is switched on only if it improves skill F1 by at least 0.03 without lowering entry recall, on the held-out set.
 

@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Decision reports and held-out resume check (13 Dec 2026)
+
+### Added
+- Report comparing hosting, email and domain options with current prices, for Amit's pick (docs/product-v2/02-architecture/HOSTING_AND_EMAIL_COMPARISON.md).
+- `jobradar resume eval --set heldout`: 40 more synthetic resumes written apart from the reader, so an AI model's gain can actually be measured.
+
 ## M5.5b — Alerts and /top through the official bot (13 Dec 2026)
 
 ### Added
