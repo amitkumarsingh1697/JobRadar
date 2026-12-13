@@ -21,7 +21,7 @@ import json
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -423,11 +423,12 @@ class MatchService:
             currency, period = search.salary_floor_currency, search.salary_floor_period
             if currency and period:
                 floor = m.Floor(search.salary_floor_amount, currency, period,
-                                search.salary_floor_component)  # fmt: skip
+                                search.salary_floor_component,
+                                target=search.salary_target_amount,
+                                flex_pct=search.salary_flex_pct or 0)  # fmt: skip
                 rate = latest_rate(session, currency)
                 if rate is not None and rate.rate > 0:
-                    floor = m.Floor(floor.amount, currency, period, floor.component,
-                                    usd_annual=floor.annual / rate.rate)  # fmt: skip
+                    floor = replace(floor, usd_annual=floor.annual / rate.rate)
         base = m.Wants(places=places, country_regions=regions, floor=floor,
                        prefs_revision=revision or 0)  # fmt: skip
         if search is None:

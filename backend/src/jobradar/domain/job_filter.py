@@ -21,7 +21,14 @@ from jobradar.domain.career import SENIORITY_LEVELS
 ARRANGEMENTS = ("remote", "hybrid", "onsite", "unknown")
 REMOTE_SCOPES = ("worldwide", "countries", "region", "timezone_band", "unknown")
 GEO = ("eligible", "likely_eligible", "unknown")  # "ineligible" is never listed by default
-SALARY_STATUSES = ("meets_floor", "below_floor", "not_disclosed", "not_comparable")
+SALARY_STATUSES = (
+    "meets_target",
+    "meets_floor",
+    "near_floor",
+    "below_floor",
+    "not_disclosed",
+    "not_comparable",
+)
 SENIORITY = (*SENIORITY_LEVELS, "unknown")
 BANDS = ("strong", "good", "partial", "weak")
 LIFECYCLE = ("open_verified", "open_unverified", "stale", "restricted")
@@ -97,7 +104,7 @@ _LISTS: dict[str, tuple[tuple[str, ...] | None, int]] = {
     "arrangement": (ARRANGEMENTS, 4),
     "remote_scope": (REMOTE_SCOPES, 5),
     "geo_eligibility": (GEO, 3),
-    "salary_status": (SALARY_STATUSES, 4),
+    "salary_status": (SALARY_STATUSES, 6),
     "seniority": (SENIORITY, 10),
     "employment_type": (None, 6),
     "employer_id": (None, 20),

@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from datetime import time as dt_time
+from decimal import Decimal
 from html import escape
 from pathlib import Path as FsPath
 from typing import Annotated, Any, Literal
@@ -223,6 +224,21 @@ class ProfilePatchIn(_Body):
     leadership_level: str | None = Field(default=None, max_length=30)
     team_size_managed_max: int | None = Field(default=None, ge=0, le=10000)
     summary: str | None = Field(default=None, max_length=5000)
+
+
+class DetailsIn(_Body):
+    """Personal and application details (JR-P1-05). Types are checked by the service."""
+
+    full_name: str | None = Field(default=None, max_length=120)
+    phone: str | None = Field(default=None, max_length=40)
+    city: str | None = Field(default=None, max_length=120)
+    country_code: str | None = Field(default=None, max_length=2)
+    current_ctc_amount: Decimal | None = Field(default=None, gt=0, lt=Decimal("1e12"))
+    current_ctc_currency: str | None = Field(default=None, max_length=3)
+    current_ctc_period: str | None = Field(default=None, pattern=r"^(year|month)$")
+    notice_period_days: int | None = Field(default=None, ge=0, le=365)
+    notice_negotiable: bool | None = None
+    cover_letter_text: str | None = Field(default=None, max_length=20000)
 
 
 class LinkIn(_Body):
@@ -1934,6 +1950,26 @@ def create_app(services: Services) -> FastAPI:
             raise ApiError(422, "validation_failed", "Nothing to change.")
         profile = services.career.update(actor(session), expected, changes)
         return {"profile": jsonable_encoder(profile)}
+
+    @app.get(f"{API}/career/details")
+    def career_details(session: Owner) -> dict[str, Any]:
+        return {"details": jsonable_encoder(services.profile_details.get())}
+
+    @app.patch(f"{API}/career/details")
+    def career_details_update(body: DetailsIn, session: Owner) -> dict[str, Any]:
+        changes = body.model_dump(exclude_unset=True)
+        if not changes:
+            raise ApiError(422, "validation_failed", "Nothing to change.")
+        details = services.profile_details.update(actor(session), changes)
+        return {"details": jsonable_encoder(details)}
+
+    @app.post(f"{API}/career/details/cover-letter")
+    def career_cover_letter(session: Owner, file: Annotated[UploadFile, File()]) -> dict[str, Any]:
+        data = file.file.read(UPLOAD_MAX + 1)
+        if len(data) > UPLOAD_MAX:
+            raise ApiError(413, "file_too_large", "The file is larger than 5 MB.")
+        details = services.profile_details.cover_letter_from_file(actor(session), data)
+        return {"details": jsonable_encoder(details)}
 
     @app.put(f"{API}/career/profile/links")
     def career_links(

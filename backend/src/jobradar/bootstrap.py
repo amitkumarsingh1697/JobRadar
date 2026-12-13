@@ -48,6 +48,7 @@ from jobradar.application.notifications import NotificationService
 from jobradar.application.plans import PlanService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
+from jobradar.application.profile_details import ProfileDetailsService
 from jobradar.application.resumes import PERSONAL_LIMITS, SAAS_LIMITS, ResumeService
 from jobradar.application.retention import RetentionService
 from jobradar.application.review import ReviewService
@@ -120,6 +121,7 @@ class Services:
     taxonomy: TaxonomyService
     resumes: ResumeService
     career: CareerService
+    profile_details: ProfileDetailsService
     roles: RoleService
     search_prefs: SearchPreferenceService
     matching: MatchService
@@ -384,8 +386,11 @@ def build_services(settings: Settings | None = None) -> Services:
         taxonomy=TaxonomyService(sessions),
         resumes=resumes,
         career=CareerService(sessions, on_change=rescore),
+        profile_details=ProfileDetailsService(sessions),
         roles=RoleService(sessions, on_change=rescore),
-        search_prefs=SearchPreferenceService(sessions, personal=self_hosted, on_change=rescore),
+        search_prefs=SearchPreferenceService(
+            sessions, personal=self_hosted, on_change=rescore, mirror_floor=preferences.set_value
+        ),
         matching=matching,
         search=search,
         feed=FeedService(sessions, search),

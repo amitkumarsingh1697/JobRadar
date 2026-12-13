@@ -43,11 +43,11 @@ function Rows({ children }: { children: React.ReactNode }) {
 function Preferences({ prefs }: { prefs: Prefs | undefined }) {
   return (
     <div className="space-y-5">
-      <Panel title="Compensation">
-        <Rows>
-          <NumberPref prefs={prefs} path="compensation.floor_inr_annual" label="Minimum pay in India" hint="Jobs that publish pay below this score lower." min={1} max={1000} step={1} unit={100_000} suffix="LPA" />
-          <NumberPref prefs={prefs} path="compensation.floor_usd_annual" label="Minimum pay in US dollars" hint="Used for remote jobs paid in USD." min={1000} max={2_000_000} step={1000} suffix="USD / yr" />
-        </Rows>
+      <Panel title="Compensation" bodyClassName="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+        <p className="text-muted">Your minimum and preferred salary, currency, pay period and flexibility are set in one place: Profile → Expected salary.</p>
+        <Link to="/profile#expected-salary" className="font-medium text-accent hover:underline">
+          Open Expected salary
+        </Link>
       </Panel>
       <Panel title="Experience">
         <Rows>

@@ -45,7 +45,11 @@ EMPLOYMENT_TYPES = ("full_time", "part_time", "contract", "internship", "tempora
 SEARCH_FIELDS = ("remote_mode", "excluded_locations", "timezone_window", "salary_floor_amount",
                  "salary_floor_currency", "salary_floor_period", "salary_floor_component",
                  "include_undisclosed_salary", "employment_types", "min_relevance",
-                 "freshness_max_days")  # fmt: skip
+                 "freshness_max_days", "salary_target_amount", "salary_flex_pct",
+                 "salary_negotiable")  # fmt: skip
+# The v1 preferences keep their own yearly floors (used when JR_MATCH_SOURCE=v1). An
+# annual floor in INR or USD is copied there, so one setting drives both engines.
+V1_FLOORS = {"INR": "compensation.floor_inr_annual", "USD": "compensation.floor_usd_annual"}
 LOCATION_FIELDS = ("country_code", "city", "priority", "enabled", "arrangements",
                    "willing_to_relocate", "needs_sponsorship", "work_authorized")  # fmt: skip
 
@@ -64,8 +68,10 @@ class SearchPreferenceService:
         *,
         personal: bool,
         on_change: Callable[[Session], None] | None = None,
+        mirror_floor: Callable[[Actor, str, str], Any] | None = None,
     ) -> None:
         self._sessions = sessions
+        self._mirror_floor = mirror_floor  # PreferenceService.set_value, for the v1 floor
         self._personal = personal  # the employer registry's statuses are the owner's own
         self._on_change = on_change  # queues a rescore in the same transaction (M3.4c)
 
@@ -145,11 +151,24 @@ class SearchPreferenceService:
                 raise ValidationFailedError(
                     "A salary floor needs an amount, a currency and a period (or none of them)."
                 )
+            if row.salary_target_amount is not None:
+                if row.salary_floor_amount is None:
+                    raise ValidationFailedError("Set a minimum salary before a preferred one.")
+                if row.salary_target_amount < row.salary_floor_amount:
+                    raise ValidationFailedError(
+                        "The preferred salary can't be below the minimum salary."
+                    )
             session.flush()
             self._changed(session)
             audit.record(session, actor, "preferences.search", "user", str(uid),
                          fields=sorted(clean))  # fmt: skip
-            return {f: _plain(getattr(row, f)) for f in SEARCH_FIELDS}
+            out = {f: _plain(getattr(row, f)) for f in SEARCH_FIELDS}
+        if self._mirror_floor is not None and {"salary_floor_amount", "salary_floor_currency",
+                                               "salary_floor_period"} & set(clean):  # fmt: skip
+            path = V1_FLOORS.get(out["salary_floor_currency"] or "")
+            if path and out["salary_floor_period"] == "year" and out["salary_floor_amount"]:
+                self._mirror_floor(actor, path, str(out["salary_floor_amount"]))
+        return out
 
     # --------------------------------------------------------------- employers
 
@@ -409,8 +428,16 @@ def _search(changes: dict[str, Any]) -> dict[str, Any]:
             out[name] = list(dict.fromkeys(i for i in items if i))
         elif name == "timezone_window":
             out[name] = _window(value)
-        elif name == "salary_floor_amount":
-            out[name] = _amount(value)
+        elif name in ("salary_floor_amount", "salary_target_amount"):
+            out[name] = _amount(value, name)
+        elif name == "salary_flex_pct":
+            if value is not None and (
+                not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 50
+            ):
+                raise ValidationFailedError("salary_flex_pct must be a whole number 0–50.")
+            out[name] = value
+        elif name == "salary_negotiable":
+            out[name] = None if value is None else _bool(name, value)
         elif name == "salary_floor_currency":
             if value is not None and (not isinstance(value, str) or len(value) != 3
                                       or not value.isalpha()):  # fmt: skip
@@ -432,15 +459,17 @@ def _search(changes: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _amount(value: Any) -> Decimal | None:
+def _amount(value: Any, name: str = "salary_floor_amount") -> Decimal | None:
     if value is None:
         return None
+    if isinstance(value, bool):
+        raise ValidationFailedError(f"{name} must be a number.")
     try:
         amount = Decimal(str(value))
     except InvalidOperation:
-        raise ValidationFailedError("salary_floor_amount must be a number.") from None
+        raise ValidationFailedError(f"{name} must be a number.") from None
     if not amount.is_finite() or amount <= 0 or amount >= Decimal("1e12"):
-        raise ValidationFailedError("salary_floor_amount must be above 0.")
+        raise ValidationFailedError(f"{name} must be above 0.")
     return amount.quantize(Decimal("0.01"))
 
 

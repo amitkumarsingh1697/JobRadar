@@ -57,6 +57,11 @@ DEPTH_CATEGORIES = frozenset({"architecture", "practice"})
 LEADERSHIP_SKILL_CATEGORIES = frozenset({"leadership", "engineering_management"})
 PREF_WEIGHTS = {"location": 0.40, "arrangement": 0.25, "salary": 0.25, "employer": 0.10}
 PRIORITY_FIT = {1: 100.0, 2: 75.0, 3: 50.0}
+# Preference-fit points for salary. Meeting the minimum is full marks unless a preferred
+# amount is set; then only the preferred amount is.
+SALARY_FIT = {"meets_target": 100.0, "meets_floor": 100.0, "near_floor": 50.0,
+              "below_floor": 20.0}  # fmt: skip
+MEETS_FLOOR_WITH_TARGET = 85.0
 RELEVANCE_SHARE = 0.75
 
 # Seniority as a position on one scale, so distance works across ladders.
@@ -130,10 +135,26 @@ class Floor:
     period: str
     component: str = "base"
     usd_annual: Decimal | None = None  # the floor in USD a year, when a rate is known
+    target: Decimal | None = None  # the preferred amount, same currency and period
+    flex_pct: int = 0  # how far below the floor still counts as "near" (JR-P1-06)
 
     @property
     def annual(self) -> Decimal:
         return self.amount * _PERIOD_PER_YEAR[self.period]
+
+    @property
+    def target_annual(self) -> Decimal | None:
+        return None if self.target is None else self.target * _PERIOD_PER_YEAR[self.period]
+
+    @property
+    def near_annual(self) -> Decimal:
+        """The lowest yearly amount still within the user's stated flexibility."""
+        return self.annual * (Decimal(100) - Decimal(self.flex_pct)) / Decimal(100)
+
+    def _usd(self, annual: Decimal) -> Decimal | None:
+        if self.usd_annual is None or not self.annual:
+            return None
+        return self.usd_annual * annual / self.annual
 
 
 @dataclass(frozen=True, slots=True)
@@ -673,6 +694,13 @@ def _leadership(t: tax.Taxonomy, c: Candidate, p: Posting, reasons: list[Reason]
 
 
 def _salary_status(floor: Floor | None, pay: tuple[Pay, ...]) -> str | None:
+    """How disclosed pay compares with the user's expectation (JR-P1-06).
+
+    ``meets_target`` (at or above the preferred amount), ``meets_floor``, ``near_floor``
+    (below the minimum but within the stated flexibility), ``below_floor``,
+    ``not_disclosed`` or ``not_comparable``. A posting without a currency or a pay
+    period is never compared, and the currency is never taken from the location.
+    """
     if floor is None:
         return None
     disclosed = [x for x in pay if x.disclosure == "employer_disclosed"]
@@ -682,7 +710,7 @@ def _salary_status(floor: Floor | None, pay: tuple[Pay, ...]) -> str | None:
     rows = [x for x in disclosed if x.component in wanted]
     if not rows:
         return "not_comparable"  # only a different component
-    comparable: list[bool] = []
+    tops: list[tuple[Decimal, bool]] = []  # (annual top, in USD)
     for x in rows:
         if x.currency is None or x.period == "unknown":
             continue
@@ -690,12 +718,26 @@ def _salary_status(floor: Floor | None, pay: tuple[Pay, ...]) -> str | None:
         if top is None:
             continue
         if x.currency == floor.currency:
-            comparable.append(top >= floor.annual)
+            tops.append((top, False))
         elif x.usd_annual_max is not None and floor.usd_annual is not None:
-            comparable.append(x.usd_annual_max >= floor.usd_annual)
-    if not comparable:
+            tops.append((x.usd_annual_max, True))
+    if not tops:
         return "not_comparable"
-    return "meets_floor" if any(comparable) else "below_floor"
+
+    def reaches(limit: Decimal | None) -> bool:
+        for top, usd in tops:
+            bound = floor._usd(limit) if usd and limit is not None else limit
+            if bound is not None and top >= bound:
+                return True
+        return False
+
+    if floor.target_annual is not None and reaches(floor.target_annual):
+        return "meets_target"
+    if reaches(floor.annual):
+        return "meets_floor"
+    if floor.flex_pct and reaches(floor.near_annual):
+        return "near_floor"
+    return "below_floor"
 
 
 def _preference_fit(w: Wants, p: Posting, rules: dict[str, str], salary: str | None) -> float:
@@ -725,7 +767,10 @@ def _preference_fit(w: Wants, p: Posting, rules: dict[str, str], salary: str | N
         arrangement = 70.0
     else:
         arrangement = 20.0
-    pay = {"meets_floor": 100.0, "below_floor": 20.0}.get(salary or "", 60.0)
+    # Salary moves only this preference part; it never makes a job ineligible.
+    pay = SALARY_FIT.get(salary or "", 60.0)
+    if salary == "meets_floor" and w.floor is not None and w.floor.target is not None:
+        pay = MEETS_FLOOR_WITH_TARGET
     if salary == "not_disclosed" and not w.include_undisclosed_salary:
         pay = 20.0
     employer = 100.0 if p.employer_id and p.employer_id in w.followed else 60.0
@@ -773,8 +818,10 @@ TEMPLATES: dict[str, str] = {
     "eligibility.exclusion.location": "The job is in {place}, which you excluded",
     "eligibility.lifecycle.ended": "The posting is no longer open ({status})",
     "eligibility.freshness.old": "First seen more than {days} days ago",
-    "salary.meets_floor": "Meets your salary expectation",
-    "salary.below_floor": "Below your salary expectation",
+    "salary.meets_target": "Meets your preferred salary",
+    "salary.meets_floor": "Meets your minimum salary",
+    "salary.near_floor": "Just below your minimum, within the flexibility you set",
+    "salary.below_floor": "Below your minimum salary",
     "salary.not_disclosed": "Salary not disclosed",
     "salary.not_comparable": "Salary not comparable with your floor",
     "salary.no_floor": "You have not set a salary floor",

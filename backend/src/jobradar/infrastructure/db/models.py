@@ -981,7 +981,8 @@ class JobMatch(Base):
         CheckConstraint("confidence IN ('high','medium','low')", name="confidence"),
         CheckConstraint("user_state IN ('new','seen','dismissed','saved')", name="user_state"),
         CheckConstraint(
-            "salary_status IN ('meets_floor','below_floor','not_disclosed','not_comparable')",
+            "salary_status IN ('meets_target','meets_floor','near_floor','below_floor',"
+            "'not_disclosed','not_comparable')",
             name="salary_status",
         ),
         Index("ix_job_match_feed", "user_id", "eligibility", text("rank_score DESC")),
@@ -2298,10 +2299,36 @@ class CandidateProfile(Base):
     links: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
+    # Personal and application details (0027, JR-P1-05). Private: owner-only API, never
+    # sent to an AI model, never filled into forms by Apply Assist (CTC and notice).
+    phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    country_code: Mapped[str | None] = mapped_column(CHAR(2), nullable=True)
+    current_ctc_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    current_ctc_currency: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
+    current_ctc_period: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notice_period_days: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    notice_negotiable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    cover_letter_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cover_letter_updated_at: Mapped[datetime | None] = _ts(nullable=True)
+    # Set once the contact details were copied from the approved profile file.
+    details_imported_at: Mapped[datetime | None] = _ts(nullable=True)
     __table_args__ = (
         CheckConstraint(
             "jsonb_typeof(links) = 'array' AND jsonb_array_length(links) <= 10",
             name="links_array",
+        ),
+        CheckConstraint(
+            "current_ctc_period IS NULL OR current_ctc_period IN ('year','month')",
+            name="ctc_period",
+        ),
+        CheckConstraint(
+            "notice_period_days IS NULL OR notice_period_days BETWEEN 0 AND 365",
+            name="notice_period",
+        ),
+        CheckConstraint(
+            "cover_letter_text IS NULL OR length(cover_letter_text) <= 20000",
+            name="cover_letter_length",
         ),
     )
 
@@ -2511,7 +2538,17 @@ class UserSearchPreference(Base):
     )
     min_relevance: Mapped[int] = mapped_column(SmallInteger, server_default="50")
     freshness_max_days: Mapped[int] = mapped_column(SmallInteger, server_default="30")
+    # Expected salary (0027, JR-P1-06): a preferred amount in the floor's currency and
+    # period, and how far below the floor a job may sit before it counts as "below".
+    salary_target_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    salary_flex_pct: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    salary_negotiable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        CheckConstraint(
+            "salary_flex_pct IS NULL OR salary_flex_pct BETWEEN 0 AND 50", name="salary_flex_pct"
+        ),
+    )
 
 
 class UserEmployerPreference(Base):
