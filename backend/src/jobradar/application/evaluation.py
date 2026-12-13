@@ -93,8 +93,13 @@ def evaluate(
     prefs: PreferencesView,
     kinds: Mapping[str, str],
     now: datetime,
+    *,
+    mirror_match: bool = True,
 ) -> str:
-    """Evaluate one job and store the results. Returns the eligibility value."""
+    """Evaluate one job and store the results. Returns the eligibility value.
+
+    ``mirror_match``: copy the result into the user's ``job_match`` (what the lists show).
+    Off once the new matching is shown (M3.4d, ``JR_MATCH_SOURCE=new``)."""
     p = prefs.prefs
     salary = job.salary or {}
     facts = JobFacts(
@@ -209,6 +214,8 @@ def evaluate(
     }
     job.priority = Decimal(str(pri.priority))
     job.current_score_id = score_id
+    if not mirror_match:
+        return filt.eligibility.value
     _write_match(
         session,
         job,
@@ -271,9 +278,16 @@ def _dec(value: Any) -> Decimal | None:
 
 
 class EvaluationService:
-    def __init__(self, sessions: sessionmaker[Session], source_kinds: Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        source_kinds: Mapping[str, str],
+        *,
+        mirror_match: bool = True,
+    ) -> None:
         self._sessions = sessions
         self._kinds = dict(source_kinds)
+        self._mirror = mirror_match
 
     @property
     def source_kinds(self) -> dict[str, str]:
@@ -296,7 +310,8 @@ class EvaluationService:
                     .where(Job.id.in_(chunk))
                 )
                 for job, status in rows:
-                    value = evaluate(session, job, status, prefs, self._kinds, now)
+                    value = evaluate(session, job, status, prefs, self._kinds, now,
+                                     mirror_match=self._mirror)  # fmt: skip
                     counts[value] = counts.get(value, 0) + 1
         return counts
 

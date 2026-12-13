@@ -5,6 +5,13 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.4d — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy | Pass | |
+| integration test_matching (one new), test_job_match_lifecycle, test_search | 25 passed in each mode | Full suites run in CI on the PR |
+
 ## M3.4h — 13 Dec 2026
 
 | Test | Result | Notes |

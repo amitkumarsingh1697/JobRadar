@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.4d — Jobs ranked by the new matching (13 Dec 2026)
+
+### Changed
+- Jobs lists, filters and match bands now use the new per-user matching. Saved, seen and dismissed jobs stay as they were. The old scoring can be brought back with one setting.
+
 ## M3.4h — Fairer match bands (13 Dec 2026)
 
 ### Changed

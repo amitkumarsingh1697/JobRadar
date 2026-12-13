@@ -28,6 +28,13 @@ from tests.integration.test_api import svc as api_svc  # noqa: F401 (fixture)
 pytestmark = pytest.mark.integration
 
 
+@pytest.fixture(autouse=True)
+def v1_matches(api_svc: Services, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """These tests cover the v1 mirror into ``job_match`` (``JR_MATCH_SOURCE=v1``, the
+    way back from M3.4d); the new matching's own writes are in test_matching."""
+    monkeypatch.setattr(api_svc.evaluation, "_mirror", True)
+
+
 def _events(sessions: sessionmaker[Session], job: str) -> list[tuple[str, str | None, str | None]]:
     with sessions() as s:
         rows = s.execute(

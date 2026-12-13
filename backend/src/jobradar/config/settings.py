@@ -11,6 +11,7 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -69,6 +70,11 @@ class Settings(BaseSettings):
         default=None,
         description="Fetch ECB reference rates every working day (free, public). "
         "Unset: on in SaaS, off in the personal edition (`jobradar fx refresh` on demand).",
+    )
+    match_source: Literal["new", "v1"] = Field(
+        default="new",
+        description="What job lists rank by: the per-user matching (new, since M3.4d) or the "
+        "v1 scores (v1, the way back; then run `jobradar jobs reevaluate`).",
     )
     llm_base_url: str = Field(
         default="http://localhost:11434",
