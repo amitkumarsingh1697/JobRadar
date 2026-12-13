@@ -89,6 +89,7 @@ _STATUS_FOR = {
     "not_authenticated": 401,
     "forbidden": 403,
     "csrf_failed": 403,
+    "reauth_required": 403,
     "not_found": 404,
     "not_available_in_mode": 404,
     "conflict": 409,
@@ -161,6 +162,10 @@ class EmailTokenIn(_Body):
 
 class ResetIn(_Body):
     token: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class DeleteAccountIn(_Body):
     password: str = Field(min_length=1, max_length=256)
 
 
@@ -379,6 +384,8 @@ def _user(user: Any) -> dict[str, Any]:
         "email": user.email,
         "email_verified": user.email_verified_at is not None,
         "status": user.status,
+        # set while a deletion is pending (API-AUTH-21: it can still be cancelled)
+        "deletion_requested_at": user.deleted_at if user.status == "deletion_requested" else None,
         "display_name": user.display_name,
         "timezone": user.timezone,
         "country_code": user.country_code,
@@ -735,6 +742,53 @@ def create_app(services: Services) -> FastAPI:
             user_agent=request.headers.get("user-agent"),
         )
         return {"consent": jsonable_encoder(state)}
+
+    # ------------------------------------------------- your data (M5.1)
+
+    @app.get(f"{API}/me/exports")
+    def my_exports(session: Owner) -> dict[str, Any]:
+        return {"items": jsonable_encoder(services.account_data.list_exports())}
+
+    @app.post(f"{API}/me/export", status_code=201)
+    def request_export(session: Owner) -> dict[str, Any]:
+        """API-AUTH-17: build an archive of everything you own (one an hour)."""
+        view = services.account_data.request_export(actor(session))
+        return {"export": jsonable_encoder(view)}
+
+    @app.get(f"{API}/me/export/{{export_id}}/download")
+    def download_export(session: Owner, export_id: Annotated[str, Path(max_length=36)]) -> Response:
+        """API-AUTH-19: the archive, once, within 7 days (410 afterwards)."""
+        name, data = services.account_data.download(actor(session), export_id)
+        return Response(
+            data,
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}"',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.delete(f"{API}/me", status_code=202)
+    def delete_me(body: DeleteAccountIn, request: Request, session: Owner) -> dict[str, Any]:
+        """API-AUTH-20: SaaS only; the account goes after a 14-day grace period."""
+        if not saas:
+            raise ApiError(
+                404,
+                "not_available_in_mode",
+                "A personal install has no account to delete. Use `jobradar purge` instead.",
+            )
+        when = accounts.request_deletion(
+            _uid(session), body.password, keep_session=session.id, client=client_of(request)
+        )
+        return {"deletion_requested": True, "purge_after": when}
+
+    @app.post(f"{API}/me/deletion/cancel")
+    def cancel_delete_me(session: Owner) -> dict[str, Any]:
+        """API-AUTH-21: keep the account during the grace period."""
+        if not saas:
+            raise ApiError(404, "not_available_in_mode", "Not available in this edition.")
+        accounts.cancel_deletion(_uid(session))
+        return {"deletion_requested": False}
 
     @app.delete(f"{API}/me/sessions/{{session_id}}")
     def revoke_my_session(

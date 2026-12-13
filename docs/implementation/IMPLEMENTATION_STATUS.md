@@ -13,7 +13,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15), M2.4a (§16) and M2.4b (§17) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | In progress: plan §22; M3.1 role taxonomy and job classification (§23, Mac at 0017c), M3.1b tuning (§24, deployed), M3.2a resume reading (§25) |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
-| M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | Not started |
+| M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | In progress (M5.1 export and deletion) |
 | M6 | V2-6 | Public beta readiness → R3, Gate 6 | Not started |
 
 ## 2. Milestone map
@@ -1097,4 +1097,19 @@ M3.4 is split so each step can be checked before the next (plan; EB-036):
 | API changes | Additive |
 | Tests | `unit/test_career.py::test_clean_links`, `integration/test_career.py::test_profile_links`, migrations head updated; `ProfilePage.test.ts` (linkHref); browser check |
 | Remaining | M4 gate review; Mac upgrade 0018e → 0019a needs Amit's go |
+
+## 49. M5 plan and M5.1 — Export your data, delete your account (migration 0020)
+
+M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5.2** notifications inbox and delivery outbox, quiet hours and caps (0021); **M5.3** saved-search digests and alerts; **M5.4** admin console screens SCR-25..28 and dead-task handling; **M5.5** official bot wiring (needs Amit: bot username, email provider and domain, EB-045). The plan's saas_accounts (0021) and contract (0022) migrations shift by one.
+
+| | |
+|---|---|
+| Objective | Self-service access and erasure (PRIVACY_AND_CONSENT "Access / portability" and "Erasure") |
+| Backlog / requirements | EB-055, API-AUTH-17..21, PRD-PRIV |
+| Implemented | Migration **0020** `data_export` (user-owned, RLS). `application/account_data.py`: `request_export` builds a ZIP (account.json, consents.json, `data/<table>.json` for every user-owned table read through `mine`, original resumes, README) with secret columns dropped by name (password, hash, token, secret, ciphertext, nonce, key id, fingerprint) and every binary column dropped; file mode 0600 under `data/exports`; one an hour (429); download once within 7 days, then 410 and the file is removed. `AccountService.request_deletion` (password re-entry, 403 `reauth_required` and rate-limited; admins refused with 409; other sessions end; email notice), `cancel_deletion` (409 when none pending), `purge_due` after 14 days. `purge_user` deletes resume files and every user-owned row under the user's own scope, plus sessions, sign-in methods and email tokens, and keeps an anonymous tombstone (`deleted+<id>@deleted.invalid`, status `deleted`) so audit history still resolves. Worker task `maintenance.account_upkeep` once a day: expires old exports (both editions) and erases accounts past the grace period (SaaS). Routes: `GET /me/exports`, `POST /me/export`, `GET /me/export/{id}/download`, `DELETE /me`, `POST /me/deletion/cancel`. Settings → Account: "Your data" panel (export, list, download) and, in SaaS, "Delete account" with a password dialog, a pending notice and "Keep my account" |
+| Deviations | (1) API-AUTH-18 (status of one export) is served as a list, `GET /me/exports`, because the archive is built at once (seconds for one user) rather than queued. (2) API-AUTH-20 is SaaS only: the personal edition has one owner, and deleting it would delete the installation (`DELETE /me` answers 404 `not_available_in_mode`; the owner can still export). (3) The consent log is kept after erasure, tied to the anonymous tombstone, as the record of what was agreed |
+| Database changes | 0020, additive; downgrade drops the table |
+| API changes | Additive |
+| Tests | `integration/test_account_data.py` (6: export contents and no secrets, once-only download, hourly limit, cross-tenant 404, expiry, personal edition, deletion password/cancel, erasure after the grace period leaves the other user intact, worker task once a day); migrations head 0020; `account.test.ts` (file size, grace date); browser check |
+| Remaining | Mac upgrade (0018e → 0020 in one step) needs Amit's go |
 

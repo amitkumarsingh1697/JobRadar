@@ -12,10 +12,12 @@ from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
+from jobradar.application.account_data import AccountDataService
 from jobradar.application.accounts import AccountService
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.apply_assist import ApplyAssistService
@@ -113,6 +115,7 @@ class Services:
     search: SearchService
     feed: FeedService
     review: ReviewService
+    account_data: AccountDataService
     fx: FxService
     retention: RetentionService
     apply_assist: ApplyAssistService
@@ -270,6 +273,18 @@ def build_services(settings: Settings | None = None) -> Services:
     shadow = ShadowService(sessions, settings.data_dir)
     matching = MatchService(sessions, settings.data_dir)
     search = SearchService(sessions)
+    resumes = ResumeService(
+        sessions,
+        settings.data_dir,
+        data_key,
+        limits=PERSONAL_LIMITS if self_hosted else SAAS_LIMITS,
+    )
+    account_data = AccountDataService(sessions, settings.data_dir, resumes)
+
+    def account_upkeep() -> dict[str, Any]:
+        erased = [] if self_hosted else accounts.purge_due(account_data.purge_user)
+        return {"exports_expired": account_data.expire(), "accounts_erased": len(erased)}
+
     rescore = matching.request_rescore_in
     fx_daily = settings.fx_daily if settings.fx_daily is not None else not self_hosted
     fx = FxService(sessions, fetch_ecb=lambda: _fetch_text(fetcher, ECB_DAILY_URL))
@@ -315,6 +330,7 @@ def build_services(settings: Settings | None = None) -> Services:
             compensation=compensation,
             shadow=shadow,
             matching=matching,
+            account_upkeep=account_upkeep,
         ),
         telegram=telegram,
         notifications=notifications,
@@ -331,18 +347,14 @@ def build_services(settings: Settings | None = None) -> Services:
         compensation=compensation,
         geo=GeoService(sessions),
         taxonomy=TaxonomyService(sessions),
-        resumes=ResumeService(
-            sessions,
-            settings.data_dir,
-            data_key,
-            limits=PERSONAL_LIMITS if self_hosted else SAAS_LIMITS,
-        ),
+        resumes=resumes,
         career=CareerService(sessions, on_change=rescore),
         roles=RoleService(sessions, on_change=rescore),
         search_prefs=SearchPreferenceService(sessions, personal=self_hosted, on_change=rescore),
         matching=matching,
         search=search,
         feed=FeedService(sessions, search),
+        account_data=account_data,
         review=ReviewService(
             sessions, personal=self_hosted, unclear_jobs=lambda: runs.job_counts().review
         ),

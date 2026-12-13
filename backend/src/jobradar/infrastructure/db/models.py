@@ -63,6 +63,7 @@ ACTIVE_RUN_STATES = "('queued','running','cancelling')"
 USER_OWNED: frozenset[str] = frozenset(
     {
         "saved_search",
+        "data_export",
         "preference_revision",
         "profile_revision",
         "claim",
@@ -2550,4 +2551,24 @@ class SavedSearch(Base):
         Index(
             "ux_saved_search_default", "user_id", unique=True, postgresql_where=text("is_default")
         ),
+    )
+
+
+class DataExport(Base):
+    """A personal data export (API-AUTH-17..19; 0020): built on request, downloaded
+    once within 7 days, then its file is removed."""
+
+    __tablename__ = "data_export"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(String(12), default="ready", server_default="ready")
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    expires_at: Mapped[datetime] = _ts()
+    downloaded_at: Mapped[datetime | None] = _ts(nullable=True)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    tables: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    __table_args__ = (
+        CheckConstraint("status IN ('ready','downloaded','expired','failed')", name="status"),
+        Index("ix_data_export_user_id_created_at", "user_id", "created_at"),
     )

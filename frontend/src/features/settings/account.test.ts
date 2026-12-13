@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { passwordProblem } from "@/features/auth/AuthFrame";
-import { deviceName } from "./Account";
+import { addDays, deviceName, fileSize } from "./Account";
 
 describe("deviceName", () => {
   it("names common browsers and systems", () => {
@@ -20,5 +20,17 @@ describe("passwordProblem", () => {
     expect(passwordProblem("x".repeat(129))).toMatch(/128/);
     expect(passwordProblem("asha@example.com", "Asha@Example.com")).toMatch(/differ/);
     expect(passwordProblem("violet-harbor-71-quietly")).toBeNull();
+  });
+});
+
+describe("your data helpers", () => {
+  it("sizes files plainly", () => {
+    expect(fileSize(null)).toBe("—");
+    expect(fileSize(512)).toBe("512 B");
+    expect(fileSize(20_480)).toBe("20 KB");
+    expect(fileSize(3 * 1024 * 1024)).toBe("3.0 MB");
+  });
+  it("adds the grace period in days", () => {
+    expect(addDays("2026-12-13T00:00:00.000Z", 14)).toBe("2026-12-27T00:00:00.000Z");
   });
 });

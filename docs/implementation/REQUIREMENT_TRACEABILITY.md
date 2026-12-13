@@ -64,7 +64,7 @@ Statuses: **Not Started**, **In Progress**, **Implemented** (code merged, tests 
 | EB-052 | M5 (V2-5) | Free `beta` plan with uniform fair-use limits; no checkout | DEC-07, PRD-BILL-006 | Not Started | — | — |
 | EB-053 | M5 (V2-5) | Transactional email (verification, digests) | PRD-NOTIF-* | Blocked | — | Needs Amit's approval (Approval (if paid; free tier first)) |
 | EB-054 | M5 (V2-5) | Digests, instant alerts, dedupe | PRD-NOTIF-*, PRD-SCHED-* | Not Started | — | — |
-| EB-055 | M5 (V2-5) | Admin console, export, deletion | PRD-ADMIN-*, PRD-ACCT-002..003 | Not Started | — | — |
+| EB-055 | M5 (V2-5) | Admin console, export, deletion | PRD-ADMIN-*, PRD-ACCT-002..003 | In Progress | M5.1: export (API-AUTH-17..19) and deletion with 14-day grace (API-AUTH-20..21, SaaS), migration 0020, Settings → Account panels. Admin console in M5.4 | `integration/test_account_data.py` (6); browser check |
 | EB-056 | M5 (V2-5) | Enable sources for invited users only after counsel review (G4-7) | DEC-11.3–11.4 | Blocked | — | Needs Amit's approval (Approval) |
 | EB-060 | M6 (V2-6) | Landing site with JobRadar brand from configuration | PRD-UX-001, DEC-05.1 | Not Started | — | — |
 | EB-061 | M6 (V2-6) | Move to Stage B sizing if the load requires it | DEC-06.5 | Blocked | — | Needs Amit's approval (Approval) |

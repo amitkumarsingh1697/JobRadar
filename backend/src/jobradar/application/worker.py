@@ -56,6 +56,7 @@ MAX_CALLBACKS = 200
 FX_TASK = "maintenance.fx_fetch"
 FX_AFTER_UTC = (15, 30)  # ECB reference rates appear around 16:00 CET
 SHADOW_TASK = "maintenance.shadow_compare"
+ACCOUNT_TASK = "maintenance.account_upkeep"  # expire data exports, erase accounts past grace
 SHADOW_AFTER_UTC = 3  # after the 02:30 IST (21:00 UTC) backup and the night's runs
 # The web page and Telegram know four states; the queue has seven.
 _VIEW_STATUS = {
@@ -112,7 +113,11 @@ class Worker:
         compensation: CompensationService | None = None,
         shadow: ShadowService | None = None,
         matching: MatchService | None = None,
+        account_upkeep: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
+        # M5.1: once a day, expire 7-day exports and erase accounts past their grace period.
+        self._account_upkeep = account_upkeep
+        self._account_day: str | None = None
         # M3.4c: per-user matching runs as tasks on its own lane, beside v1 scoring.
         self._matching = matching
         # M2.5c: one v1/v2 open-set comparison a day, appended for the week-long watch.
@@ -172,6 +177,7 @@ class Worker:
             PROCESS: _Handler("process", "process", 1, self._run_process),
             FX_TASK: _Handler("maintenance", "upkeep", 3, self._run_fx),
             SHADOW_TASK: _Handler("maintenance", "upkeep", 1, self._run_shadow),
+            ACCOUNT_TASK: _Handler("maintenance", "upkeep", 3, self._run_account_upkeep),
             MATCH_RESCORE: _Handler("match", "match", 3, self._run_rescore),
             MATCH_JOBS: _Handler("match", "match", 3, self._run_match_jobs),
         }
@@ -227,6 +233,7 @@ class Worker:
         started += self._dispatch("collect")  # operator refreshes queued since the last tick
         started += self._queue_fx(datetime.now(UTC))
         started += self._queue_shadow(datetime.now(UTC))
+        started += self._queue_account_upkeep(datetime.now(UTC))
         for due in self._schedules.claim_due():
             started += self._fire(due)
         if self._ingestion is not None and self._collect_due:
@@ -396,6 +403,29 @@ class Worker:
             log.warning("worker.shadow_schedule_failed", error=_safe(exc))
             return 0
         return self._dispatch("upkeep")
+
+    def _queue_account_upkeep(self, now: datetime) -> int:
+        """Queue today's account upkeep once (any hour; it is idempotent)."""
+        if self._account_upkeep is None:
+            return 0
+        day = now.date().isoformat()
+        if self._account_day == day:
+            return 0
+        key = f"account-upkeep:{day}"
+        try:
+            if not self._queue.seen(key):
+                self._queue.enqueue("maintenance", ACCOUNT_TASK, {}, idempotency_key=key,
+                                    max_attempts=3)  # fmt: skip
+            self._account_day = day
+        except Exception as exc:
+            log.warning("worker.account_upkeep_schedule_failed", error=_safe(exc))
+            return 0
+        return self._dispatch("upkeep")
+
+    def _run_account_upkeep(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._account_upkeep is None:
+            raise NotFoundError("account upkeep is not available in this process")
+        return self._account_upkeep()
 
     def _run_shadow(self, actor: Actor, payload: dict[str, Any]) -> dict[str, Any]:
         if self._shadow is None:
