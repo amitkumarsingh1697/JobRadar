@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Profile: edit every section (13 Dec 2026)
+
+### Added
+- Profile → Experience, Education, Certifications and Projects now each have an Add button and an edit (pencil) button on every entry, as well as remove. Months can be typed as 2020-03, 03/2020 or Mar 2020. What you add or edit is marked "You entered".
+
 ## Decision reports and held-out resume check (13 Dec 2026)
 
 ### Added

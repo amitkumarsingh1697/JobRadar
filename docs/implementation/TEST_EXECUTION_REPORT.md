@@ -5,6 +5,13 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## Profile section editing — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| tsc -b, eslint, vitest | Pass, 46 tests | New: entry form round trip, required names, https-only links, current job clears the end, date order, education years, month parsing |
+| Browser check (SaaS, Chromium) | Pass, no page errors | Added a certification (http link refused, https accepted), added and edited a project, added a job with "Mar 2014" and "06/2016" (shown as Mar 2014 – Jun 2016) |
+
 ## M3.5c prep and hosting report — 13 Dec 2026
 
 | Test | Result | Notes |
