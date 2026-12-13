@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Download, ExternalLink, FileText, Link2, Plus, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
+import { CheckCircle2, Download, ExternalLink, FileText, Link2, Pencil, Plus, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -385,21 +385,236 @@ function entryText(section: string, e: Record<string, unknown>): { title: string
   return { title: s("name"), sub: s("description").slice(0, 140) };
 }
 
+type FieldKind = "text" | "long" | "month" | "date" | "year" | "url" | "check";
+interface FieldSpec {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  max?: number;
+  placeholder?: string;
+}
+
+/** The fields a person can edit per section; same names and limits as the API (SECTION_FIELDS). */
+export const ENTRY_FIELDS: Record<string, FieldSpec[]> = {
+  experience: [
+    { key: "title", label: "Job title", kind: "text", max: 200, placeholder: "e.g. Senior Software Engineer" },
+    { key: "employer_name", label: "Employer", kind: "text", max: 200 },
+    { key: "start_month", label: "Start", kind: "month" },
+    { key: "end_month", label: "End", kind: "month" },
+    { key: "is_current", label: "I work here now", kind: "check" },
+    { key: "location", label: "Location", kind: "text", max: 120 },
+    { key: "description", label: "What you did", kind: "long", max: 5000 },
+  ],
+  education: [
+    { key: "degree", label: "Degree", kind: "text", max: 120, placeholder: "e.g. B.Tech" },
+    { key: "field", label: "Field of study", kind: "text", max: 120 },
+    { key: "institution", label: "Institution", kind: "text", max: 200 },
+    { key: "start_year", label: "Start year", kind: "year" },
+    { key: "end_year", label: "End year", kind: "year" },
+    { key: "grade", label: "Grade", kind: "text", max: 40 },
+  ],
+  certifications: [
+    { key: "name", label: "Certification", kind: "text", max: 200, placeholder: "e.g. AWS Certified Developer – Associate" },
+    { key: "issuer", label: "Issued by", kind: "text", max: 120 },
+    { key: "issued_on", label: "Issued on", kind: "date" },
+    { key: "expires_on", label: "Expires on", kind: "date" },
+    { key: "credential_url", label: "Credential link", kind: "url", max: 500, placeholder: "https://…" },
+  ],
+  projects: [
+    { key: "name", label: "Project", kind: "text", max: 200 },
+    { key: "description", label: "Description", kind: "long", max: 5000 },
+    { key: "url", label: "Link", kind: "url", max: 500, placeholder: "https://…" },
+  ],
+};
+
+export type EntryForm = Record<string, string | boolean>;
+
+/** An entry as form values: months as YYYY-MM, dates as YYYY-MM-DD, blanks as "". */
+export function entryForm(section: string, e: Record<string, unknown> | null): EntryForm {
+  const out: EntryForm = {};
+  for (const f of ENTRY_FIELDS[section] ?? []) {
+    const v = e?.[f.key];
+    if (f.kind === "check") out[f.key] = Boolean(v);
+    else if (v == null) out[f.key] = "";
+    else if (f.kind === "month") out[f.key] = String(v).slice(0, 7);
+    else if (f.kind === "date") out[f.key] = String(v).slice(0, 10);
+    else out[f.key] = String(v);
+  }
+  return out;
+}
+
+const FULL_MONTHS = "january february march april may june july august september october november december".split(" ");
+const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** "2020-03", "03/2020", "3/2020", "Mar 2020" or "March 2020" → "2020-03"; anything else null.
+ * A plain text box, because Safari has no month picker. */
+export function toMonth(v: string): string | null {
+  const t = v.trim().toLowerCase();
+  let y: number;
+  let m: number;
+  const iso = /^(\d{4})-(\d{1,2})$/.exec(t);
+  const slash = /^(\d{1,2})\/(\d{4})$/.exec(t);
+  const named = /^([a-z]{3,9})\.?\s+(\d{4})$/.exec(t);
+  if (iso) [y, m] = [Number(iso[1]), Number(iso[2])];
+  else if (slash) [y, m] = [Number(slash[2]), Number(slash[1])];
+  else if (named) {
+    const word = named[1] ?? "";
+    const i = MONTH_NAMES.indexOf(word.slice(0, 3));
+    if (i < 0 || !(word.length === 3 || word === "sept" || FULL_MONTHS.includes(word))) return null;
+    [y, m] = [Number(named[2]), i + 1];
+  } else return null;
+  if (m < 1 || m > 12 || y < 1950 || y > 2100) return null;
+  return `${y}-${String(m).padStart(2, "0")}`;
+}
+
+/** Form values → API body, or an error to show. Blank fields are sent as null (cleared). */
+export function entryBody(section: string, form: EntryForm): { body: Record<string, unknown> } | { error: string } {
+  const body: Record<string, unknown> = {};
+  for (const f of ENTRY_FIELDS[section] ?? []) {
+    const raw = form[f.key];
+    if (f.kind === "check") {
+      body[f.key] = Boolean(raw);
+      continue;
+    }
+    const v = String(raw ?? "").trim();
+    if (!v) {
+      body[f.key] = null;
+      continue;
+    }
+    if (f.kind === "year") {
+      if (!/^\d{4}$/.test(v) || Number(v) < 1950 || Number(v) > 2100) return { error: `${f.label}: enter a year like 2019.` };
+      body[f.key] = Number(v);
+    } else if (f.kind === "month") {
+      const m = toMonth(v);
+      if (!m) return { error: `${f.label}: enter a month like 2020-03 or Mar 2020.` };
+      body[f.key] = m;
+    } else if (f.kind === "date") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return { error: `${f.label}: pick a date.` };
+      body[f.key] = v;
+    } else if (f.kind === "url") {
+      if (!v.startsWith("https://") || linkHref(v) === null) return { error: `${f.label} must start with https://.` };
+      body[f.key] = v;
+    } else body[f.key] = v;
+  }
+  if (section === "experience") {
+    if (body.is_current) body.end_month = null;
+    if (!body.title && !body.employer_name) return { error: "Give the job a title or an employer." };
+    if (body.start_month && body.end_month && String(body.end_month) < String(body.start_month)) return { error: "The end is before the start." };
+  }
+  if (section === "education") {
+    if (!body.degree && !body.institution) return { error: "Give a degree or an institution." };
+    if (body.start_year && body.end_year && Number(body.end_year) < Number(body.start_year)) return { error: "The end year is before the start year." };
+  }
+  if ((section === "certifications" || section === "projects") && !body.name) return { error: `${section === "projects" ? "Project" : "Certification"} name is required.` };
+  return { body };
+}
+
+function EntryEditor({ section, entry, onDone }: { section: string; entry: Record<string, unknown> | null; onDone: () => void }) {
+  const refresh = useInvalidate();
+  const [form, setForm] = useState<EntryForm>(() => entryForm(section, entry));
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      entry ? api.patch(`/career/${section}/${String(entry.id)}`, body) : api.post(`/career/${section}`, body),
+    onSuccess: () => {
+      toast.success(entry ? "Saved. Your matches update shortly." : "Added. Your matches update shortly.");
+      refresh();
+      onDone();
+    },
+    onError: (e) => setProblem(errorMessage(e)),
+  });
+  const id = (k: string) => `pf-${section}-${String(entry?.id ?? "new")}-${k}`;
+  return (
+    <form
+      className="space-y-3 bg-surface-2/40 px-4 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const r = entryBody(section, form);
+        if ("error" in r) setProblem(r.error);
+        else {
+          setProblem(null);
+          save.mutate(r.body);
+        }
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        {(ENTRY_FIELDS[section] ?? []).map((f) => {
+          if (f.kind === "check")
+            return (
+              <label key={f.key} className="flex items-center gap-2 text-sm text-fg sm:col-span-2">
+                <input type="checkbox" checked={Boolean(form[f.key])} onChange={(e) => setForm({ ...form, [f.key]: e.target.checked })} />
+                {f.label}
+              </label>
+            );
+          const disabled = f.key === "end_month" && Boolean(form.is_current);
+          return (
+            <div key={f.key} className={f.kind === "long" ? "sm:col-span-2" : undefined}>
+              <Label htmlFor={id(f.key)}>{f.label}</Label>
+              {f.kind === "long" ? (
+                <Textarea id={id(f.key)} rows={3} maxLength={f.max} value={String(form[f.key] ?? "")} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
+              ) : (
+                <Input
+                  id={id(f.key)}
+                  type={f.kind === "date" ? "date" : f.kind === "url" ? "url" : "text"}
+                  inputMode={f.kind === "year" ? "numeric" : undefined}
+                  maxLength={f.max ?? (f.kind === "year" ? 4 : undefined)}
+                  placeholder={f.placeholder ?? (f.kind === "year" ? "e.g. 2019" : f.kind === "month" ? "e.g. 2020-03 or Mar 2020" : undefined)}
+                  disabled={disabled}
+                  value={disabled ? "" : String(form[f.key] ?? "")}
+                  onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {problem && (
+        <p role="alert" className="text-xs text-danger">
+          {problem}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" variant="primary" loading={save.isPending}>
+          {entry ? "Save" : "Add"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const ADD_LABEL: Record<string, string> = { experience: "Add a job", education: "Add education", certifications: "Add a certification", projects: "Add a project" };
+
 function Section({ section, title, items }: { section: string; title: string; items: Record<string, unknown>[] }) {
   const refresh = useInvalidate();
+  const [editing, setEditing] = useState<string | null>(null); // entry id, "new" or null
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/career/${section}/${id}`),
     onSuccess: refresh,
     onError: (e) => toast.error(errorMessage(e)),
   });
   return (
-    <Panel title={title} bodyClassName="divide-y divide-border">
-      {items.length === 0 ? (
-        <p className="p-4 text-sm text-faint">Nothing yet. Fill it from a resume.</p>
+    <Panel
+      title={title}
+      bodyClassName="divide-y divide-border"
+      action={
+        editing !== "new" && (
+          <Button size="sm" icon={<Plus />} onClick={() => setEditing("new")}>
+            {ADD_LABEL[section] ?? "Add"}
+          </Button>
+        )
+      }
+    >
+      {editing === "new" && <EntryEditor section={section} entry={null} onDone={() => setEditing(null)} />}
+      {items.length === 0 && editing !== "new" ? (
+        <p className="p-4 text-sm text-faint">Nothing yet. Add one, or fill it from a resume.</p>
       ) : (
         items.map((e) => {
           const t = entryText(section, e);
           const fact = { provenance: String(e.provenance ?? "unknown"), verified: Boolean(e.verified) };
+          if (editing === String(e.id)) return <EntryEditor key={String(e.id)} section={section} entry={e} onDone={() => setEditing(null)} />;
           return (
             <div key={String(e.id)} className="flex items-start gap-3 px-4 py-3 text-sm">
               <div className="min-w-0 flex-1">
@@ -407,6 +622,9 @@ function Section({ section, title, items }: { section: string; title: string; it
                 {t.sub && <p className="text-xs text-faint">{t.sub}</p>}
               </div>
               <Source fact={fact} />
+              <Button size="sm" variant="ghost" aria-label={`Edit ${t.title}`} onClick={() => setEditing(String(e.id))}>
+                <Pencil />
+              </Button>
               <Button size="sm" variant="ghost" aria-label={`Remove ${t.title}`} onClick={() => remove.mutate(String(e.id))}>
                 <Trash2 />
               </Button>

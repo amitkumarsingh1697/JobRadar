@@ -1246,3 +1246,12 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Tests | `unit/test_resume_assist.py` (held-out set fixed and labelled; redacted text only; CLI `--set`) |
 | Remaining | Amit picks hosting, email, domain and bot username (EB-045/051/053) and the AI provider (EB-033); then M3.5c runs the provider on the held-out set |
 
+## 61. Profile: add and edit in every section (no migration)
+
+| | |
+|---|---|
+| Objective | Amit (13 Dec): Certifications, Projects and other Profile sections had no edit option |
+| Implemented | The API already had `POST /career/{section}` and `PATCH /career/{section}/{id}`; the Profile page only offered remove. Each section (Experience, Education, Certifications, Projects) now has Add and a per-entry Edit form (`EntryEditor`, fields from `ENTRY_FIELDS`, the same names and limits as `SECTION_FIELDS`); checks mirror the API (required name, https links, date order, years). Months are a text box (Safari has no month picker) read by `toMonth` |
+| Tests | `features/profile/ProfilePage.test.ts`; browser check in SaaS mode |
+| Remaining | Code-only Mac deploy |
+
