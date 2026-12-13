@@ -1204,3 +1204,13 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | API changes | Additive (SaaS only) |
 | Tests | `integration/test_official_bot.py` (7: AT-22 link, hash only, 401/400/413, redelivery once, wrong presser refused, double tap, audit, inbox note, disconnect; AT-23 expired, reused (audited), rate limit after 5; relink tells the old chat, Telegram user linked elsewhere refused; groups left; personal edition 404; no bot configured 404; settings come together) in both modes; frontend `official-telegram.test.ts`; browser check |
 | Remaining | M5.5b: bot commands per account and alert delivery to linked chats. Going live needs Amit's picks: bot username, domain (https webhook), email provider |
+
+## 57. M3.4h — Thin evidence is never a strong match (no migration)
+
+| | |
+|---|---|
+| Objective | The Mac's comparison of 13 Dec showed the new matching calling 4,039 of 11,211 jobs "strong", including a business development role, because the band read relevance over the *known* parts only: a job whose one known part (seniority) fitted scored 100 |
+| Implemented | `domain/matching.py`: the band now reads the evidence-weighted relevance (the same value the rank uses: relevance × coverage + 50 × (1 − coverage)). Relevance and coverage are unchanged and still shown. A job with under 60% of the usual evidence can be at most "partial"; full evidence that fits is still "strong" |
+| Deviations | Scoring version stays `m2.0`: the new matching is still in shadow, so nothing shown to Amit changes until the M3.4d switch, and `match run` recomputes every row |
+| Tests | `unit/test_matching.py::test_thin_evidence_is_never_strong`; integration test_matching, test_search (both modes) |
+| Remaining | On the Mac: `match run`, `match compare --record`, `match review`, then judge whether to ask Amit for the M3.4d switch |

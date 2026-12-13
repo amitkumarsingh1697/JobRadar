@@ -311,3 +311,15 @@ def test_arrangement_and_employer_fit() -> None:
 ])  # fmt: skip
 def test_employment_kind(raw: str | None, kind: str | None) -> None:
     assert m.employment_kind(raw) == kind
+
+
+def test_thin_evidence_is_never_strong() -> None:  # M3.4h: band reads evidence-weighted relevance
+    # A non-engineering title in no role family: only its seniority is known, and it fits.
+    bd = m.Posting(title="Enterprise Business Development Manager, India",
+                   offices=(m.Office("IN"),), first_seen_at=NOW)  # fmt: skip
+    r = run(p=bd)
+    assert r.components["role_alignment"] is None
+    assert r.relevance is not None and r.relevance >= 80  # the known part fits…
+    assert r.low_evidence and r.band in ("partial", "weak")  # …but that is not a strong match
+    full = run(p=replace(POSTING, skills={"java": "required", "spring": "required"}))
+    assert full.coverage >= 0.6 and full.band == "strong"

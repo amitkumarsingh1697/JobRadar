@@ -5,6 +5,13 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M3.4h — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format; unit test_matching (51, one new) | Pass | |
+| integration test_matching + test_search | 19 passed in each mode | Full suites run in CI on the PR |
+
 ## M5.5a — 13 Dec 2026
 
 | Test | Result | Notes |
