@@ -1214,3 +1214,14 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Deviations | Scoring version stays `m2.0`: the new matching is still in shadow, so nothing shown to Amit changes until the M3.4d switch, and `match run` recomputes every row |
 | Tests | `unit/test_matching.py::test_thin_evidence_is_never_strong`; integration test_matching, test_search (both modes) |
 | Remaining | On the Mac: `match run`, `match compare --record`, `match review`, then judge whether to ask Amit for the M3.4d switch |
+
+## 58. M3.4d — Lists rank by the new matching (no migration)
+
+| | |
+|---|---|
+| Objective | Amit approved the switch-over on 13 Dec after the M3.4h comparison: job lists, filters and bands show the per-user matching instead of the v1 scores |
+| Implemented | Setting `JR_MATCH_SOURCE` (`new` by default, or `v1`). With `new`, `MatchService(publish=True)` writes every result into `job_match` as well (eligibility, location verdict, relevance, coverage, fit, rank, band, confidence, salary status, versions), keeping the person's own state (seen, saved, dismissed); the v1 evaluation still runs and fills the v1 columns on `job` (exports, Telegram v1 commands, `explain`) but no longer writes `job_match`. With `v1` it is the other way round |
+| Way back | Set `JR_MATCH_SOURCE=v1`, restart, `jobradar jobs reevaluate` (rewrites `job_match` from the v1 scores) |
+| Deviations | Telegram `/top` and the v1 web list still order by the v1 priority; they move with the bot's v2 commands (M5.5b) |
+| Tests | `integration/test_matching.py::test_published_matches_are_what_lists_show`; `test_job_match_lifecycle.py` now pins the v1 path it covers |
+| Remaining | Deploy: pull, restart, `match run` (publishes every open job) |

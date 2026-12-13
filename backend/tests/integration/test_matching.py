@@ -20,7 +20,7 @@ from jobradar.application.search_prefs import SearchPreferenceService
 from jobradar.application.upgrade_checks import PASS, UpgradeChecks
 from jobradar.application.worker import Worker
 from jobradar.domain import matching
-from jobradar.infrastructure.db.models import AppUser, JobMatchScore, ScoringConfig, Task
+from jobradar.infrastructure.db.models import AppUser, JobMatch, JobMatchScore, ScoringConfig, Task
 from jobradar.infrastructure.db.scope import user_scope
 from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
 from tests.integration.test_taxonomy import _job, collected  # noqa: F401 (fixture)
@@ -271,3 +271,37 @@ def test_worker_runs_match_tasks(sessions: sessionmaker[Session], tmp_path: Path
     assert task.status == "succeeded" and task.result == {"jobs": 1, "written": 1}
     with user_scope(a):
         assert svc.show(java) is not None
+
+
+@pytest.mark.usefixtures("collected")
+def test_published_matches_are_what_lists_show(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:  # M3.4d: JR_MATCH_SOURCE=new
+    svc = MatchService(sessions, tmp_path, publish=True)
+    a = _user(sessions, "pub@x.test")
+    with user_scope(a):
+        _java_dev(sessions)
+        with sessions.begin() as s:
+            java = _job(s, 1).id
+            s.add(JobMatch(user_id=a, job_id=java, user_state="saved"))
+        svc.run()
+        with sessions() as s:
+            shown = s.scalar(select(JobMatch).where(JobMatch.user_id == a, JobMatch.job_id == java))
+            stored = s.scalars(select(JobMatchScore).where(JobMatchScore.job_id == java,
+                                                           JobMatchScore.user_id == a)).one()  # fmt: skip
+            count = s.scalar(
+                select(func.count()).select_from(JobMatch).where(JobMatch.user_id == a)
+            )
+    assert shown is not None and count == 3
+    assert shown.scoring_version == matching.SCORING_VERSION
+    assert shown.rank_score == stored.rank_score and shown.band == stored.band
+    assert shown.eligibility == stored.eligibility
+    assert shown.user_state == "saved"  # the person's own state is kept
+    # Without publishing, job_match is left to the v1 evaluation.
+    b = _user(sessions, "shadow@x.test")
+    with user_scope(b):
+        _java_dev(sessions)
+        MatchService(sessions, tmp_path).run()
+        with sessions() as s:
+            assert s.scalar(select(func.count()).select_from(JobMatch)
+                            .where(JobMatch.user_id == b)) == 0  # fmt: skip

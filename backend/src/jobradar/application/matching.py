@@ -3,8 +3,9 @@
 ``MatchService.run`` evaluates the scope's user against the open jobs with
 ``domain.matching`` and writes ``job_match_score`` rows: one per job and set of versions
 (scoring, profile, preferences), updated in place only when a value changed
-(JOB_MATCHING_ENGINE §4). Nothing reads these rows for display yet: v1 keeps scoring
-and ``job_match`` keeps mirroring it until the switch-over (M3.4d).
+(JOB_MATCHING_ENGINE §4). Since the switch-over (M3.4d, ``JR_MATCH_SOURCE=new``) each
+run also writes its results into ``job_match``, which the lists show; with
+``JR_MATCH_SOURCE=v1`` the v1 evaluation keeps writing it instead.
 
 ``compare`` sets the two side by side for the owner: eligibility and band agreement,
 the overlap of the top of each ranking, and the rank correlation of v1 fitness with
@@ -46,6 +47,7 @@ from jobradar.infrastructure.db.models import (
     Job,
     JobCompensation,
     JobLocation,
+    JobMatch,
     JobMatchScore,
     JobRemoteEligibility,
     JobRoleMapping,
@@ -101,8 +103,11 @@ class MatchService:
         *,
         taxonomy: Callable[[], tax.Taxonomy] = tax.load,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        publish: bool = False,
     ) -> None:
         self._sessions = sessions
+        # M3.4d: also write each result into ``job_match``, which the lists show.
+        self._publish = publish
         self._log = data_dir / "shadow" / "match_compare.jsonl"
         self._taxonomy = taxonomy
         self._now = now
@@ -178,13 +183,18 @@ class MatchService:
                 postings = self._postings(session, chunk, t)
                 now = self._now()
                 rows = []
+                shown: list[dict[str, Any]] = []
                 for job_id, posting in postings.items():
                     r = m.evaluate(t, candidate, wants, posting, now)
                     elig[r.eligibility] += 1
                     bands[r.band] += 1
                     rows.append(_row(uid, job_id, r, candidate, wants))
+                    if self._publish:
+                        shown.append(_shown(uid, job_id, r, candidate, wants, now))
                 result.jobs += len(rows)
                 result.written += self._write(session, rows)
+                if shown:
+                    _publish(session, shown)
         result.eligibility, result.bands = dict(elig), dict(bands)
         return result
 
@@ -543,6 +553,44 @@ def _row(
         "explanation": [x.to_json() for x in r.reasons],
         "gaps": [x.params["skill"] for x in r.reasons if x.key == "core_skills.missing_required"],
     }
+
+
+_GEO = {"pass": "eligible", "unknown": "unknown", "fail": "ineligible"}
+
+
+def _shown(
+    uid: uuid.UUID, job_id: uuid.UUID, r: m.Result, c: m.Candidate, w: m.Wants, now: datetime
+) -> dict[str, Any]:
+    """The ``job_match`` values for one result (what the lists show after M3.4d)."""
+    return {
+        "user_id": uid,
+        "job_id": job_id,
+        "eligibility": r.eligibility,
+        "eligibility_reasons": {"rules": r.rules},
+        "geo_eligibility": _GEO.get(r.rules.get("location", "unknown"), "unknown"),
+        "relevance": None if r.relevance is None else Decimal(str(r.relevance)),
+        "coverage": Decimal(str(r.coverage)),
+        "preference_fit": Decimal(str(r.preference_fit)),
+        "rank_score": Decimal(str(r.rank_score)),
+        "band": r.band,
+        "confidence": r.confidence,
+        "salary_status": r.salary_status,
+        "scoring_version": r.scoring_version,
+        "profile_version": c.profile_version,
+        "prefs_revision": w.prefs_revision,
+        "computed_at": now,
+    }
+
+
+def _publish(session: Session, rows: list[dict[str, Any]]) -> None:
+    """Upsert ``job_match``; the person's own state (seen, saved, dismissed) is kept."""
+    stmt = pg_insert(JobMatch).values([{**r, "first_matched_at": r["computed_at"]} for r in rows])
+    keep = {"user_id", "job_id"}
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["user_id", "job_id"],
+        set_={k: stmt.excluded[k] for k in rows[0] if k not in keep},
+    )
+    session.execute(stmt)
 
 
 def _ranks(values: list[float]) -> list[float]:
