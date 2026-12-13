@@ -14,6 +14,7 @@ The stages stay apart (§1):
 3. **Preference fit**: location priority, arrangement, salary against the floor, and
    employer choice.
 4. **Rank** = 0.75 × relevance pulled toward 50 by missing evidence + 0.25 × fit.
+   The band (strong, good, partial, weak) reads that evidence-weighted relevance too.
 
 Explanations are template keys with facts as parameters (§6); :func:`render` turns them
 into text. Nothing here speaks of a chance of being hired (PRD-MATCH-008).
@@ -269,7 +270,9 @@ def evaluate(t: tax.Taxonomy, c: Candidate, w: Wants, p: Posting, now: datetime)
         components={k: None if v is None else round(v, 3) for k, v in components.items()},
         preference_fit=round(fit, 1),
         rank_score=rank,
-        band=band_of(relevance),
+        # The band reads the evidence-weighted score: a job whose few known parts all fit
+        # is not "strong" when most of what matters is unknown (M3.4h).
+        band=band_of(None if relevance is None else adjusted),
         confidence=_confidence(coverage, eligibility),
         low_evidence=low,
         families=families,

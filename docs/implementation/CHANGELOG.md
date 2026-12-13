@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M3.4h — Fairer match bands (13 Dec 2026)
+
+### Changed
+- New matching (still in test): a job is only called a strong match when there is enough evidence. Jobs where most requirements are unknown, such as non-engineering roles, now show as partial at best.
+
 ## M5.5a — Connect Telegram to an online account (13 Dec 2026)
 
 ### Added
