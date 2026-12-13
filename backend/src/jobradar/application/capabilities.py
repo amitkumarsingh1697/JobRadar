@@ -199,6 +199,13 @@ CAPABILITIES: tuple[Capability, ...] = (
              "/admin/job-reports", "/admin/job-reports/{report_id}/resolve"),
     ),
     Capability(
+        "official_bot", "Telegram through the official bot", Layer.EVERYDAY, SAAS_ONLY,
+        api=("/v2/me/telegram", "/v2/me/telegram/link-token",
+             "/v2/telegram/webhook/{path_secret}"),
+        telegram=("disconnect",),
+        telegram_buttons=("lk",),
+    ),
+    Capability(
         "own_telegram_bot", "Your own Telegram bot", Layer.OPERATIONS, PERSONAL,
         api=("/integrations/telegram", "/integrations/telegram/token",
              "/integrations/telegram/test", "/integrations/telegram/unlink",

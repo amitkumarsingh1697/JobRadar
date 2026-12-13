@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import re
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit
@@ -29,6 +30,7 @@ from jobradar.infrastructure.security.client import parse_networks
 Level = Literal["error", "warning"]
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg://jobradar@localhost:5432/jobradar"
+WEBHOOK_SECRET_RE = re.compile(r"[A-Za-z0-9_-]{32,128}")
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 # Settings that belong to the personal edition only (EDITIONS.md): setting one of them
@@ -134,8 +136,38 @@ def _saas(s: Settings) -> list[ConfigIssue]:
                 "no AI provider is approved for SaaS (DEC-01); set JR_LLM_ENABLED=false",
             )
         )
+    out += _official_bot(s)
     if s.env in (Environment.STAGING, Environment.PRODUCTION):
         out += _saas_deployed(s)
+    return out
+
+
+def _official_bot(s: Settings) -> list[ConfigIssue]:
+    """The official bot is optional, but its four settings come together."""
+    values = {
+        "official_bot_token": s.official_bot_token,
+        "telegram_webhook_path": s.telegram_webhook_path,
+        "telegram_webhook_secret": s.telegram_webhook_secret,
+    }
+    given = {k for k, v in values.items() if v is not None and v.get_secret_value()}
+    if not given:
+        return []
+    if s.brand_bot_username:
+        given.add("brand_bot_username")
+    out = [
+        ConfigIssue("error", name, "the official bot needs this setting too")
+        for name in (*values, "brand_bot_username")
+        if name not in given
+    ]
+    path, secret = s.telegram_webhook_path, s.telegram_webhook_secret
+    if path is not None and not WEBHOOK_SECRET_RE.fullmatch(path.get_secret_value()):
+        out.append(
+            ConfigIssue("error", "telegram_webhook_path", "must be 32-128 of A-Z a-z 0-9 _ -")
+        )
+    if secret is not None and not WEBHOOK_SECRET_RE.fullmatch(secret.get_secret_value()):
+        out.append(
+            ConfigIssue("error", "telegram_webhook_secret", "must be 32-128 of A-Z a-z 0-9 _ -")
+        )
     return out
 
 

@@ -61,6 +61,7 @@ from jobradar.application.source_admin import SourceAdminService
 from jobradar.application.sources import SourceService
 from jobradar.application.taxonomy import TaxonomyService
 from jobradar.application.telegram import TelegramService
+from jobradar.application.telegram_links import TelegramLinkService
 from jobradar.application.tracker import TrackerService
 from jobradar.application.upgrade_checks import UpgradeChecks
 from jobradar.application.worker import Worker
@@ -107,6 +108,8 @@ class Services:
     shadow: ShadowService
     worker: Worker  # started only by the server process (`jobradar api`)
     telegram: TelegramService
+    telegram_links: TelegramLinkService  # SaaS: the official bot's account links
+    official_bot: Callable[[], BotApi] | None  # SaaS: a client for the official bot, if set
     notifications: NotificationService
     gmail: GmailService
     backups: BackupService
@@ -241,6 +244,16 @@ def build_services(settings: Settings | None = None) -> Services:
         return BotApi(token, base_url=settings.telegram_api_base)
 
     telegram = TelegramService(sessions, data_key, bot)
+    official_token = ""
+    if settings.official_bot_token is not None and not self_hosted:
+        official_token = settings.official_bot_token.get_secret_value()
+    official_bot = (lambda: bot(official_token)) if official_token else None
+    telegram_links = TelegramLinkService(
+        sessions,
+        bot_username=settings.brand_bot_username,
+        available=official_bot is not None and settings.telegram_webhook_path is not None,
+        notifications=notifications,
+    )
     retention = RetentionService(sessions)
 
     def apply_browser() -> PlaywrightApplyBrowser:
@@ -353,6 +366,8 @@ def build_services(settings: Settings | None = None) -> Services:
             digests=lambda: dataclasses.asdict(digests.run()),
         ),
         telegram=telegram,
+        telegram_links=telegram_links,
+        official_bot=official_bot,
         notifications=notifications,
         gmail=gmail,
         backups=backups,

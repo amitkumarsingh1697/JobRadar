@@ -6,6 +6,14 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M5.5a — Connect Telegram to an online account (13 Dec 2026)
+
+### Added
+- Online version: Settings → Integrations → Telegram. Press Connect, open the link in Telegram and press Confirm there. The link works once, for 10 minutes. Disconnect from the web page or with /disconnect in the bot. (Not live until the official bot exists.)
+
+### Changed
+- The personal edition's polling bot never starts in the online edition.
+
 ## M5.6 — Plan and usage (13 Dec 2026)
 
 ### Added

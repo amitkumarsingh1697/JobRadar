@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M5.5a — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, alembic upgrade + check; frontend tsc, lint, vitest (38), build | Pass | |
+| New: `integration/test_official_bot.py` | 6 passed + 1 skipped (SaaS), 7 passed (self-hosted) | |
+| Related: test_editions, test_migrations_v2, test_telegram, test_retention, test_api, test_accounts, unit | 1,241 passed (self-hosted), 1,151 passed (SaaS, editions + migrations + unit) | Full suites run in CI on the PR |
+| Browser: Settings → Integrations → Telegram, Connect shows a `t.me/<bot>?start=lnk_…` link | Pass | No page errors |
+
 ## M5.6 — 13 Dec 2026
 
 | Test | Result | Notes |

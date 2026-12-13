@@ -30,7 +30,7 @@ from jobradar.application.resumes import ResumeView
 from jobradar.application.upgrade_checks import FAIL, PASS
 from jobradar.bootstrap import Services, services
 from jobradar.config.brand import brand_from
-from jobradar.config.settings import get_settings
+from jobradar.config.settings import Mode, get_settings
 from jobradar.config.validation import ConfigIssue, check_settings, errors
 from jobradar.domain import resume as resume_domain
 from jobradar.domain import taxonomy as role_taxonomy
@@ -1380,7 +1380,8 @@ def api(
     svc.apply_assist.recover()  # a browser window never survives a restart
     if scheduler:
         svc.worker.start()
-    if telegram and svc.settings.telegram_enabled:
+    # SaaS: the official bot uses the webhook; polling would remove it (deleteWebhook).
+    if telegram and svc.settings.telegram_enabled and svc.settings.mode is Mode.SELF_HOSTED:
         from jobradar.interfaces.telegram.bot import TelegramBotRunner  # noqa: PLC0415
 
         bot = TelegramBotRunner(svc)
@@ -1588,6 +1589,41 @@ def telegram_set_token(
     typer.echo("Token checked with Telegram and stored encrypted.")
     _print_tg(st)
     typer.echo("The running server picks it up within a few seconds.")
+
+
+@telegram_app.command("set-webhook")
+def telegram_set_webhook(
+    origin: Annotated[
+        str, typer.Argument(help="Public https origin, e.g. https://app.example.com")
+    ],
+) -> None:
+    """SaaS: register the official bot's webhook with Telegram (JR_OFFICIAL_BOT_TOKEN etc.)."""
+    svc = services()
+    s = svc.settings
+    if s.mode is not Mode.SAAS or svc.official_bot is None:
+        typer.echo("Only for SaaS with the official bot configured.", err=True)
+        raise typer.Exit(1)
+    if s.telegram_webhook_path is None or s.telegram_webhook_secret is None:
+        typer.echo("Set JR_TELEGRAM_WEBHOOK_PATH and JR_TELEGRAM_WEBHOOK_SECRET first.", err=True)
+        raise typer.Exit(1)
+    if not origin.startswith("https://"):
+        typer.echo("Telegram only calls https:// webhooks.", err=True)
+        raise typer.Exit(1)
+    from jobradar.infrastructure.telegram.client import TelegramError  # noqa: PLC0415
+    from jobradar.interfaces.telegram.official import COMMANDS as OFFICIAL  # noqa: PLC0415
+
+    api = svc.official_bot()
+    try:
+        url = f"{origin.rstrip('/')}/api/v2/telegram/webhook/"
+        api.set_webhook(url + s.telegram_webhook_path.get_secret_value(),
+                        s.telegram_webhook_secret.get_secret_value())  # fmt: skip
+        api.set_my_commands(OFFICIAL)
+    except TelegramError as exc:
+        typer.echo(f"Telegram refused: {exc.description}", err=True)
+        raise typer.Exit(1) from exc
+    finally:
+        api.close()
+    typer.echo(f"Webhook set to {url}<secret path>. Commands registered.")
 
 
 @telegram_app.command("status")

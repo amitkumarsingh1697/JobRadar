@@ -8,6 +8,7 @@ the CLI and (later) Telegram behave the same.
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import uuid
@@ -63,9 +64,14 @@ from jobradar.domain import job_filter
 from jobradar.infrastructure.crypto import DataKeyError
 from jobradar.infrastructure.db.scope import set_request_scope
 from jobradar.infrastructure.security.client import client_ip, parse_networks
+from jobradar.infrastructure.telegram.client import TelegramError
+from jobradar.interfaces.telegram.handlers import Action
+from jobradar.interfaces.telegram.official import OfficialDispatcher
 
 API = "/api/v1"
 API2 = "/api/v2"
+WEBHOOK_PREFIX = f"{API2}/telegram/webhook/"
+WEBHOOK_MAX_BYTES = 1024 * 1024  # Telegram updates are far smaller
 SESSION_COOKIE = "jr_session"
 CSRF_COOKIE = "jr_csrf"
 # SaaS prefixes both with __Host- (AUTH review F-7): the browser then accepts them only
@@ -520,6 +526,10 @@ def create_app(services: Services) -> FastAPI:
         ):
             # Refused before the body is read: a resume is at most 5 MiB (API-RES-01).
             response = _error(problem[0], problem[1], problem[2], request_id)
+        elif request.method == "POST" and request.url.path.startswith(WEBHOOK_PREFIX):
+            # Telegram proves itself with the path secret and its secret header, not with
+            # a browser's CSRF token (checked in the route).
+            response = await call_next(request)
         elif request.method not in SAFE_METHODS and request.url.path.startswith("/api/"):
             origin = request.headers.get("origin")
             cookie = request.cookies.get(csrf_cookie, "")
@@ -1787,6 +1797,101 @@ def create_app(services: Services) -> FastAPI:
 
     # ----------------------------------------------------- contributions (v2)
 
+    # ------------------------------------------------- official bot (SaaS, EB-050)
+
+    links = services.telegram_links
+    official = OfficialDispatcher(links, brand.name)
+
+    def perform(actions: list[Action]) -> None:
+        factory = services.official_bot
+        if factory is None or not actions:
+            return
+        api = factory()
+        try:
+            for action in actions:
+                try:
+                    if action.kind == "answer" and action.callback_id:
+                        api.answer_callback(action.callback_id, action.text or None)
+                    elif action.kind == "send":
+                        api.send_message(action.chat_id, action.text, buttons=action.buttons)
+                    elif action.kind == "edit" and action.message_id:
+                        api.edit_message(
+                            action.chat_id, action.message_id, action.text, buttons=action.buttons
+                        )
+                    elif action.kind == "leave":
+                        api.leave_chat(action.chat_id)
+                except TelegramError as exc:
+                    log.warning("telegram.official_action_failed", kind=action.kind, code=exc.code)
+        finally:
+            api.close()
+
+    @app.get(f"{API2}/me/telegram")
+    def my_telegram(session: Owner) -> dict[str, Any]:
+        """Settings → Telegram: is a chat connected (no Telegram ids)."""
+        return {"telegram": jsonable_encoder(links.status())}
+
+    @app.post(f"{API2}/me/telegram/link-token", status_code=201)
+    def telegram_link_token(session: Owner) -> dict[str, Any]:
+        """A single-use deep link, valid 10 minutes (DEC-05.3)."""
+        token = links.issue(actor(session))
+        return {"link": jsonable_encoder(token)}
+
+    @app.delete(f"{API2}/me/telegram")
+    def official_disconnect(session: Owner) -> dict[str, Any]:
+        chat_id = links.unlink(actor(session))
+        if chat_id is not None:
+            perform(
+                [
+                    Action(
+                        "send",
+                        chat_id,
+                        f"Disconnected from {brand.name}. This chat gets nothing more.",
+                    )
+                ]
+            )
+        return {"telegram": jsonable_encoder(links.status())}
+
+    @app.post(f"{API2}/telegram/webhook/{{path_secret}}", include_in_schema=False)
+    async def telegram_webhook(
+        request: Request, path_secret: Annotated[str, Path(max_length=200)]
+    ) -> Response:
+        """Telegram calls this for every update (TELEGRAM_BOT_SPECIFICATION §3)."""
+        expected_path = settings.telegram_webhook_path
+        expected_secret = settings.telegram_webhook_secret
+        if not links.available or expected_path is None or expected_secret is None:
+            return _error(404, "not_found", "Not found.", _rid(request))
+        header = request.headers.get("x-telegram-bot-api-secret-token", "")
+        path_ok = secrets.compare_digest(
+            path_secret.encode(), expected_path.get_secret_value().encode()
+        )
+        secret_ok = secrets.compare_digest(
+            header.encode(), expected_secret.get_secret_value().encode()
+        )
+        if not (path_ok and secret_ok):
+            return Response(status_code=401)
+        if _too_long(request.headers.get("content-length"), WEBHOOK_MAX_BYTES):
+            return Response(status_code=413)
+        body = await request.body()
+        if len(body) > WEBHOOK_MAX_BYTES:
+            return Response(status_code=413)
+        try:
+            update = json.loads(body)
+        except ValueError:
+            return _error(400, "bad_request", "Not JSON.", _rid(request))
+        update_id = update.get("update_id") if isinstance(update, dict) else None
+        if not isinstance(update_id, int) or isinstance(update_id, bool):
+            return _error(400, "bad_request", "Not a Telegram update.", _rid(request))
+
+        def work() -> None:
+            if not links.first_delivery(update_id):
+                return  # Telegram retried an update we already handled
+            actions, outcome = official.handle(update)
+            perform(actions)
+            links.processed(update_id, outcome)
+
+        await run_in_threadpool(work)
+        return JSONResponse({})
+
     @app.get(f"{API2}/employer-suggestions")
     def my_suggestions(session: Owner) -> dict[str, Any]:
         """API-EMP-06."""
@@ -2083,3 +2188,7 @@ def _safe(text: str) -> str:
 def _enc(value: dict[str, Any]) -> dict[str, Any]:
     encoded: dict[str, Any] = jsonable_encoder(value)
     return encoded
+
+
+def _too_long(content_length: str | None, limit: int) -> bool:
+    return content_length is not None and content_length.isdigit() and int(content_length) > limit

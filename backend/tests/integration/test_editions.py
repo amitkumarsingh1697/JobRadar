@@ -29,7 +29,13 @@ from tests.integration.test_telegram import svc as bot_svc  # noqa: F401 (fixtur
 
 pytestmark = pytest.mark.integration
 PERSONAL_ONLY = {"materials", "apply_assist", "gmail_sync", "own_telegram_bot"}
-SAAS_ONLY = {"accounts", "admin_users", "admin_review", "contributions"}  # SaaS-only
+SAAS_ONLY = {
+    "accounts",
+    "admin_users",
+    "admin_review",
+    "contributions",
+    "official_bot",
+}  # SaaS-only
 ID = "00000000-0000-0000-0000-000000000001"
 
 
