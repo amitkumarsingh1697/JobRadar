@@ -32,7 +32,7 @@ from jobradar.interfaces.cli import main as cli_main
 
 pytestmark = pytest.mark.integration
 CLI = Actor.cli()
-HEAD = "0029"
+HEAD = "0030"
 PASSWORD = "correct horse battery"
 USER_OWNED = (  # at head (0014 names)
     "preference_revision", "profile_revision", "claim", "material", "material_claim_ref",
@@ -112,7 +112,8 @@ def _checksums(sessions: sessionmaker[Session], *, at_head: bool = False) -> dic
             cols = s.scalars(
                 text(
                     "SELECT column_name FROM information_schema.columns WHERE table_name = :t "
-                    "AND column_name NOT IN ('user_id','actor_user_id','ip_prefix','request_id') "
+                    "AND column_name NOT IN ('user_id','actor_user_id','ip_prefix','request_id',"
+                    "'tier','tier_evidence','registry_qid') "  # added later, empty by default
                     "ORDER BY column_name"
                 ),
                 {"t": table},

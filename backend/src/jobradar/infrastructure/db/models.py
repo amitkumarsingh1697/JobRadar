@@ -265,6 +265,12 @@ class Company(Base):
     wikidata_checked_at: Mapped[datetime | None] = _ts(nullable=True)
     suggested_at: Mapped[datetime | None] = _ts(nullable=True)
     decided_at: Mapped[datetime | None] = _ts(nullable=True)
+    # JR-P1-03 (0030): recognised in the company registry
+    tier: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    tier_evidence: Mapped[dict[str, Any]] = mapped_column(
+        default=dict, server_default=text("'{}'::jsonb")
+    )
+    registry_qid: Mapped[str | None] = mapped_column(String(20), nullable=True)
     __table_args__ = (
         CheckConstraint(
             "status IN ('approved','priority','watch','blocked','suggested','rejected',"
@@ -283,9 +289,11 @@ class Company(Base):
             name="india_evidence",
         ),
         CheckConstraint(
-            "website_verified IS NULL OR website_verified IN ('high','medium','low')",
+            "website_verified IS NULL OR website_verified IN ('high','medium','low','registry')",
             name="website_verified",
         ),
+        CheckConstraint("tier IS NULL OR tier BETWEEN 1 AND 3", name="tier"),
+        Index("ix_employer_tier", "tier"),
         Index(
             "ux_employer_wikidata_qid",
             "wikidata_qid",
@@ -294,6 +302,42 @@ class Company(Base):
         ),
         Index("ix_employer_status_next_check_at", "status", "next_check_at"),
         Index("ix_employer_status_relevance", "status", text("relevance DESC NULLS LAST")),
+    )
+
+
+class CompanyRegistryEntry(Base):
+    """An organisation known to an open registry (Wikidata, CC0): reference data,
+    global, read by everyone (JR-P1-03; 0030)."""
+
+    __tablename__ = "company_registry"
+    qid: Mapped[str] = mapped_column(String(20), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    normalized_name: Mapped[str] = mapped_column(String(200))
+    aliases: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default=text("'{}'::text[]")
+    )
+    website: Mapped[str | None] = mapped_column(Text, nullable=True)
+    domain: Mapped[str | None] = mapped_column(String(253), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    industry: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    employees: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    listed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    tier: Mapped[int] = mapped_column(SmallInteger)
+    tier_evidence: Mapped[dict[str, Any]] = mapped_column(
+        default=dict, server_default=text("'{}'::jsonb")
+    )
+    source: Mapped[str] = mapped_column(String(20), server_default="wikidata")
+    fetched_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("tier BETWEEN 1 AND 3", name="tier"),
+        Index("ix_company_registry_normalized_name", "normalized_name"),
+        Index("ix_company_registry_domain", "domain"),
+        Index(
+            "ix_company_registry_name_trgm",
+            "normalized_name",
+            postgresql_using="gin",
+            postgresql_ops={"normalized_name": "gin_trgm_ops"},
+        ),
     )
 
 

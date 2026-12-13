@@ -55,6 +55,7 @@ MATERIAL_KINDS = ("resume_in", "resume_us", "cover_letter")
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 URL_RE = re.compile(r"^https?://\S{4,2000}$")
+_ID_TOKEN = re.compile(r"^#?[0-9a-fA-F-]{6,36}$")
 PAGE = 5
 OTHERS_PAGE = 6
 
@@ -108,7 +109,8 @@ def help_text(mode: Mode, brand: str = DEFAULT_BRAND) -> str:
             "",
             "Status: /shortlisted, /applied, /interview, /offer, /rejected, /skipped, /withdrawn"
             " <job id> [note]",
-            "Companies: /approve, /priority, /watch, /block <id>; /reject <id> <reason>",
+            "Companies: /approve, /priority, /watch, /block <id> [more ids]; "
+            "/reject <id> [more ids] <reason>",
             "You can also paste a job link to add it, or write 'run my search now'.",
         ]
     )
@@ -814,14 +816,39 @@ class Dispatcher:
 
     def _decide(self, ctx: _Ctx, cmd: str, args: str, key: str | None = None) -> None:
         status = {"approve": "approved", "block": "blocked", "reject": "rejected"}.get(cmd, cmd)
-        ref, _, reason = _need(args, f"/{cmd} <company id>").partition(" ")
-        cid = self.s.discovery.resolve_company(ref)
-        result = self.s.discovery.decide(
-            ctx.actor, cid, status,
-            reason=(reason.strip() or "not_relevant") if status == "rejected" else None,
-            idempotency_key=key,
-        )  # fmt: skip
-        ctx.say(f"{result.company.name} is now {result.company.status}.")
+        tokens = _need(args, f"/{cmd} <company id> [more ids]").split()
+        refs = [t for t in tokens if _ID_TOKEN.match(t)]
+        reason = " ".join(t for t in tokens if not _ID_TOKEN.match(t)).strip()
+        if not refs:
+            raise ValidationFailedError(f"Usage: /{cmd} <company id> [more ids]")
+        reason_arg = (reason or "not_relevant") if status == "rejected" else None
+        if len(refs) == 1:
+            cid = self.s.discovery.resolve_company(refs[0])
+            result = self.s.discovery.decide(
+                ctx.actor, cid, status, reason=reason_arg, idempotency_key=key
+            )
+            ctx.say(f"{result.company.name} is now {result.company.status}.")
+            return
+        # JR-P1-04: several ids at once; each one is reported, failures don't stop the rest
+        ids: list[str] = []
+        failed: list[str] = []
+        for ref in refs[:50]:
+            try:
+                ids.append(self.s.discovery.resolve_company(ref))
+            except AppError as exc:
+                failed.append(f"{ref}: {exc}")
+        lines = []
+        if ids:
+            bulk = self.s.discovery.decide_many(
+                ctx.actor, ids, status, reason=reason_arg, idempotency_key=key
+            )
+            lines.append(
+                f"{bulk.applied} now {status}, {bulk.unchanged} already {status}, "
+                f"{bulk.failed + len(failed)} failed."
+            )
+            failed += [f"#{short(r.id)}: {r.error}" for r in bulk.results if not r.ok]
+        lines += failed[:10]
+        ctx.say("\n".join(lines))
 
     def _add_company(self, ctx: _Ctx, args: str) -> None:
         url = _need(args, "/addcompany <careers page url>")

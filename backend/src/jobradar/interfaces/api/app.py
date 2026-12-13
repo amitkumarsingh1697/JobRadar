@@ -360,10 +360,21 @@ class EmployerPrefIn(_Body):
     reason: str | None = Field(default=None, max_length=200)
 
 
+COMPANY_STATUS_RE = "(approved|priority|watch|suggested|discovered_low|dormant|rejected|blocked)"
+
+
 class DecisionIn(_Body):
     status: str = Field(pattern=r"^(approved|priority|watch|rejected|blocked)$")
     reason: str | None = Field(default=None, max_length=40)
     note: str | None = Field(default=None, max_length=1000)
+
+
+class BulkDecisionIn(DecisionIn):
+    ids: list[str] = Field(min_length=1, max_length=200)
+
+
+class TrackIn(_Body):
+    status: str = Field(default="watch", pattern=r"^(approved|priority|watch)$")
 
 
 class CompanyIn(_Body):
@@ -1428,14 +1439,67 @@ def create_app(services: Services) -> FastAPI:
         session: Owner,
         status: Annotated[
             str | None,
-            Query(
-                pattern="^(approved|priority|watch|suggested|discovered_low|dormant|rejected|blocked)$"
-            ),
+            Query(pattern=f"^{COMPANY_STATUS_RE}(,{COMPANY_STATUS_RE})*$", max_length=200),
         ] = "approved",
         limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+        q: Annotated[str | None, Query(max_length=100)] = None,
+        tier: Annotated[int | None, Query(ge=1, le=3)] = None,
     ) -> dict[str, Any]:
-        items = services.discovery.list_companies(status, limit=limit)
-        return {"items": jsonable_encoder(items)}
+        statuses = [s for s in (status or "").split(",") if s]
+        page = services.discovery.page_companies(
+            statuses, q=q, tier=tier, offset=offset, limit=limit
+        )
+        return {
+            "items": jsonable_encoder(page.items),
+            "total": page.total,
+            "offset": page.offset,
+            "limit": page.limit,
+        }
+
+    @app.post(f"{API}/companies/decisions")
+    def company_decide_many(
+        body: BulkDecisionIn,
+        session: Owner,
+        idempotency_key: Annotated[str | None, Query(max_length=64)] = None,
+    ) -> dict[str, Any]:
+        result = services.discovery.decide_many(
+            actor(session),
+            body.ids,
+            body.status,
+            reason=body.reason,
+            note=body.note,
+            idempotency_key=f"web:{idempotency_key}" if idempotency_key else None,
+        )
+        return {"result": jsonable_encoder(result)}
+
+    @app.get(f"{API}/companies/directory")
+    def company_directory(
+        session: Owner,
+        q: Annotated[str | None, Query(max_length=100)] = None,
+        tier: Annotated[int | None, Query(ge=1, le=3)] = None,
+        country: Annotated[str | None, Query(max_length=100)] = None,
+        tracked: bool | None = None,
+        offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ) -> dict[str, Any]:
+        page = services.directory.directory(
+            q=q, tier=tier, country=country, tracked=tracked, offset=offset, limit=limit
+        )
+        return {
+            "items": jsonable_encoder(page.items),
+            "total": page.total,
+            "offset": page.offset,
+            "limit": page.limit,
+            "stats": jsonable_encoder(services.directory.stats()),
+        }
+
+    @app.post(f"{API}/companies/directory/{{qid}}/track")
+    def company_track(
+        qid: Annotated[str, Path(pattern=r"^Q[0-9]{1,18}$")], body: TrackIn, session: Owner
+    ) -> dict[str, Any]:
+        item = services.directory.track(actor(session), qid, body.status)
+        return {"item": jsonable_encoder(item)}
 
     @app.post(f"{API}/companies", status_code=201)
     def company_add(body: CompanyIn, session: Owner) -> dict[str, Any]:

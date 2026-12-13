@@ -503,6 +503,22 @@ def test_companies_from_telegram(svc: Services) -> None:
     assert "Added" not in refused and refused
 
 
+def test_several_companies_at_once_from_telegram(svc: Services) -> None:
+    from jobradar.application.company_registry import company_for
+    from jobradar.infrastructure.db.session import transaction
+
+    _link(svc)
+    with transaction(svc.telegram._sessions) as db:
+        ids = [str(company_for(db, f"Multi {i}", "manual").id) for i in range(3)]
+    d = Dispatcher(svc)
+    text = _texts(
+        d.handle(_msg(f"/reject {ids[0][:8]} {ids[1][:8]} #{ids[2][:8]} ffffffff services"))
+    )
+    assert "3 now rejected" in text and "1 failed" in text
+    assert len(svc.discovery.list_companies("rejected")) == 3
+    assert "2 now approved" in _texts(d.handle(_msg(f"/approve {ids[0][:8]} {ids[1][:8]}")))
+
+
 def test_unlink_from_telegram(svc: Services) -> None:
     _link(svc)
     d = Dispatcher(svc)
