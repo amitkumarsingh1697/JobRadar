@@ -6,6 +6,18 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section A, part 1 — Expected salary and profile details (13 Dec 2026)
+
+### Added
+- Profile → Job search → Expected salary: minimum, preferred, currency, period, base or total pay, flexibility and "negotiable". The minimum is the same floor matching already used; it just has a screen now.
+- Jobs can now show "Meets your preferred salary" and "Near your minimum" as well as meets/below minimum.
+- Profile → Personal and professional: full name, phone, city, country, current CTC (private, never shared or put into forms), notice period. Name, phone and city are filled once from your approved profile.
+- Profile → Application documents: a saved cover letter (type it or upload a PDF/DOCX).
+- A completeness bar at the top of Profile.
+
+### Changed
+- Settings → Compensation now points to Profile → Expected salary.
+
 ## Profile: edit every section (13 Dec 2026)
 
 ### Added

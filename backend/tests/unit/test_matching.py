@@ -286,6 +286,49 @@ def test_salary_status(pay: tuple[m.Pay, ...], status: str) -> None:
     assert r.eligibility == "eligible"  # salary never decides eligibility
 
 
+def _inr(top: int) -> tuple[m.Pay, ...]:
+    return (m.Pay("base", "employer_disclosed", "INR", "year", None, Decimal(top)),)
+
+
+@pytest.mark.parametrize(("top", "status"), [
+    (9_500_000, "meets_target"),   # at or above the preferred ₹90L
+    (7_000_000, "meets_floor"),    # between minimum ₹60L and preferred
+    (5_500_000, "near_floor"),     # within 10% below the minimum
+    (5_300_000, "below_floor"),    # more than 10% below
+])  # fmt: skip
+def test_salary_target_and_flexibility(top: int, status: str) -> None:
+    floor = replace(WANTS.floor, target=Decimal(9_000_000), flex_pct=10)
+    r = run(w=replace(WANTS, floor=floor), p=replace(POSTING, pay=_inr(top)))
+    assert r.salary_status == status
+    assert r.eligibility == "eligible"  # never hides or rejects a job
+    assert f"salary.{status}" in keys(r)
+
+
+def test_salary_flexibility_never_moves_the_floor() -> None:
+    floor = replace(WANTS.floor, flex_pct=10)
+    assert floor.annual == WANTS.floor.annual  # the stated minimum is unchanged
+    no_flex = run(p=replace(POSTING, pay=_inr(5_500_000)))
+    assert no_flex.salary_status == "below_floor"  # without flexibility it is below
+    fits = [run(w=replace(WANTS, floor=replace(WANTS.floor, target=Decimal(9_000_000),
+                                                flex_pct=10)), p=replace(POSTING, pay=_inr(t)))
+            .preference_fit for t in (9_500_000, 7_000_000, 5_500_000, 5_300_000)]  # fmt: skip
+    assert fits == sorted(fits, reverse=True) and len(set(fits)) == 4
+
+
+def test_salary_target_in_another_currency_uses_the_rate() -> None:
+    floor = replace(WANTS.floor, target=Decimal(9_000_000))  # USD 70k floor => USD 105k target
+    usd = (m.Pay("base", "employer_disclosed", "USD", "year", None, Decimal(110_000),
+                 Decimal(110_000)),)  # fmt: skip
+    assert run(w=replace(WANTS, floor=floor), p=replace(POSTING, pay=usd)).salary_status == (
+        "meets_target"
+    )
+    usd_mid = (m.Pay("base", "employer_disclosed", "USD", "year", None, Decimal(80_000),
+                     Decimal(80_000)),)  # fmt: skip
+    assert run(w=replace(WANTS, floor=floor), p=replace(POSTING, pay=usd_mid)).salary_status == (
+        "meets_floor"
+    )
+
+
 def test_salary_never_hides_and_shapes_fit() -> None:
     below = replace(POSTING, pay=(m.Pay("base", "employer_disclosed", "INR", "year", None,
                                         Decimal(1_000_000)),))  # fmt: skip

@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError, errorMessage, upload } from "@/lib/api";
 import { shortDate } from "@/lib/format";
 import { useCapabilities } from "@/lib/queries";
+import { Completeness, CoverLetterPanel, ExpectedSalaryPanel, PersonalPanel, ProfessionalPanel, SearchPrefsPanel, useDetails } from "./DetailsPanels";
 import type { ApplyResult, CareerProfile, CareerSkill, HeaderField, ProfileLink, Resume } from "./types";
 
 const PROFILE_KEY = ["careerProfile"] as const;
@@ -181,7 +182,7 @@ function About({ profile }: { profile: CareerProfile }) {
   const yearsBad = form.years !== "" && (!/^\d{1,2}(\.\d)?$/.test(form.years) || Number(form.years) > 60);
 
   return (
-    <Panel title="About you" icon={<UserRound />} bodyClassName="space-y-4 p-4">
+    <Panel title="Summary and level" icon={<UserRound />} bodyClassName="space-y-4 p-4">
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -649,6 +650,8 @@ export function ProfilePage() {
     onError: (e) => toast.error(errorMessage(e)),
   });
   const p = profile.data;
+  const details = useDetails();
+  const d = details.data;
   const confirmed = p?.status === "confirmed";
 
   return (
@@ -673,7 +676,33 @@ export function ProfilePage() {
           )
         }
       />
+      {details.isPending ? (
+        <Skeleton className="h-40" />
+      ) : details.isError ? (
+        <Panel bodyClassName="p-4 text-sm text-danger">{errorMessage(details.error)}</Panel>
+      ) : d ? (
+        <>
+          <Completeness details={d} />
+          <h2 className="eyebrow pt-2">Personal and professional</h2>
+          <PersonalPanel key={`personal-${d.full_name}-${d.phone}-${d.city}-${d.country_code}`} details={d} />
+          <ProfessionalPanel key={`pro-${JSON.stringify(d.current_ctc)}-${d.notice_period_days}-${d.notice_negotiable}`} details={d} />
+        </>
+      ) : null}
+      <h2 className="eyebrow pt-2">Job search</h2>
+      <SearchPrefsPanel />
+      <ExpectedSalaryPanel />
+      <h2 className="eyebrow pt-2">Application documents</h2>
       {caps.has("resumes") && <Resumes />}
+      {d && <CoverLetterPanel key={`cl-${d.cover_letter_updated_at}`} details={d} />}
+      {caps.has("materials") && (
+        <Panel title="Tailored documents" icon={<FileText />} bodyClassName="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+          <p className="text-muted">Resumes and cover letters written for one job, from claims you approved.</p>
+          <Button asChild size="sm">
+            <Link to="/resumes">Open tailored documents</Link>
+          </Button>
+        </Panel>
+      )}
+      <h2 className="eyebrow pt-2">Experience and skills</h2>
       {profile.isPending ? (
         <Skeleton className="h-64" />
       ) : profile.isError ? (
@@ -688,14 +717,6 @@ export function ProfilePage() {
           ))}
         </>
       ) : null}
-      {caps.has("materials") && (
-        <Panel title="Tailored documents" icon={<FileText />} bodyClassName="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-          <p className="text-muted">Resumes and cover letters written for one job, from claims you approved.</p>
-          <Button asChild size="sm">
-            <Link to="/resumes">Open tailored documents</Link>
-          </Button>
-        </Panel>
-      )}
     </div>
   );
 }

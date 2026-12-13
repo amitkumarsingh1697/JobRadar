@@ -26,6 +26,7 @@ from jobradar.application import audit
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
 from jobradar.application.preferences import PreferenceService
+from jobradar.application.profile_details import chosen_name
 from jobradar.domain.apply_assist import (
     ACTIVE_STATUSES,
     AssistRefused,
@@ -37,12 +38,15 @@ from jobradar.domain.apply_assist import (
 )
 from jobradar.infrastructure.db.models import (
     ApplyAssistRun,
+    AppUser,
     Artifact,
+    CandidateProfile,
     Company,
     Job,
     Material,
     ProfileRevision,
 )
+from jobradar.infrastructure.db.scope import scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 from jobradar.observability.logging import redact
 
@@ -258,7 +262,9 @@ class ApplyAssistService:
             if profile is None:
                 raise ValidationFailedError("approve your profile first (Resume Studio)")
             try:
-                contact = Contact.from_profile(dict((profile.data or {}).get("contact") or {}))
+                contact = Contact.from_profile(
+                    _with_details(session, dict((profile.data or {}).get("contact") or {}))
+                )
             except AssistRefused as exc:
                 raise ValidationFailedError(str(exc)) from exc
             resume_path = self._file(session, resume)
@@ -532,3 +538,26 @@ def _view(session: Session, row: ApplyAssistRun) -> AssistView:
         ready_at=row.ready_at,
         finished_at=row.finished_at,
     )
+
+
+def _with_details(session: Session, contact: dict[str, Any]) -> dict[str, Any]:
+    """The profile file's contact block, with the name, phone and city edited on the
+    Profile page taking precedence (JR-P1-05). CTC and notice period are never used."""
+    uid = scoped_user_id(session)
+    if uid is None:
+        return contact
+    user = session.execute(
+        select(AppUser.display_name, AppUser.email).where(AppUser.id == uid)
+    ).first()
+    name = chosen_name(user.display_name, user.email) if user is not None else None
+    row = session.execute(
+        select(CandidateProfile.phone, CandidateProfile.city).where(CandidateProfile.user_id == uid)
+    ).first()
+    out = dict(contact)
+    if name:
+        out["name"] = name
+    if row is not None and row.phone:
+        out["phone"] = row.phone
+    if row is not None and row.city:
+        out["location"] = row.city
+    return out

@@ -9,6 +9,7 @@ export function Panel({
   children,
   className,
   bodyClassName,
+  id,
 }: {
   title?: ReactNode;
   icon?: ReactNode;
@@ -16,9 +17,10 @@ export function Panel({
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
+  id?: string;
 }) {
   return (
-    <section className={cn("flex min-w-0 flex-col rounded-md border border-border bg-surface-1", className)}>
+    <section id={id} className={cn("flex min-w-0 flex-col rounded-md border border-border bg-surface-1", className)}>
       {title && (
         <header className="flex h-11 items-center justify-between gap-3 border-b border-border px-4">
           <h2 className="flex items-center gap-2 text-md font-semibold text-fg [&_svg]:size-4 [&_svg]:text-muted">

@@ -1272,3 +1272,12 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Implemented | [ONLINE_LAUNCH_RUNBOOK.md](ONLINE_LAUNCH_RUNBOOK.md): state on 13 Dec; Amit's five picks (A1–A5) with costs; his sign-ups step by step (AWS account and budget, Parameter Store secrets, domain and DNS, BotFather, SES, Bedrock, Lightsail); Claude's engineering items C1–C7 (SaaS mode, SES adapter, Bedrock adapter and held-out switch-on rule, server scripts, ClamAV, bot go-live, restore drill); later approvals D1–D6 (private repo, counsel, sources, alpha, beta, pen test, EB-076); order of play |
 | Remaining | Waits on Amit's picks |
 
+
+## 64. Section A — PR 1: Expected salary and profile details (JR-P1-05, JR-P1-06; migration 0027)
+
+| | |
+|---|---|
+| Objective | Amit's brief (13 Dec), Section A. JR-P1-06: the live pay floor (`user_search_preference`) had no screen, and the Settings floor only fed the old evaluator. JR-P1-05: Profile had no full name, current CTC, notice period or saved cover letter |
+| Implemented | Migration **0027** (additive): `candidate_profile` phone, city, country, current CTC (amount, currency, period), notice period days and negotiable, cover letter text; `user_search_preference` salary target, flexibility % (0–50) and negotiable; `job_match.salary_status` gains `meets_target` and `near_floor`. `application/profile_details.py` (GET/PATCH `/api/v1/career/details`, cover-letter upload; name/phone/city copied once from the approved profile; audit records field names only, never values). Matching: target above the minimum, "near your minimum" inside the flexibility band; the minimum itself never moves. An annual INR/USD minimum saved on Profile is mirrored into the old floor so both evaluators agree. Profile page regrouped: completeness, Personal and professional, Job search (preferences, Expected salary), Application documents (resumes, cover letter, tailored), Experience and skills. Settings → Compensation now links to Profile → Expected salary. Apply assist uses the saved name/phone/city; CTC and notice are never filled into forms |
+| Tests | `unit/test_matching.py` (target, flexibility, other currency), `integration/test_profile_details.py` (both modes), `frontend/src/features/profile/details.test.ts`, migration round trip |
+| Remaining | Mac deploy needs Amit's go (migration). PR 2 Needs Review, PR 3 emails, PR 4 companies |

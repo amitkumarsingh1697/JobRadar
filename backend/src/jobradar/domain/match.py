@@ -14,7 +14,14 @@ GEO_ELIGIBILITY = ELIGIBILITY
 BANDS = ("strong", "good", "partial", "weak")
 CONFIDENCE = ("high", "medium", "low")
 USER_STATES = ("new", "seen", "dismissed", "saved")
-SALARY_STATUSES = ("meets_floor", "below_floor", "not_disclosed", "not_comparable")
+SALARY_STATUSES = (
+    "meets_target",
+    "meets_floor",
+    "near_floor",
+    "below_floor",
+    "not_disclosed",
+    "not_comparable",
+)
 
 _ELIGIBILITY_V1 = {"eligible": "eligible", "rejected": "ineligible", "uncertain": "unknown"}
 _GEO_V1 = {"confirmed": "eligible", "likely": "likely_eligible", "excluded": "ineligible"}
