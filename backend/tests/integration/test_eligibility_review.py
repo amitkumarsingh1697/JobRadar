@@ -102,7 +102,9 @@ def test_bad_verdicts_are_refused(client: TestClient, svc: Services) -> None:
     _login(client, svc)
     url = f"{V2}/jobs/{jobs['rust']}/eligibility"
     assert client.put(url, headers=_headers(client), json={"verdict": "maybe"}).status_code == 422
-    long = client.put(url, headers=_headers(client), json={"verdict": "eligible", "note": "x" * 501})
+    long = client.put(
+        url, headers=_headers(client), json={"verdict": "eligible", "note": "x" * 501}
+    )
     assert long.status_code == 422
     assert client.put(f"{V2}/jobs/{uuid.uuid4()}/eligibility", headers=_headers(client),
                       json={"verdict": "eligible"}).status_code == 404  # fmt: skip

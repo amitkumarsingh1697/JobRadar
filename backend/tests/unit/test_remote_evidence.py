@@ -20,7 +20,10 @@ from jobradar.domain.remote_evidence import remote_evidence
             "locked",
         ),
         ("Fully remote, hiring anywhere in India. Pay in INR.", "open"),
-        ("You'll overlap with IST mornings. 401(k) for US staff; must hold US work authorization.", "open"),
+        (
+            "You'll overlap with IST mornings. 401(k) for US staff; must hold US work authorization.",
+            "open",
+        ),
         ("Remote. Great team, interesting problems.", "none"),
         ("You must have the right to work in the UK. Pension auto-enrolment.", "hint"),
         ("", "none"),

@@ -45,9 +45,7 @@ def upgrade() -> None:
                                 name=op.f("fk_job_eligibility_override_job_id_job")),
         sa.PrimaryKeyConstraint("user_id", "job_id", name=op.f("pk_job_eligibility_override")),
     )  # fmt: skip
-    op.create_index(
-        "ix_job_eligibility_override_job_id", "job_eligibility_override", ["job_id"]
-    )
+    op.create_index("ix_job_eligibility_override_job_id", "job_eligibility_override", ["job_id"])
     op.execute(sa.text('ALTER TABLE "job_eligibility_override" ENABLE ROW LEVEL SECURITY'))
     op.execute(sa.text(
         'CREATE POLICY user_isolation ON "job_eligibility_override" '
