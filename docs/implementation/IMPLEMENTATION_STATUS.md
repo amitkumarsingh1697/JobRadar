@@ -1177,4 +1177,17 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Database changes | Migration 0024, additive (two nullable columns, one partial index, one function) |
 | API changes | Additive (`merged_into_id` on the job card) |
 | Tests | `integration/test_dedupe_review.py` (2: queue, bad keep 422, CSRF, merge keeps the job seen first, the application and saved state move, postings move, two events, merged job hidden from both lists and marked on its detail, 409 twice, split moves postings back and keeps the application, split twice 409, audit; keep the other job, distinct closes the "possible duplicate" label, 404, employer queue answers) in both modes; frontend `contributions.test.ts` (default kept job); browser check |
-| Remaining | M5.5 official bot (needs Amit's picks); Gate 5 review |
+| Remaining | Merged as PR #86 (fd9c2d4). M5.6 free beta plan; M5.5 official bot (needs Amit's picks); Gate 5 review |
+
+## 55. M5.6 — Free beta plan: fair-use limits and usage (no migration)
+
+| | |
+|---|---|
+| Objective | Every online account is on one free `beta` plan with the same fair-use limits, shown in Settings → Plan and usage; the personal edition shows "no limits" (DEC-07, SCR-23) |
+| Backlog / requirements | EB-052, PRD-BILL-002, PRD-BILL-006; API-AUTH-22, API-AUTH-23, API-OPS-10; TC-BILL-06 |
+| Implemented | `domain/plans.py`: `BETA` (stored resumes 3, saved searches 5, new-job alerts on Telegram 20 a day; always included: tracking, search, digests, export and deletion) and `PERSONAL` (same items, no limits). `application/plans.py` `PlanService`: `usage` (counted from the records themselves, so it can't drift; "a day" is the last 24 hours, with the time the oldest use drops out), `check`, and an operator view of any account's counters. Enforced where the action happens: resumes (`SAAS_LIMITS.stored` now comes from the plan), saved searches (`SearchService(max_saved=…)`, 429 `quota_exceeded`; the personal edition keeps its safety cap of 25) and Telegram alerts (`NotificationService(caps=…)`: beyond 20 a day the alert stays in the inbox and is not sent). Capability `plan` (both editions). Routes `GET /me/usage`, `GET /plans` (public), `GET /admin/users/{id}/usage` (SaaS operators). Web: Settings → Plan and usage with bars and "Always included" |
+| Deviations | (1) No `plan`/`subscription`/`usage_counter` tables yet: one plan per edition needs no storage, and counting from the records avoids a second source of truth. They arrive with paid plans (Approval Required). (2) "Run discovery 10 a day" waits until people can start a refresh themselves in SaaS (only operators can today, and they are not limited). (3) Role families (5) and countries (10) are not limited yet; they join when those preferences move to the v2 screens. (4) Over the saved-search limit the API now answers 429 `quota_exceeded` (was 422) in both editions |
+| Database changes | None |
+| API changes | Additive; saved-search over-limit status 422 → 429 |
+| Tests | `integration/test_plans.py` (beta: public plan list, usage, 6th saved search refused with 429, the 21st Telegram alert held back, counters and reset time, operator view, 404, non-operator closed; personal: no limits, more than 5 saved searches); frontend `plan.test.ts`; browser check |
+| Remaining | M5.5 official bot (needs Amit's picks: bot username, email provider, domain); Gate 5 review |

@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## M5.6 — 13 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, docs validator; frontend tsc, lint, vitest (36), build | Pass | |
+| New: `integration/test_plans.py` | 1 passed + 1 skipped in each mode (each test belongs to one edition) | |
+| Related: test_editions, test_search, test_notification_inbox, test_digests, test_telegram, test_api, resume suites, unit notification rules | 207 passed + 1 skipped (both modes) | Full suites run in CI on the PR |
+| Browser (Playwright, SaaS edition over https) | Pass | Settings → Plan and usage shows the three limits and what is always included; no page errors |
+
 ## M5.4c — 13 Dec 2026
 
 | Test | Result | Notes |

@@ -25,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
+from jobradar.application.plans import PlanLimitError
 from jobradar.domain import job_filter as jf
 from jobradar.domain import salary_display
 from jobradar.infrastructure.db.models import (
@@ -91,8 +92,15 @@ def _num(value: Decimal | None) -> float | None:
 
 
 class SearchService:
-    def __init__(self, sessions: sessionmaker[Session], *, clock: Any = None) -> None:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        *,
+        clock: Any = None,
+        max_saved: int | None = MAX_SAVED_SEARCHES,
+    ) -> None:
         self._sessions = sessions
+        self._max_saved = max_saved or MAX_SAVED_SEARCHES
         self._now = clock or (lambda: datetime.now(UTC))
 
     # ------------------------------------------------------------------ search
@@ -479,8 +487,8 @@ class SearchService:
             count = session.scalar(
                 select(func.count()).select_from(SavedSearch).where(SavedSearch.user_id == uid)
             )
-            if (count or 0) >= MAX_SAVED_SEARCHES:
-                raise ValidationFailedError(f"at most {MAX_SAVED_SEARCHES} saved searches")
+            if (count or 0) >= self._max_saved:
+                raise PlanLimitError(f"You can keep {self._max_saved} saved searches.")
             if clean.get("is_default"):
                 _clear_default(session, uid)
             row = SavedSearch(user_id=uid, **clean)
