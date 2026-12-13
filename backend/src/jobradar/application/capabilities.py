@@ -62,7 +62,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         "jobs", "Browse jobs and see why they match", Layer.EVERYDAY, BOTH,
         api=("/dashboard/summary", "/jobs", "/jobs/counts", "/jobs/{job_id}"),
         telegram=("status", "dashboard", "top", "jobs", "job", "others", "listings", "why",
-                  "sheet"),
+                  "sheet", "review", "canapply", "notforme", "undecide"),
         telegram_buttons=("why", "in"),
     ),
     Capability(
@@ -131,6 +131,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         Layer.EVERYDAY, BOTH,
         api=("/v2/jobs/search", "/v2/jobs/{job_id}", "/v2/jobs/{job_id}/save",
              "/v2/jobs/{job_id}/dismiss", "/v2/jobs/{job_id}/postings",
+             "/v2/jobs/{job_id}/eligibility",
              "/v2/feed", "/v2/feed/sections", "/v2/feed/facets", "/v2/feed/seen",
              "/v2/saved-jobs", "/v2/saved-searches", "/v2/review",
              "/v2/saved-searches/{search_id}"),

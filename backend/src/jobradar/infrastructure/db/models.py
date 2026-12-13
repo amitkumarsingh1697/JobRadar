@@ -991,6 +991,27 @@ class JobMatch(Base):
     )
 
 
+class JobEligibilityOverride(Base):
+    """A person's own verdict on a job: wins over the matching (JR-P1-01; 0028)."""
+
+    __tablename__ = "job_eligibility_override"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    )
+    verdict: Mapped[str] = mapped_column(String(12))
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("verdict IN ('eligible','ineligible')", name="verdict"),
+        CheckConstraint("note IS NULL OR length(note) <= 500", name="note_length"),
+        Index("ix_job_eligibility_override_job_id", "job_id"),
+    )
+
+
 class VerificationCheck(Base):
     __tablename__ = "verification_check"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)

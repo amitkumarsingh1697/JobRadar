@@ -34,6 +34,7 @@ from jobradar.application.auth import RateLimitedError
 from jobradar.application.errors import AppError, NotFoundError, ValidationFailedError
 from jobradar.application.exports import ExportFilters
 from jobradar.application.refs import short
+from jobradar.application.runs import JobFilters
 from jobradar.application.schedules import PRESETS
 from jobradar.application.worker import TaskView
 from jobradar.bootstrap import Services
@@ -66,6 +67,10 @@ COMMANDS: list[tuple[str, str]] = [
     ("job", "One job: /job <id>"),
     ("listings", "Where this job is posted, and possible duplicates: /listings <id>"),
     ("why", "Why a job scored as it did: /why <id>"),
+    ("review", "Jobs that need your review, with what is missing"),
+    ("canapply", "You can apply to this job: /canapply <id> [note]"),
+    ("notforme", "This job is not for you: /notforme <id> [note]"),
+    ("undecide", "Let matching decide again: /undecide <id>"),
     ("materials", "Tailored resumes and cover letter: /materials <id>"),
     ("docs", "Send the documents already made: /docs <id>"),
     ("reviewed", "Mark a job's latest documents as reviewed: /reviewed <id>"),
@@ -262,6 +267,10 @@ class Dispatcher:
             "others": self._listings,  # v1 name, kept as an alias (M4.5)
             "listings": self._listings,
             "why": self._why,
+            "review": self._review,
+            "canapply": lambda ctx, args: self._verdict(ctx, args, "eligible"),
+            "notforme": lambda ctx, args: self._verdict(ctx, args, "ineligible"),
+            "undecide": self._undecide,
             "materials": self._materials,
             "docs": self._docs,
             "reviewed": self._reviewed,
@@ -541,6 +550,37 @@ class Dispatcher:
         for m in latest.values():
             self.queue_material(m.id, f"docs:{m.id}:{secrets.token_hex(4)}")
         ctx.say(f"Sending {len(latest)} document(s).")
+
+    def _review(self, ctx: _Ctx, args: str) -> None:
+        """JR-P1-01: the jobs matching couldn't settle, with what is missing."""
+        rows = self.s.runs.list_jobs(PAGE, eligibility=["uncertain"], sort="priority",
+                                     filters=JobFilters(statuses=("untracked",)))  # fmt: skip
+        total = self.s.runs.job_counts().review
+        if not rows:
+            ctx.say("Nothing needs your review.")
+            return
+        lines = [f"{total} job(s) need your review. The first {len(rows)}:"]
+        for j in rows:
+            why = self.s.eligibility_review.explain(j.id)
+            missing = why["missing"][0] if why["missing"] else why["recommended_action"]
+            lines += [f"#{short(j.id)} {j.title} · {j.company}", f"  {missing}"]
+        lines.append("Mark one: /canapply <id> [note] or /notforme <id> [note]")
+        ctx.say("\n".join(lines))
+
+    def _verdict(self, ctx: _Ctx, args: str, verdict: str) -> None:
+        usage = (
+            "/canapply <job id> [note]" if verdict == "eligible" else "/notforme <job id> [note]"
+        )
+        ref, _, note = _need(args, usage).partition(" ")
+        job_id = self.s.runs.resolve_job(ref)
+        self.s.eligibility_review.decide(ctx.actor, job_id, verdict, note.strip() or None)
+        said = "you can apply" if verdict == "eligible" else "not for you"
+        ctx.say(f"Noted: #{short(job_id)} is {said}. Undo with /undecide {short(job_id)}")
+
+    def _undecide(self, ctx: _Ctx, args: str) -> None:
+        job_id = self.s.runs.resolve_job(_need(args, "/undecide <job id>"))
+        out = self.s.eligibility_review.undo(ctx.actor, job_id)
+        ctx.say(f"Matching decides #{short(job_id)} again: {out['eligibility']}.")
 
     def _reviewed(self, ctx: _Ctx, args: str) -> None:
         job_id = self.s.runs.resolve_job(_need(args, "/reviewed <job id>"))

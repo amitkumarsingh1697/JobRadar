@@ -226,6 +226,13 @@ class ProfilePatchIn(_Body):
     summary: str | None = Field(default=None, max_length=5000)
 
 
+class VerdictIn(_Body):
+    """Your own eligibility verdict on a job (JR-P1-01)."""
+
+    verdict: str = Field(max_length=12)
+    note: str | None = Field(default=None, max_length=500)
+
+
 class DetailsIn(_Body):
     """Personal and application details (JR-P1-05). Types are checked by the service."""
 
@@ -994,6 +1001,26 @@ def create_app(services: Services) -> FastAPI:
     def job_postings(session: Owner, job_id: Annotated[str, Path(max_length=36)]) -> dict[str, Any]:
         """EB-074: every posting of this job, and possible duplicates with the reason."""
         return dict(jsonable_encoder(search.postings(job_id)))
+
+    @app.get(f"{API2}/jobs/{{job_id}}/eligibility")
+    def job_eligibility(
+        session: Owner, job_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """JR-P1-01: why a job needs review: rules, missing facts, evidence, next step."""
+        return dict(jsonable_encoder(services.eligibility_review.explain(job_id)))
+
+    @app.put(f"{API2}/jobs/{{job_id}}/eligibility")
+    def job_eligibility_set(
+        body: VerdictIn, session: Owner, job_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        out = services.eligibility_review.decide(actor(session), job_id, body.verdict, body.note)
+        return dict(jsonable_encoder(out))
+
+    @app.delete(f"{API2}/jobs/{{job_id}}/eligibility")
+    def job_eligibility_clear(
+        session: Owner, job_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        return dict(jsonable_encoder(services.eligibility_review.undo(actor(session), job_id)))
 
     @app.post(f"{API2}/jobs/{{job_id}}/save")
     def save_job(session: Owner, job_id: Annotated[str, Path(max_length=36)]) -> dict[str, Any]:

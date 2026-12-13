@@ -788,3 +788,16 @@ def test_listings_shows_where_a_job_is_posted(
     assert "Same company and title, same place" in out
     assert "Usage" in _texts(d.handle(_msg("/listings")))
     assert "listings" in [c for c, _ in COMMANDS]
+
+
+def test_review_and_your_verdict_through_the_bot(svc: Services) -> None:  # JR-P1-01
+    _link(svc)
+    job = _job(svc)
+    d = Dispatcher(svc)
+    assert "review" in _texts(d.handle(_msg("/review"))).lower()
+    assert "not for you" in _texts(d.handle(_msg(f"/notforme {job[:8]} US only")))
+    assert svc.eligibility_review.explain(job)["your_verdict"]["note"] == "US only"
+    assert "you can apply" in _texts(d.handle(_msg(f"/canapply {job[:8]}")))
+    assert "again" in _texts(d.handle(_msg(f"/undecide {job[:8]}")))
+    assert svc.eligibility_review.explain(job)["your_verdict"] is None
+    assert "/canapply" in _texts(d.handle(_msg("/help")))

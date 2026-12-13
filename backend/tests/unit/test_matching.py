@@ -12,6 +12,7 @@ import pytest
 
 from jobradar.domain import matching as m
 from jobradar.domain import taxonomy as tax
+from jobradar.domain.remote_evidence import remote_evidence
 
 T = tax.load()
 NOW = datetime(2026, 12, 8, tzinfo=UTC)
@@ -366,3 +367,47 @@ def test_thin_evidence_is_never_strong() -> None:  # M3.4h: band reads evidence-
     assert r.low_evidence and r.band in ("partial", "weak")  # …but that is not a strong match
     full = run(p=replace(POSTING, skills={"java": "required", "spring": "required"}))
     assert full.coverage >= 0.6 and full.band == "strong"
+
+
+# ---------------------------------------------------- JR-P1-01: remote evidence
+
+
+def _remote_unknown(text: str) -> m.Posting:
+    return replace(POSTING, arrangement="remote", remote_scope="unknown", offices=(),
+                   evidence=remote_evidence(text))  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("text", "location", "eligibility"),
+    [
+        ("Remote. Great team.", "unknown", "unknown"),
+        ("We match your 401(k).", "unknown", "unknown"),
+        ("401(k) match. Must be authorized to work in the United States.", "fail", "ineligible"),
+        ("Hiring anywhere in India; IST hours.", "pass", "likely_eligible"),
+    ],
+)
+def test_remote_evidence_settles_unknown_remote_jobs(
+    text: str, location: str, eligibility: str
+) -> None:
+    r = run(p=_remote_unknown(text))
+    assert r.rules["location"] == location
+    assert r.eligibility == eligibility or (
+        eligibility == "likely_eligible" and r.eligibility == "eligible"
+    )
+    if location != "unknown":
+        rendered = [m.render(x) for x in r.reasons]
+        assert any("India" in s or "another country" in s for s in rendered)
+
+
+def test_us_signals_do_not_count_against_a_us_resident() -> None:
+    us = m.Wants(places=(m.Place("US"),))
+    r = run(w=us, p=_remote_unknown("401(k). Must be authorized to work in the United States."))
+    assert r.rules["location"] == "unknown"
+
+
+def test_a_job_with_no_place_but_two_lock_signals_is_ineligible() -> None:
+    bare = replace(POSTING, arrangement="unknown", offices=(),
+                   evidence=remote_evidence("W-2 role. E-Verify employer. 401k."))  # fmt: skip
+    assert run(p=bare).rules["location"] == "fail"
+    one = replace(bare, evidence=remote_evidence("401k"))
+    assert run(p=one).rules["location"] == "unknown"

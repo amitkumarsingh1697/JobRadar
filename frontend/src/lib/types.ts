@@ -50,6 +50,30 @@ export interface Job {
   other_postings_total: number;
   /** EB-074: more postings merged into this job (another site or link). */
   also_posted: number;
+  /** JR-P1-01: who decided `eligibility`: your own verdict, the matching, or the old evaluator. */
+  eligibility_source?: "you" | "matching" | "v1";
+  /** JR-P1-06: how the pay compares with your expected salary (matching only). */
+  salary_status?: string | null;
+}
+
+/** GET /api/v2/jobs/{id}/eligibility (JR-P1-01). */
+export interface EligibilityReview {
+  job_id: string;
+  eligibility: Eligibility;
+  decided_by: "you" | "matching" | "v1";
+  matching: {
+    eligibility: "eligible" | "likely_eligible" | "unknown" | "ineligible";
+    confidence: "high" | "medium" | "low";
+    rules: Record<string, "pass" | "unknown" | "fail">;
+    explanation: string[];
+    computed_with: string;
+  } | null;
+  failed: string[];
+  missing: string[];
+  evidence: { against: string[]; for: string[] };
+  confidence: "high" | "medium" | "low";
+  recommended_action: string;
+  your_verdict: { verdict: "eligible" | "ineligible"; note: string | null; updated_at: string } | null;
 }
 
 /**

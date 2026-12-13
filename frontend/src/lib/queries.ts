@@ -27,6 +27,7 @@ export const keys = {
   jobsAll: ["jobs"] as const,
   job: (id: string) => ["job", id] as const,
   jobV2: (id: string) => ["jobV2", id] as const,
+  jobEligibility: (id: string) => ["jobEligibility", id] as const,
   postings: (id: string) => ["postings", id] as const,
   counts: (since?: string) => ["jobCounts", since ?? ""] as const,
   summary: ["summary"] as const,

@@ -34,6 +34,7 @@ from typing import Any
 from jobradar.domain import taxonomy as tax
 from jobradar.domain.lifecycle import ENDED
 from jobradar.domain.match import band as band_of
+from jobradar.domain.remote_evidence import LABEL, LOCKS_TO, RemoteEvidence
 from jobradar.domain.text import normalize_title
 
 SCORING_VERSION = "m2.0"
@@ -212,6 +213,8 @@ class Posting:
     remote_regions: frozenset[str] = frozenset()
     visa: str = "unknown"  # offered | not_offered | unknown
     pay: tuple[Pay, ...] = ()
+    # Soft signals from the text about who may take it (JR-P1-01, domain/remote_evidence)
+    evidence: RemoteEvidence | None = None
 
 
 # ------------------------------------------------------------------------ outputs
@@ -395,13 +398,42 @@ def _remote(w: Wants, p: Posting, reasons: list[Reason]) -> tuple[str, Place | N
         reasons.append(Reason("eligibility.location.remote_elsewhere",
                               {"countries": sorted(p.remote_regions)}))  # fmt: skip
         return FAIL, None
+    verdict = _evidence(p, home.country)
+    if verdict == "open":
+        found = p.evidence.positive if p.evidence else ()
+        reasons.append(Reason("eligibility.location.remote_signal_open",
+                              {"signals": [LABEL[k] for k in found]}))  # fmt: skip
+        return PASS, home
+    if verdict == "locked":
+        reasons.append(Reason("eligibility.location.remote_signal_locked",
+                              {"signals": _against(p, home.country)}))  # fmt: skip
+        return FAIL, None
+    if verdict == "hint":
+        reasons.append(Reason("eligibility.location.remote_signal_hint",
+                              {"signals": _against(p, home.country)}))  # fmt: skip
     reasons.append(Reason("eligibility.location.remote_unknown"))
     return UNKNOWN, home
+
+
+def _evidence(p: Posting, country: str) -> str:
+    return "none" if p.evidence is None else p.evidence.for_home(country)
+
+
+def _against(p: Posting, country: str) -> list[str]:
+    if p.evidence is None:
+        return []
+    return [LABEL[k] for k in p.evidence.negative if country not in LOCKS_TO.get(k, frozenset())]
 
 
 def _onsite(w: Wants, p: Posting, reasons: list[Reason]) -> tuple[str, Place | None]:
     countries = [o for o in p.offices if o.country]
     if not countries:
+        # No office named: two independent region-lock signals still settle it (JR-P1-01).
+        home = w.residence
+        if home is not None and _evidence(p, home.country) == "locked":
+            reasons.append(Reason("eligibility.location.remote_signal_locked",
+                                  {"signals": _against(p, home.country)}))  # fmt: skip
+            return FAIL, None
         reasons.append(Reason("eligibility.location.unknown"))
         return UNKNOWN, None
     for office in countries:
@@ -804,6 +836,9 @@ TEMPLATES: dict[str, str] = {
     "eligibility.location.outside": "Office in {places}, outside your locations",
     "eligibility.location.relocation": "Office in {places}; you said you could relocate",
     "eligibility.location.unknown": "The posting doesn't say where the job is",
+    "eligibility.location.remote_signal_open": "Remote; the posting points to India ({signals})",
+    "eligibility.location.remote_signal_locked": "Looks limited to another country ({signals})",
+    "eligibility.location.remote_signal_hint": "One sign it may be for another country ({signals})",
     "eligibility.authorization.sponsored": "The posting offers visa sponsorship",
     "eligibility.authorization.no_sponsorship": (
         "You need sponsorship in {country}; the posting says it offers none"
