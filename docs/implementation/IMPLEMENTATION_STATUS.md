@@ -1264,3 +1264,11 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Tests | `integration/test_job_match_lifecycle.py` (new-matching rows pass; v1 drift still fails) |
 | Remaining | Code-only Mac deploy |
 
+## 63. Online launch runbook (docs only)
+
+| | |
+|---|---|
+| Objective | Amit (13 Dec): write down every open item for the online version, with exact steps, pricing, why, where and how, so the work can be picked up later |
+| Implemented | [ONLINE_LAUNCH_RUNBOOK.md](ONLINE_LAUNCH_RUNBOOK.md): state on 13 Dec; Amit's five picks (A1–A5) with costs; his sign-ups step by step (AWS account and budget, Parameter Store secrets, domain and DNS, BotFather, SES, Bedrock, Lightsail); Claude's engineering items C1–C7 (SaaS mode, SES adapter, Bedrock adapter and held-out switch-on rule, server scripts, ClamAV, bot go-live, restore drill); later approvals D1–D6 (private repo, counsel, sources, alpha, beta, pen test, EB-076); order of play |
+| Remaining | Waits on Amit's picks |
+

@@ -81,6 +81,8 @@ curl -s http://127.0.0.1:8765/readyz  # {"status":"ready",...}
 
 ## 2. SaaS — not deployable yet
 
+Everything still needed to put the online version on a server (picks, sign-ups, engineering, approvals, costs and exact steps) is in [ONLINE_LAUNCH_RUNBOOK](ONLINE_LAUNCH_RUNBOOK.md).
+
 - `JR_MODE=saas` is refused at start-up until M1 delivers accounts and isolation (`jobradar config check` explains why).
 - Staging (Stage A) waits for the hosting comparison (EB-044) and Amit's approval of provider, region and monthly cost (EB-045, DEC-03, ₹5,000/month ceiling). Production deployments and production migrations always need explicit approval.
 - When it exists, every SaaS deployment must pass `jobradar config check` with `JR_ENV=staging|production`: an https public origin, a non-loopback database, secure cookies, the data key from the secret manager, JSON logs, no personal-edition settings and no LLM until a provider is approved.
