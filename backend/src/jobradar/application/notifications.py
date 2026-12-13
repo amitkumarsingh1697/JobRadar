@@ -1,27 +1,41 @@
 """Outbox of messages for the owner (TELEGRAM_INTERFACE.md §2 rows 1.4, 5.1-5.4).
 
 Producers (the worker after a run, background generation) add rows; only the Telegram
-bot loop reads and sends them. ``dedupe_key`` is unique, so the same alert is never
-queued twice, and a restart delivers what is still pending exactly once.
+bot loop reads and sends them. ``dedupe_key`` is unique per user, so the same alert is
+never queued twice, and a restart delivers what is still pending exactly once.
+
+M5.2: every message also appears in the in-app inbox (API-NOTIF-01..02). Delivery
+settings per channel and kind (API-PREF-04..05) decide whether Telegram sends it now,
+after quiet hours, or not at all (``suppressed``: turned off or over the daily cap).
+With no settings saved, everything is sent at once, as before.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.application.exports import ExportFilters, ExportService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.runs import RunService
-from jobradar.infrastructure.db.models import Company, EmailMessage, Job, Notification
-from jobradar.infrastructure.db.scope import scoped_user_id
+from jobradar.infrastructure.db.models import (
+    AppUser,
+    Company,
+    EmailMessage,
+    Job,
+    Notification,
+    NotificationPreference,
+)
+from jobradar.infrastructure.db.scope import mine, scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 
 MAX_ATTEMPTS = 3
@@ -33,6 +47,94 @@ EMAIL_LABELS = {
     "offer": "Offer",
 }
 EXPIRE_AFTER = timedelta(hours=24)
+CHANNELS = ("telegram",)  # email waits for an approved provider (EB-045); web is the inbox
+KINDS = ("instant_alert", "daily_digest", "weekly_digest", "application_reminder",
+         "source_issue", "account")  # fmt: skip
+KIND_LABELS = {
+    "instant_alert": "New matching jobs",
+    "daily_digest": "Daily digest",
+    "weekly_digest": "Weekly digest",
+    "application_reminder": "Application updates",
+    "source_issue": "Search runs and source problems",
+    "account": "Account and connection notices",
+}
+INBOX_LIMIT = 100
+
+
+def category(kind: str, key: str) -> str:
+    """The settings kind a queued message belongs to."""
+    if kind == "job_alert":
+        return "instant_alert"
+    if key.startswith("digest:daily:"):
+        return "daily_digest"
+    if key.startswith("digest:weekly:"):
+        return "weekly_digest"
+    if key.startswith(("email:", "reminder:")):
+        return "application_reminder"
+    if key.startswith("run:"):
+        return "source_issue"
+    return "account"
+
+
+def _category_clause(cat: str) -> ColumnElement[bool]:
+    key = Notification.dedupe_key
+    other = ~key.like("email:%") & ~key.like("reminder:%") & ~key.like("run:%")
+    other &= ~key.like("digest:%") & (Notification.kind != "job_alert")
+    return {
+        "instant_alert": Notification.kind == "job_alert",
+        "daily_digest": key.like("digest:daily:%"),
+        "weekly_digest": key.like("digest:weekly:%"),
+        "application_reminder": key.like("email:%") | key.like("reminder:%"),
+        "source_issue": key.like("run:%"),
+    }.get(cat, other)
+
+
+def in_quiet_hours(local: time, start: time, end: time) -> bool:
+    """[start, end) in local time; a window may cross midnight (22:00-07:00)."""
+    if start == end:
+        return False
+    if start < end:
+        return start <= local < end
+    return local >= start or local < end
+
+
+def quiet_until(now: datetime, tz: str, start: time, end: time) -> datetime | None:
+    """When the quiet window ends (UTC), or None when ``now`` is outside it."""
+    try:
+        zone = ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo("UTC")
+    local = now.astimezone(zone)
+    if not in_quiet_hours(local.time(), start, end):
+        return None
+    end_at = local.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
+    if end_at <= local:
+        end_at += timedelta(days=1)
+    return end_at.astimezone(UTC)
+
+
+@dataclass(frozen=True, slots=True)
+class InboxItem:
+    id: str
+    category: str
+    title: str
+    body: str | None
+    job_id: str | None
+    created_at: datetime
+    read_at: datetime | None
+    channel: str
+    delivery: str  # pending, sent, failed, expired, suppressed
+
+
+@dataclass(frozen=True, slots=True)
+class DeliverySetting:
+    channel: str
+    kind: str
+    label: str
+    enabled: bool
+    max_per_day: int | None
+    quiet_start: time | None
+    quiet_end: time | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,20 +165,25 @@ class NotificationService:
 
     def enqueue(self, kind: str, key: str, payload: dict[str, Any]) -> bool:
         """Queue one message. Returns False when this key was queued before."""
+        now = self._now()
         with transaction(self._sessions) as session:
+            uid = scoped_user_id(session)
+            status, not_before = self._delivery(session, uid, category(kind, key), now)
             created = session.scalar(
                 pg_insert(Notification)
                 .values(
                     id=uuid.uuid4(),
-                    user_id=scoped_user_id(session),
+                    user_id=uid,
                     kind=kind[:30],
                     dedupe_key=key[:200],
                     payload=payload,
-                    status="pending",
+                    status=status,
                     attempts=0,
-                    created_at=self._now(),
+                    not_before=not_before,
+                    channel="telegram",
+                    created_at=now,
                 )
-                .on_conflict_do_nothing(index_elements=["dedupe_key"])
+                .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])
                 .returning(Notification.id)
             )
             return created is not None
@@ -219,3 +326,178 @@ class NotificationService:
                 .where(Notification.id == uuid.UUID(notification_id))
                 .values(not_before=self._now() + timedelta(seconds=max(1, retry_after_s)))
             )
+
+    # ------------------------------------------------------- delivery settings
+
+    def _delivery(
+        self, session: Session, uid: uuid.UUID | None, cat: str, now: datetime
+    ) -> tuple[str, datetime | None]:
+        """("pending", None) unless a saved setting holds or suppresses Telegram delivery."""
+        if uid is None:
+            return "pending", None
+        pref = session.get(NotificationPreference, (uid, "telegram", cat))
+        if pref is None:
+            return "pending", None
+        if not pref.enabled:
+            return "suppressed", None
+        if pref.max_per_day:
+            sent = session.scalar(
+                select(func.count())
+                .select_from(Notification)
+                .where(
+                    Notification.user_id == uid,
+                    Notification.channel == "telegram",
+                    Notification.status.in_(("pending", "sent")),
+                    Notification.created_at > now - timedelta(days=1),
+                    _category_clause(cat),
+                )
+            )
+            if (sent or 0) >= pref.max_per_day:
+                return "suppressed", None
+        if pref.quiet_start is not None and pref.quiet_end is not None:
+            tz = session.scalar(select(AppUser.timezone).where(AppUser.id == uid)) or "UTC"
+            return "pending", quiet_until(now, tz, pref.quiet_start, pref.quiet_end)
+        return "pending", None
+
+    def settings(self) -> list[DeliverySetting]:
+        """Every channel and kind, with defaults where nothing is saved (API-PREF-04)."""
+        with self._sessions() as session:
+            saved = {
+                (p.channel, p.kind): p
+                for p in session.scalars(
+                    select(NotificationPreference).where(
+                        mine(session, NotificationPreference.user_id)
+                    )
+                )
+            }
+        out: list[DeliverySetting] = []
+        for ch in CHANNELS:
+            for k in KINDS:
+                p = saved.get((ch, k))
+                out.append(DeliverySetting(
+                    ch, k, KIND_LABELS[k], p.enabled if p else True,
+                    p.max_per_day if p else None, p.quiet_start if p else None,
+                    p.quiet_end if p else None,
+                ))  # fmt: skip
+        return out
+
+    def update_settings(self, items: Sequence[dict[str, Any]]) -> list[DeliverySetting]:
+        """Save some settings (API-PREF-05). Quiet hours are one window per channel."""
+        problems: list[dict[str, str]] = []
+        for i, item in enumerate(items):
+            if item.get("channel") not in CHANNELS:
+                problems.append({"field": f"items.{i}.channel", "message": "Unknown channel."})
+            if item.get("kind") not in KINDS:
+                problems.append({"field": f"items.{i}.kind", "message": "Unknown kind."})
+            cap = item.get("max_per_day")
+            if cap is not None and not 1 <= int(cap) <= 200:
+                problems.append({"field": f"items.{i}.max_per_day", "message": "Use 1 to 200."})
+            if (item.get("quiet_start") is None) != (item.get("quiet_end") is None):
+                problems.append({"field": f"items.{i}.quiet_start", "message": "Give both ends."})
+        if problems:
+            raise ValidationFailedError(" ".join(f"{p['field']}: {p['message']}" for p in problems))
+        now = self._now()
+        with transaction(self._sessions) as session:
+            uid = scoped_user_id(session)
+            if uid is None:
+                raise NotFoundError("Sign in first.")
+            for item in items:
+                values = {
+                    "enabled": bool(item.get("enabled", True)),
+                    "max_per_day": item.get("max_per_day"),
+                    "quiet_start": item.get("quiet_start"),
+                    "quiet_end": item.get("quiet_end"),
+                    "updated_at": now,
+                }
+                session.execute(
+                    pg_insert(NotificationPreference)
+                    .values(user_id=uid, channel=item["channel"], kind=item["kind"], **values)
+                    .on_conflict_do_update(
+                        index_elements=["user_id", "channel", "kind"], set_=values
+                    )
+                )
+        return self.settings()
+
+    # ------------------------------------------------------------------- inbox
+
+    def inbox(self, *, unread_only: bool = False, limit: int = 50) -> tuple[list[InboxItem], int]:
+        """Newest first, with the number still unread (API-NOTIF-01)."""
+        limit = max(1, min(limit, INBOX_LIMIT))
+        with self._sessions() as session:
+            own = mine(session, Notification.user_id)
+            unread = session.scalar(
+                select(func.count())
+                .select_from(Notification)
+                .where(own, Notification.read_at.is_(None))
+            )
+            q = select(Notification).where(own)
+            if unread_only:
+                q = q.where(Notification.read_at.is_(None))
+            rows = session.scalars(q.order_by(Notification.created_at.desc()).limit(limit)).all()
+            job_ids = {
+                uuid.UUID(str(r.payload["job_id"]))
+                for r in rows
+                if r.kind == "job_alert" and _is_uuid(r.payload.get("job_id"))
+            }
+            jobs = {
+                j.id: (j.title, name)
+                for j, name in session.execute(
+                    select(Job, Company.name)
+                    .outerjoin(Company, Company.id == Job.company_id)
+                    .where(Job.id.in_(job_ids))
+                )
+            } if job_ids else {}  # fmt: skip
+            items = [_inbox_item(r, jobs) for r in rows]
+        return items, int(unread or 0)
+
+    def mark_read(self, notification_id: str) -> None:
+        if not _is_uuid(notification_id):
+            raise NotFoundError("No such notification.")
+        with transaction(self._sessions) as session:
+            row = session.scalar(
+                select(Notification).where(
+                    Notification.id == uuid.UUID(notification_id),
+                    mine(session, Notification.user_id),
+                )
+            )
+            if row is None:
+                raise NotFoundError("No such notification.")
+            if row.read_at is None:
+                row.read_at = self._now()
+
+    def mark_all_read(self) -> int:
+        with transaction(self._sessions) as session:
+            res = session.execute(
+                update(Notification)
+                .where(mine(session, Notification.user_id), Notification.read_at.is_(None))
+                .values(read_at=self._now())
+            )
+            return int(res.rowcount or 0)  # type: ignore[attr-defined]
+
+
+def _is_uuid(value: object) -> bool:
+    try:
+        uuid.UUID(str(value))
+    except ValueError:
+        return False
+    return True
+
+
+def _inbox_item(r: Notification, jobs: Mapping[uuid.UUID, tuple[str, str | None]]) -> InboxItem:
+    p = r.payload or {}
+    job_id: str | None = None
+    if r.kind == "job_alert" and _is_uuid(p.get("job_id")):
+        job_id = str(p["job_id"])
+        title, company = jobs.get(uuid.UUID(job_id), ("A job that is no longer listed", None))
+        head, body = f"New match: {title}", company
+    elif r.kind == "document":
+        head, body = str(p.get("caption") or p.get("filename") or "A document"), None
+    else:
+        text = str(p.get("text") or "").strip()
+        head, _, rest = text.partition("\n")
+        body = rest.strip() or None
+        head = head or "Notice"
+    return InboxItem(
+        str(r.id), category(r.kind, r.dedupe_key), head[:200], body[:1000] if body else None,
+        job_id, r.created_at, r.read_at, r.channel, r.status,
+    )  # fmt: skip

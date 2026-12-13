@@ -1,4 +1,5 @@
 import { Bell, ChevronRight, Loader2, Play, Search } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useMatches } from "react-router";
 import { useRunNow } from "@/features/automation/useRunNow";
@@ -8,7 +9,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { StatusDot } from "@/components/ui/badge";
 import { relativeTime } from "@/lib/format";
 import { readLocal, writeLocal } from "@/lib/local";
-import { useRuns } from "@/lib/queries";
+import { api } from "@/lib/api";
+import { keys, useInbox, useRuns } from "@/lib/queries";
+import type { InboxItem } from "@/lib/types";
 import type { Tone } from "@/lib/vocab";
 import { useShellCounts } from "./useShellCounts";
 
@@ -56,6 +59,66 @@ interface Notice {
   at?: string;
 }
 
+/** Where an inbox item leads in the app. */
+export function inboxLink(item: Pick<InboxItem, "category" | "job_id">): string | null {
+  if (item.job_id) return `/jobs/${item.job_id}`;
+  if (item.category === "source_issue") return "/automation";
+  if (item.category === "application_reminder") return "/applications";
+  return null;
+}
+
+function InboxList() {
+  const inbox = useInbox();
+  const qc = useQueryClient();
+  if (!inbox.data || inbox.data.items.length === 0) return null;
+  const read = async (id?: string) => {
+    await (id ? api.post(`/notifications/${encodeURIComponent(id)}/read`) : api.post("/notifications/read-all")).catch(() => undefined);
+    void qc.invalidateQueries({ queryKey: keys.inbox });
+  };
+  return (
+    <div className="border-t border-border">
+      <div className="flex items-center justify-between px-3 py-2">
+        <span className="text-sm font-semibold">Messages</span>
+        {inbox.data.unread > 0 && (
+          <button type="button" className="text-xs text-accent hover:underline" onClick={() => void read()}>
+            Mark all read
+          </button>
+        )}
+      </div>
+      <ul className="max-h-80 overflow-y-auto p-1">
+        {inbox.data.items.slice(0, 12).map((n) => {
+          const to = inboxLink(n);
+          const body = (
+            <>
+              <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${n.read_at ? "bg-transparent" : "bg-accent"}`} aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate ${n.read_at ? "text-muted" : "text-fg"}`}>{n.title}</span>
+                {n.body && <span className="block truncate text-xs text-faint">{n.body}</span>}
+                {n.delivery === "suppressed" && <span className="block text-xs text-faint">Not sent to Telegram (your settings)</span>}
+              </span>
+              <span className="shrink-0 text-xs text-faint">{relativeTime(n.created_at)}</span>
+            </>
+          );
+          const cls = "flex items-start gap-2.5 rounded-sm px-2 py-2 text-left text-sm hover:bg-surface-2 w-full";
+          return (
+            <li key={n.id}>
+              {to ? (
+                <Link to={to} className={cls} onClick={() => void read(n.id)}>
+                  {body}
+                </Link>
+              ) : (
+                <button type="button" className={cls} onClick={() => void read(n.id)}>
+                  {body}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function Notifications() {
   const counts = useShellCounts();
   const runs = useRuns(5);
@@ -80,8 +143,10 @@ function Notifications() {
       out.push({ id: `sug:${counts.suggestions}`, tone: "neutral", text: `${counts.suggestions} compan${counts.suggestions === 1 ? "y" : "ies"} suggested for review`, to: "/companies?tab=suggestions" });
     return out;
   }, [runs.data, counts]);
+  const inbox = useInbox();
+  const unread = inbox.data?.unread ?? 0;
   const signature = notices.map((n) => n.id).join("|");
-  const unseen = signature !== "" && signature !== seen;
+  const unseen = (signature !== "" && signature !== seen) || unread > 0;
 
   return (
     <Popover
@@ -93,7 +158,12 @@ function Notifications() {
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={unseen ? "Notifications, new items" : "Notifications"} className="relative">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={unread > 0 ? `Notifications, ${unread} unread` : unseen ? "Notifications, new items" : "Notifications"}
+          className="relative"
+        >
           <Bell />
           {unseen && <span className="absolute top-1.5 right-1.5 size-2 rounded-full border-2 border-bg bg-accent" />}
         </Button>
@@ -101,7 +171,7 @@ function Notifications() {
       <PopoverContent align="end" className="w-[340px] p-0">
         <div className="border-b border-border px-3 py-2.5 text-sm font-semibold">Needs your attention</div>
         {notices.length === 0 ? (
-          <p className="px-3 py-6 text-center text-sm text-muted">You're all caught up.</p>
+          <p className="px-3 py-4 text-center text-sm text-muted">You're all caught up.</p>
         ) : (
           <ul className="p-1">
             {notices.map((n) => (
@@ -116,6 +186,10 @@ function Notifications() {
             ))}
           </ul>
         )}
+        <InboxList />
+        <Link to="/settings/notifications" className="block border-t border-border px-3 py-2 text-xs text-muted hover:text-fg">
+          Notification settings
+        </Link>
       </PopoverContent>
     </Popover>
   );

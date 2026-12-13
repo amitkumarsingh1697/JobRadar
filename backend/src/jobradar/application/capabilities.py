@@ -127,6 +127,11 @@ CAPABILITIES: tuple[Capability, ...] = (
              "/v2/saved-searches/{search_id}"),
     ),
     Capability(
+        "notifications", "Notification inbox and delivery settings", Layer.EVERYDAY, BOTH,
+        api=("/notifications", "/notifications/{notification_id}/read",
+             "/notifications/read-all", "/preferences/notifications"),
+    ),
+    Capability(
         "account", "Your account, profile and signed-in devices", Layer.EVERYDAY, BOTH,
         api=("/me", "/me/sessions", "/me/sessions/{session_id}", "/me/consents", "/me/exports",
              "/me/export", "/me/export/{export_id}/download", "/me/deletion/cancel"),

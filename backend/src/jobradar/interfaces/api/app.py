@@ -13,6 +13,7 @@ import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from datetime import time as dt_time
 from html import escape
 from pathlib import Path as FsPath
 from typing import Annotated, Any, Literal
@@ -35,7 +36,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -51,6 +52,7 @@ from jobradar.application.auth import (
 from jobradar.application.errors import AppError, ConflictError, NotFoundError
 from jobradar.application.feed import grouping as feed_grouping
 from jobradar.application.identity import IdentityProvider
+from jobradar.application.notifications import CHANNELS as NOTIFY_CHANNELS
 from jobradar.application.resumes import ResumeRejectedError
 from jobradar.application.runs import JobFilters
 from jobradar.application.schedules import PRESETS
@@ -129,6 +131,26 @@ class SavedSearchIn(_Body):
     min_band: str | None = Field(default=None, max_length=10)
     channels: list[str] | None = Field(default=None, max_length=3)
     is_default: bool | None = None
+
+
+class DeliverySettingIn(_Body):
+    channel: Literal["telegram"]
+    kind: Literal["instant_alert", "daily_digest", "weekly_digest", "application_reminder",
+                  "source_issue", "account"]  # fmt: skip
+    enabled: bool = True
+    max_per_day: int | None = Field(default=None, ge=1, le=200)
+    quiet_start: dt_time | None = None
+    quiet_end: dt_time | None = None
+
+    @model_validator(mode="after")
+    def _quiet_pair(self) -> DeliverySettingIn:
+        if (self.quiet_start is None) != (self.quiet_end is None):
+            raise ValueError("give both a quiet-hours start and end, or neither")
+        return self
+
+
+class DeliverySettingsIn(_Body):
+    items: list[DeliverySettingIn] = Field(min_length=1, max_length=20)
 
 
 class ConsentIn(_Body):
@@ -789,6 +811,44 @@ def create_app(services: Services) -> FastAPI:
             raise ApiError(404, "not_available_in_mode", "Not available in this edition.")
         accounts.cancel_deletion(_uid(session))
         return {"deletion_requested": False}
+
+    # ---------------------------------------------- notifications (M5.2)
+
+    @app.get(f"{API}/notifications")
+    def notification_inbox(
+        session: Owner,
+        unread: bool = False,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    ) -> dict[str, Any]:
+        """API-NOTIF-01: newest first, with the unread count."""
+        items, count = services.notifications.inbox(unread_only=unread, limit=limit)
+        return {"items": jsonable_encoder(items), "unread": count}
+
+    @app.post(f"{API}/notifications/read-all")
+    def notifications_read_all(session: Owner) -> dict[str, Any]:
+        return {"marked": services.notifications.mark_all_read()}
+
+    @app.post(f"{API}/notifications/{{notification_id}}/read")
+    def notification_read(
+        session: Owner, notification_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """API-NOTIF-02."""
+        services.notifications.mark_read(notification_id)
+        return {"read": True}
+
+    @app.get(f"{API}/preferences/notifications")
+    def delivery_settings(session: Owner) -> dict[str, Any]:
+        """API-PREF-04: per channel and kind, with quiet hours and a daily cap."""
+        return {
+            "items": jsonable_encoder(services.notifications.settings()),
+            "channels": list(NOTIFY_CHANNELS),
+        }
+
+    @app.patch(f"{API}/preferences/notifications")
+    def update_delivery_settings(body: DeliverySettingsIn, session: Owner) -> dict[str, Any]:
+        """API-PREF-05."""
+        saved = services.notifications.update_settings([i.model_dump() for i in body.items])
+        return {"items": jsonable_encoder(saved), "channels": list(NOTIFY_CHANNELS)}
 
     @app.delete(f"{API}/me/sessions/{{session_id}}")
     def revoke_my_session(

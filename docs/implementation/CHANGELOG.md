@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## M5.2 — Messages under the bell, and quiet hours for Telegram (13 Dec 2026)
+
+### Added
+- The bell now lists your messages (new matches, search runs, email updates) with unread dots and "Mark all read".
+- Settings → Notifications → Telegram delivery: choose which kinds Telegram sends, cap new-job alerts per day, and set quiet hours. Messages in quiet hours are sent when they end.
+
 ## M5.1 — Export your data, delete your account (13 Dec 2026)
 
 ### Added

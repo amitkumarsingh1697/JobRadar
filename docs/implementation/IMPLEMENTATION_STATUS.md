@@ -13,7 +13,7 @@ Related: [BASELINE_REPORT](BASELINE_REPORT.md) · [REQUIREMENT_TRACEABILITY](REQ
 | M2 | V2-2 | Discovery engine (source governance, task queue, job/job_match split, lifecycle, salary and location parsing) | In progress: M2.1 (§10), M2.2a (§11), M2.2b (§12), M2.3a (§13), M2.3b (§14), M2.3c (§15), M2.4a (§16) and M2.4b (§17) complete; plan §9 |
 | M3 | V2-3 | Candidate intelligence (resume pipeline, taxonomy, per-user matching) → Gate 2 | In progress: plan §22; M3.1 role taxonomy and job classification (§23, Mac at 0017c), M3.1b tuning (§24, deployed), M3.2a resume reading (§25) |
 | M4 | V2-4 | Discovery experience (new shell, feed, search, job detail, applications reshape) → R1 alpha | Not started; needs approvals EB-045, EB-046 first |
-| M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | In progress (M5.1 export and deletion) |
+| M5 | V2-5 | Official bot, notifications, admin, export and deletion → R2 beta | In progress (M5.1 export and deletion, M5.2 inbox and delivery settings) |
 | M6 | V2-6 | Public beta readiness → R3, Gate 6 | Not started |
 
 ## 2. Milestone map
@@ -1111,5 +1111,18 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Database changes | 0020, additive; downgrade drops the table |
 | API changes | Additive |
 | Tests | `integration/test_account_data.py` (6: export contents and no secrets, once-only download, hourly limit, cross-tenant 404, expiry, personal edition, deletion password/cancel, erasure after the grace period leaves the other user intact, worker task once a day); migrations head 0020; `account.test.ts` (file size, grace date); browser check |
-| Remaining | Mac upgrade (0018e → 0020 in one step) needs Amit's go |
+| Remaining | Merged as PR #81 (da0f862). Mac upgrade needs Amit's go |
+
+## 50. M5.2 — Notification inbox and Telegram delivery settings (migration 0021)
+
+| | |
+|---|---|
+| Objective | One place in the app for every message, and control over what Telegram sends and when (PRD-UX-015, DEC-10.6) |
+| Backlog / requirements | API-NOTIF-01..02, API-PREF-04..05, KI-10 (outbox key) |
+| Implemented | Migration **0021**: `notification.channel`, `read_at`, status `suppressed`, key unique per user (`uq_notification_user_id_dedupe_key`), inbox index; `notification_preference` (user-owned, RLS; per channel and kind: on/off, daily cap 1–200, quiet hours pair). `NotificationService`: each message gets a kind (`category()`: new-job alert, digests, application updates, search runs and sources, account); `enqueue` applies the saved Telegram setting: off or over the 24-hour cap → `suppressed` (still in the inbox, never sent), inside quiet hours → held until they end in the account's time zone. `inbox`, `mark_read`, `mark_all_read`, `settings`, `update_settings`. Routes (capability `notifications`, both editions): `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all`, `GET`/`PATCH /preferences/notifications`. Web: the bell lists messages with unread dots, "Mark all read" and links (job, runs, applications), plus a link to settings; Settings → Notifications → "Telegram delivery" (four kinds, alerts a day, quiet hours) |
+| Deviations | (1) Only the Telegram channel has settings; email waits for an approved provider (EB-045) and the in-app inbox always shows everything. (2) Quiet hours are one window for all Telegram kinds in the screen (the table allows one per kind). (3) A held message keeps `pending` with `not_before` instead of a separate `scheduled` state. (4) `notification_item` comes with digests in M5.3. (5) The existing alert preferences (on/off, minimum priority, alerts per run) stay where they are and still apply first |
+| Database changes | 0021: additive columns and table; the unique key changes from global to per user (no existing rows collide: one user). Downgrade restores the global key and turns `suppressed` into `expired` |
+| API changes | Additive |
+| Tests | `unit/test_notification_rules.py` (14: quiet hours across midnight and time zones, kinds), `integration/test_notification_inbox.py` (8: inbox titles and links, read and read-all, 404s, CSRF, defaults, validation, off/cap/quiet hours and release after quiet hours); migrations head 0021; frontend `delivery.test.ts` (3); browser check |
+| Remaining | Mac upgrade needs Amit's go |
 

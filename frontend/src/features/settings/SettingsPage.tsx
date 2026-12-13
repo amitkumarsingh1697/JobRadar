@@ -1,3 +1,4 @@
+import { DeliverySettings } from "./Delivery";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, useParams } from "react-router";
@@ -275,7 +276,10 @@ export function SettingsPage() {
         ) : current === "matching" ? (
           <Matching prefs={p} />
         ) : current === "notifications" ? (
-          <Notifications prefs={p} />
+          <div className="space-y-5">
+            <Notifications prefs={p} />
+            {caps.has("notifications") && <DeliverySettings />}
+          </div>
         ) : current === "integrations" ? (
           <div className="space-y-5">
             {caps.has("own_telegram_bot") && <TelegramPanel />}
