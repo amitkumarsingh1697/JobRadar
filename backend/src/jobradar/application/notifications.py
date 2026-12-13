@@ -331,6 +331,7 @@ class NotificationService:
             rows = session.scalars(
                 select(Notification)
                 .where(
+                    mine(session, Notification.user_id),
                     Notification.status == "pending",
                     Notification.channel == "telegram",
                     (Notification.not_before.is_(None)) | (Notification.not_before <= now),

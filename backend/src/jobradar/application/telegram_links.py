@@ -342,6 +342,22 @@ class TelegramLinkService:
                 link.delivery = "ok"
         return owner
 
+    def outbox(self) -> list[tuple[uuid.UUID, int]]:
+        """Accounts with a linked chat and Telegram messages due (migration 0026)."""
+        with self._sessions() as session:
+            rows = session.execute(
+                text("SELECT user_id, chat_id FROM jobradar_telegram_outbox(:now)"),
+                {"now": self._now()},
+            ).all()
+        return [(uuid.UUID(str(u)), int(c)) for u, c in rows]
+
+    def set_delivery(self, user_id: uuid.UUID, delivery: str) -> None:
+        """``blocked`` or ``chat_not_found`` after Telegram refuses a message."""
+        with user_scope(user_id), transaction(self._sessions) as session:
+            link = _active(session)
+            if link is not None:
+                link.delivery = delivery
+
     # -------------------------------------------------------------- updates
 
     def first_delivery(self, update_id: int) -> bool:

@@ -1800,7 +1800,7 @@ def create_app(services: Services) -> FastAPI:
     # ------------------------------------------------- official bot (SaaS, EB-050)
 
     links = services.telegram_links
-    official = OfficialDispatcher(links, brand.name)
+    official = OfficialDispatcher(links, brand.name, services.search)
 
     def perform(actions: list[Action]) -> None:
         factory = services.official_bot

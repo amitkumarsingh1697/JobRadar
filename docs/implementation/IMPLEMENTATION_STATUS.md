@@ -1225,3 +1225,13 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Deviations | Telegram `/top` and the v1 web list still order by the v1 priority; they move with the bot's v2 commands (M5.5b) |
 | Tests | `integration/test_matching.py::test_published_matches_are_what_lists_show`; `test_job_match_lifecycle.py` now pins the v1 path it covers |
 | Remaining | Deploy: pull, restart, `match run` (publishes every open job) |
+
+## 59. M5.5b — Official bot: alerts and first commands (migration 0026)
+
+| | |
+|---|---|
+| Objective | A linked chat gets that account's Telegram alerts through the official bot and can ask for its best matches and saved jobs |
+| Implemented | Migration **0026**: `jobradar_telegram_outbox(due_at)` (SECURITY DEFINER; account ids and chat ids of linked chats with Telegram messages due, nothing else). `OfficialDelivery` (`interfaces/telegram/official.py`): the SaaS server sends every 5 seconds, per account inside its own scope, about one message a second per chat; a job alert becomes "New match" plus title, employer, band and link; Telegram 429 makes the round wait; 403/400 marks the chat `blocked`/`chat_not_found` (Settings → Integrations shows it) and stops sending to it; files are not sent by the official bot. `NotificationService.pending` now names the user (`scope.mine`). Commands `/top [n]` (best open matches by the new matching, at most 10) and `/saved` |
+| Deviations | The rest of the v2 command list (TELEGRAM_BOT_SPECIFICATION §4) follows as later steps; the web app covers it. Telegram messages for a blocked chat wait in the outbox and expire instead of being marked `suppressed` |
+| Tests | `integration/test_official_bot.py::test_alerts_and_commands_reach_only_the_linked_chat` (alerts to the right chat only, sent once, `/top`, `/saved`, blocked chat stops and shows) in both modes |
+| Remaining | Going live needs Amit's picks: bot username, domain (https webhook) |

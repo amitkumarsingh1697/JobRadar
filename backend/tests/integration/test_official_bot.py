@@ -326,3 +326,61 @@ def test_official_bot_settings_come_together() -> None:
     assert [p.setting for p in problems] == ["telegram_webhook_path"]
     assert mask_email("dana@example.com") == "d***@example.com"
     assert mask_email("") == "your account"
+
+
+def _asha_id(sessions: sessionmaker[Session], email: str = "asha@example.com") -> Any:
+    with sessions() as s:
+        return s.scalar(select(AppUser.id).where(AppUser.email == email))
+
+
+def test_alerts_and_commands_reach_only_the_linked_chat(
+    web: TestClient, official: Services, bot: FakeBot, sessions: sessionmaker[Session]
+) -> None:  # M5.5b
+    from jobradar.infrastructure.db.scope import user_scope
+    from jobradar.infrastructure.telegram.client import TelegramError
+    from jobradar.interfaces.telegram.official import OfficialDelivery
+    from tests.integration.test_api import CLI
+
+    _sign_in(web)
+    _start(web, 111, f"/start {_code(web)}")
+    _press(web, 111, _confirm_button(bot))
+    asha = _asha_id(sessions)
+    with user_scope(asha):
+        job = official.intake.from_text(
+            CLI, title="Senior Java Engineer", company="Acme", location="Remote",
+            text="Senior Java Engineer: Java and Spring Boot services.",
+        ).job_id  # fmt: skip
+        assert official.notifications.enqueue("text", "t1", {"text": "Hello Asha"})
+        assert official.notifications.enqueue("job_alert", "a1", {"job_id": str(job)})
+    with TestClient(create_app(official), base_url=SAAS_ORIGIN) as other:
+        _sign_in(other, "ravi@example.com")  # Ravi has a message but no chat
+    with user_scope(_asha_id(sessions, "ravi@example.com")):
+        official.notifications.enqueue("text", "r1", {"text": "For Ravi"})
+
+    delivery = OfficialDelivery(official.telegram_links, official.notifications,
+                                official.search, lambda: bot, sleep=lambda s: None)  # fmt: skip
+    bot.calls.clear()
+    assert delivery.run_once() == 2
+    sent = [c[1] for c in bot.calls if c[0] == "send"]
+    assert [m["chat_id"] for m in sent] == [111, 111]
+    assert sent[0]["text"] == "Hello Asha"
+    assert sent[1]["text"].startswith("New match\nSenior Java Engineer — Acme")
+    assert all("Ravi" not in m["text"] for m in sent)
+    assert delivery.run_once() == 0  # sent once
+
+    _start(web, 111, "/top")
+    assert "Senior Java Engineer — Acme" in bot.texts()[-1]
+    _start(web, 111, "/saved")
+    assert "haven't saved" in bot.texts()[-1]
+
+    # Telegram says the user blocked the bot: stop sending, show it on the web page.
+    with user_scope(asha):
+        official.notifications.enqueue("text", "t2", {"text": "Again"})
+
+    def blocked(chat_id: int, text: str, *, buttons: Any = None) -> int:
+        raise TelegramError(403, "Forbidden: bot was blocked by the user")
+
+    bot.send_message = blocked  # type: ignore[method-assign]
+    assert delivery.run_once() == 0
+    assert web.get("/api/v2/me/telegram").json()["telegram"]["delivery"] == "blocked"
+    assert official.telegram_links.outbox() == []
