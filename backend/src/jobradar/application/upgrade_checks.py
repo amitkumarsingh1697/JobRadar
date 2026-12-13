@@ -19,6 +19,7 @@ from sqlalchemy import Connection, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.domain.matching import SCORING_VERSION
+from jobradar.domain.preferences import SCORING_VERSION as V1_SCORING_VERSION
 from jobradar.infrastructure.db.models import USER_OWNED, OwnerAccount, UserIdentity
 
 # Table names before ADR-V2-019 (0014) → after; backup manifests may use either.
@@ -150,7 +151,9 @@ class UpgradeChecks:
 
     def _matches(self, conn: Connection) -> UpgradeCheck:
         """0016b: the owner has a match for every evaluated job (self-hosted), and every
-        match mirrors the job's v1 eligibility while v1 code writes both."""
+        match the v1 evaluation wrote mirrors the job's v1 eligibility. Matches written by
+        the new matching (M3.4d, ``JR_MATCH_SOURCE=new``) carry its own scoring version and
+        its own eligibility, so they are not compared with v1."""
         if not self._has_lifecycle(conn):
             return UpgradeCheck("Job and match", NOT_YET, "arrives with migration 0016b")
         owner = conn.scalar(
@@ -166,11 +169,11 @@ class UpgradeChecks:
         drifted = conn.scalar(
             text(
                 "SELECT count(*) FROM job j JOIN job_match m ON m.job_id = j.id "
-                "AND m.user_id = :owner WHERE m.eligibility <> CASE j.eligibility "
-                "WHEN 'eligible' THEN 'eligible' WHEN 'rejected' THEN 'ineligible' "
-                "ELSE 'unknown' END"
+                "AND m.user_id = :owner WHERE m.scoring_version = :v1 AND m.eligibility <> "
+                "CASE j.eligibility WHEN 'eligible' THEN 'eligible' "
+                "WHEN 'rejected' THEN 'ineligible' ELSE 'unknown' END"
             ),
-            {"owner": owner},
+            {"owner": owner, "v1": V1_SCORING_VERSION},
         )
         if owner is None or missing or drifted:
             return UpgradeCheck(
