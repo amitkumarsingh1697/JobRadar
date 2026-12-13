@@ -68,6 +68,7 @@ USER_OWNED: frozenset[str] = frozenset(
         "data_export",
         "notification_preference",
         "notification_item",
+        "job_eligibility_override",
         "preference_revision",
         "profile_revision",
         "claim",
