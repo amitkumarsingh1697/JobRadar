@@ -66,8 +66,11 @@ def _band(low: int, high: int | None) -> str:
     return f"?item wdt:P1128 ?e . FILTER(?e >= {low}{upper})"
 
 
-def _types() -> str:
-    return " ".join(f"wd:{t}" for t in COMPANY_TYPES)
+def _types(types: tuple[str, ...] = COMPANY_TYPES) -> str:
+    return " ".join(f"wd:{t}" for t in types)
+
+
+INDIA_SPLIT = (COMPANY_TYPES[:2], COMPANY_TYPES[2:5], COMPANY_TYPES[5:])
 
 
 # Each entry: (name, WHERE fragment). Bands by head count, then Indian companies of any
@@ -80,7 +83,12 @@ QUERIES: tuple[tuple[str, str], ...] = (
     ("employees_2k_5k", _band(2_000, 5_000)),
     ("employees_1k_2k", _band(1_000, 2_000)),
     ("employees_500_1k", _band(500, 1_000)),
-    ("india", f"VALUES ?t {{ {_types()} }} ?item wdt:P31 ?t ; wdt:P17 wd:Q668 ."),
+    # Indian companies of any size, split by kind so each query stays under the limit
+    # (one query over all kinds timed out on the public service).
+    *(
+        (f"india_{i + 1}", f"VALUES ?t {{ {_types(part)} }} ?item wdt:P31 ?t ; wdt:P17 wd:Q668 .")
+        for i, part in enumerate(INDIA_SPLIT)
+    ),
     (
         "listed_no_headcount",
         "?item wdt:P414 ?anyx . FILTER NOT EXISTS { ?item wdt:P1128 ?none . }",

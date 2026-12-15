@@ -23,7 +23,7 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -58,6 +58,8 @@ FX_AFTER_UTC = (15, 30)  # ECB reference rates appear around 16:00 CET
 SHADOW_TASK = "maintenance.shadow_compare"
 ACCOUNT_TASK = "maintenance.account_upkeep"  # expire data exports, erase accounts past grace
 DIGEST_TASK = "maintenance.digests"  # saved-search alerts and digests, hourly (M5.3)
+RECOVER_EVERY_S = 300  # look for dead runs every 5 minutes
+RECOVER_AFTER = timedelta(minutes=30)  # live runs beat at least once a minute
 SHADOW_AFTER_UTC = 3  # after the 02:30 IST (21:00 UTC) backup and the night's runs
 # The web page and Telegram know four states; the queue has seven.
 _VIEW_STATUS = {
@@ -147,6 +149,7 @@ class Worker:
         self._materials = materials
         self._schedules = schedules
         self._tick_s = tick_s
+        self._last_recovery = time.monotonic()
         # One lane per workflow, so a long company discovery never delays a job search,
         # and a slow local model never delays either.
         self._pipeline = ThreadPoolExecutor(1, thread_name_prefix="jr-pipeline")
@@ -240,6 +243,7 @@ class Worker:
         started += self._queue_shadow(datetime.now(UTC))
         started += self._queue_account_upkeep(datetime.now(UTC))
         started += self._queue_digests(datetime.now(UTC))
+        self._recover_dead_runs(time.monotonic())
         for due in self._schedules.claim_due():
             started += self._fire(due)
         if self._ingestion is not None and self._collect_due:
@@ -427,6 +431,23 @@ class Worker:
             log.warning("worker.account_upkeep_schedule_failed", error=_safe(exc))
             return 0
         return self._dispatch("upkeep")
+
+    def _recover_dead_runs(self, mono: float) -> None:
+        """Every few minutes, fail runs whose process stopped sending heartbeats (a CLI
+        killed mid-run, a Mac that slept through a network drop), so they no longer
+        block the next run. Live runs beat at least once a minute."""
+        if mono - self._last_recovery < RECOVER_EVERY_S:
+            return
+        self._last_recovery = mono
+        try:
+            recovered = self._runs.recover_stale(
+                RECOVER_AFTER, reason="interrupted: no progress for 30 minutes"
+            )
+        except Exception as exc:  # recovery must not stop the tick
+            log.warning("worker.recover_failed", error=_safe(exc))
+            return
+        if recovered:
+            log.warning("worker.recovered_stale_runs", count=recovered)
 
     def _queue_digests(self, now: datetime) -> int:
         """Queue this hour's saved-search alerts once."""
