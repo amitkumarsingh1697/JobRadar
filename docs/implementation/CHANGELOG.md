@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Fix — searches cut off by sleep no longer block the next one (15 Dec 2026)
+
+### Fixed
+- A Job Search or Company Search whose process stopped (a closed terminal, a Mac that slept through a network drop) used to stay "running" until the server restarted, blocking every later Company Search. The server now notices a run with no progress for 30 minutes and marks it failed; live searches report progress at least once a minute, including long Wikidata and website stages.
+- The India company query in the directory refresh is split in three, because one query timed out on Wikidata.
+
 ## Section A, part 4 — Company directory and bulk decisions (13 Dec 2026)
 
 ### Added

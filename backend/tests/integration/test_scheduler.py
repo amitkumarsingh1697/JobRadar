@@ -279,7 +279,7 @@ class FakeRuns:
     def next_queued(self) -> str | None:
         return self.queued.pop(0) if self.queued else None
 
-    def recover_stale(self) -> int:
+    def recover_stale(self, *_args: object, **_kw: object) -> int:
         return 0
 
     def get_job(self, job_id: str) -> None:
@@ -570,6 +570,31 @@ def test_fresh_running_run_is_not_recovered(sessions: sessionmaker[Session]) -> 
             .values(status="running", heartbeat_at=datetime.now(UTC))
         )
     assert runs.recover_stale() == 0
+
+
+def test_running_server_frees_a_dead_discovery_run(sessions: sessionmaker[Session]) -> None:
+    """A company search whose process died (CLI killed, Mac asleep) stops blocking the next
+    one without a server restart; a live one keeps beating and is left alone."""
+    runs = _runs(sessions)
+    dead = uuid.uuid4()
+    old = datetime.now(UTC) - timedelta(hours=14)
+    with sessions() as db, db.begin():
+        db.add(Run(id=dead, kind="company_discovery", trigger="schedule", actor_kind="scheduler",
+                   params={}, status="running", started_at=old, heartbeat_at=old))  # fmt: skip
+    live = runs.start_run(CLI, "cli")
+    with sessions() as db, db.begin():
+        db.execute(update(Run).where(Run.id == uuid.UUID(live))
+                   .values(status="running", heartbeat_at=datetime.now(UTC)))  # fmt: skip
+    worker = Worker(sessions, runs, FakeDiscovery(), FakeMaterials(), ScheduleService(sessions))  # type: ignore[arg-type]
+    worker._recover_dead_runs(worker._last_recovery + 1)  # too soon: nothing happens
+    with sessions() as db:
+        assert db.get(Run, dead).status == "running"  # type: ignore[union-attr]
+    worker._recover_dead_runs(worker._last_recovery + 301)
+    with sessions() as db:
+        run = db.get(Run, dead)
+        assert run is not None and run.status == "failed"
+        assert "no progress for 30 minutes" in (run.error_summary or "")
+        assert db.get(Run, uuid.UUID(live)).status == "running"  # type: ignore[union-attr]
 
 
 def test_next_queued_skips_fixture_runs_and_tracks_schedule(

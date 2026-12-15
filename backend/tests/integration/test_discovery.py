@@ -729,3 +729,23 @@ def test_lookup_can_be_switched_off(sessions: sessionmaker[Session]) -> None:
     run = d.run(ACTOR, **no_net())
     assert _lookup_counts(run)["reason"] == "lookup budget is 0"
     assert not router.calls
+
+
+def test_long_stages_keep_the_heartbeat_fresh(sessions: sessionmaker[Session]) -> None:
+    d = build(sessions)
+    rid = uuid.uuid4()
+    old = datetime.now(UTC) - timedelta(hours=2)
+    with transaction(sessions) as s:
+        s.add(Run(id=rid, kind="company_discovery", trigger="schedule", actor_kind="cli",
+                  params={}, status="running", started_at=old, heartbeat_at=old))  # fmt: skip
+    d._live_run, d._last_beat = rid, 0.0
+    d._beat()
+    with sessions() as s:
+        beat = s.get(Run, rid).heartbeat_at  # type: ignore[union-attr]
+        assert beat is not None and beat > old + timedelta(hours=1)
+    with transaction(sessions) as s:
+        s.execute(update(Run).where(Run.id == rid).values(heartbeat_at=old))
+    d._beat()  # within a minute of the last beat: no write
+    with sessions() as s:
+        assert s.get(Run, rid).heartbeat_at == old  # type: ignore[union-attr]
+    d._live_run = None

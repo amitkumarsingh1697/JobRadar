@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import time
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -115,6 +116,7 @@ STAGES = ("harvest", "lookup", "probe", "website", "wikidata", "score", "complet
 PROBE_ATS = ("greenhouse", "ashby", "lever", "workable")
 LOOKUP_ATS = ("greenhouse", "ashby", "lever")
 MAX_BULK = 200
+HEARTBEAT_EVERY_S = 60
 PROBED_STATUSES = ("suggested", "discovered_low", "watch", "dormant")
 SCORED_STATUSES = (
     "suggested",
@@ -296,6 +298,8 @@ class DiscoveryService:
     ) -> None:
         self._sessions = sessions
         self._recognize = recognize
+        self._live_run: uuid.UUID | None = None  # heartbeats while a stage works
+        self._last_beat = 0.0
         self._adapters = adapters
         self._fetcher_factory = fetcher_factory
         self._user_agent = user_agent
@@ -361,19 +365,11 @@ class DiscoveryService:
             ("score", lambda: self._registry_then_score(actor, state), True),
         ]
         totals: dict[str, Any] = {}
-        for stage, action, enabled in plan:
-            if not enabled:
-                self._stage(state.run_id, stage, "skipped", {"reason": "disabled in settings"})
-                continue
-            self._stage(state.run_id, stage, "running", {})
-            try:
-                counts = action()
-            except Exception as exc:  # recorded on the stage; later stages still run
-                failed.append(stage)
-                self._stage(state.run_id, stage, "failed", {}, error=_safe_error(exc))
-                continue
-            totals[stage] = counts
-            self._stage(state.run_id, stage, "succeeded", counts)
+        self._live_run, self._last_beat = state.run_id, time.monotonic()
+        try:
+            self._run_stages(state, plan, totals, failed)
+        finally:
+            self._live_run = None
         with transaction(self._sessions) as session:
             run = session.get(Run, state.run_id)
             if run is None:  # pragma: no cover - the row was created above
@@ -396,6 +392,37 @@ class DiscoveryService:
                 status=run.status,
             )
         return self.get_run(str(state.run_id))
+
+    def _run_stages(
+        self,
+        state: _RunState,
+        plan: list[tuple[str, Callable[[], dict[str, Any]], bool]],
+        totals: dict[str, Any],
+        failed: list[str],
+    ) -> None:
+        for stage, action, enabled in plan:
+            if not enabled:
+                self._stage(state.run_id, stage, "skipped", {"reason": "disabled in settings"})
+                continue
+            self._stage(state.run_id, stage, "running", {})
+            try:
+                counts = action()
+            except Exception as exc:  # recorded on the stage; later stages still run
+                failed.append(stage)
+                self._stage(state.run_id, stage, "failed", {}, error=_safe_error(exc))
+                continue
+            totals[stage] = counts
+            self._stage(state.run_id, stage, "succeeded", counts)
+
+    def _beat(self) -> None:
+        """Keep the run's heartbeat fresh during long stages (at most once a minute), so a
+        run whose process died is told apart from one still working."""
+        rid = self._live_run
+        if rid is None or time.monotonic() - self._last_beat < HEARTBEAT_EVERY_S:
+            return
+        self._last_beat = time.monotonic()
+        with transaction(self._sessions) as session:
+            session.execute(update(Run).where(Run.id == rid).values(heartbeat_at=now()))
 
     def get_run(self, run_id: str) -> DiscoveryRunView:
         with self._sessions() as session:
@@ -710,6 +737,7 @@ class DiscoveryService:
 
             async def run_ats(indexes: list[int]) -> None:
                 for i in indexes:
+                    self._beat()
                     _bid, cid, ats, token, name = targets[i]
                     results[i] = await self._probe_board(
                         fetcher, ats, BoardRef(str(cid), name, token)
@@ -857,6 +885,7 @@ class DiscoveryService:
                 if not titles:
                     return tried, None
                 for token in guesses:
+                    self._beat()
                     ref = BoardRef(str(company_id), name, token)
                     tried += [f"{ats}:{token}" for ats in LOOKUP_ATS]
                     outcomes = await asyncio.gather(
@@ -1009,6 +1038,7 @@ class DiscoveryService:
             robots = RobotsCache(fetcher, self._user_agent)
             results: list[tuple[str, PageFacts, str | None, PageFacts | None] | str] = []
             for _cid, _name, domain in targets:
+                self._beat()
                 results.append(await self._inspect_site(fetcher, robots, domain))
             return results
 
@@ -1177,6 +1207,7 @@ class DiscoveryService:
         async with self._fetcher_factory() as fetcher:
             client = WikidataClient(fetcher)
             for i, (_cid, name, domains) in enumerate(targets):
+                self._beat()
                 try:
                     ids = await client.search(name)
                     entities = await client.entities(ids)

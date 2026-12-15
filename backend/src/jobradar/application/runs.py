@@ -375,14 +375,17 @@ class RunService:
                 out.payloads = fixture_loader(adapter.key)
         else:
             plans = self._open_source_runs(rid, plans, by_key)
-            asyncio.run(self._fetch_all(plans, by_key))
+            asyncio.run(self._fetch_all(plans, by_key, beat=self._throttled_beat(rid)))
         self._heartbeat(rid)
         counts = {o.key: o.status if o.status != "attempted" else len(o.payloads) for o in outcomes}
         self._set_stage(rid, "fetch", "succeeded", {"payloads": counts})
         return outcomes
 
     async def _fetch_all(
-        self, plans: list[tuple[SourceAdapter, list[BoardRef]]], by_key: dict[str, _SourceOutcome]
+        self,
+        plans: list[tuple[SourceAdapter, list[BoardRef]]],
+        by_key: dict[str, _SourceOutcome],
+        beat: Callable[[], None] | None = None,
     ) -> None:
         semaphore = asyncio.Semaphore(self._concurrency)
         async with self._fetcher_factory() as fetcher:
@@ -421,6 +424,8 @@ class RunService:
                         if board is not None:
                             board.requests += 1
                             board.duration_ms = int((time.monotonic() - b0) * 1000)
+                        if beat is not None:
+                            beat()
                     out.duration_ms = int((time.monotonic() - t0) * 1000)
                     if errors:
                         out.error_detail = "; ".join(errors)[:2000]
@@ -972,6 +977,17 @@ class RunService:
                 .values(**values)
             )
 
+    def _throttled_beat(self, rid: uuid.UUID, every_s: float = 60.0) -> Callable[[], None]:
+        """A heartbeat for long stages, written at most once per ``every_s`` seconds."""
+        last = [time.monotonic()]
+
+        def beat() -> None:
+            if time.monotonic() - last[0] >= every_s:
+                last[0] = time.monotonic()
+                self._heartbeat(rid)
+
+        return beat
+
     def _heartbeat(self, rid: uuid.UUID) -> None:
         with transaction(self._sessions) as session:
             session.execute(update(Run).where(Run.id == rid).values(heartbeat_at=_now()))
@@ -1042,7 +1058,12 @@ class RunService:
             )
             return str(rid) if rid else None
 
-    def recover_stale(self, stale_after: timedelta = timedelta(minutes=15)) -> int:
+    def recover_stale(
+        self,
+        stale_after: timedelta = timedelta(minutes=15),
+        *,
+        reason: str = "interrupted: the server stopped while this run was active",
+    ) -> int:
         """Mark runs whose process died (no heartbeat) as failed, so new runs can start."""
         cutoff = _now() - stale_after
         with transaction(self._sessions) as session:
@@ -1057,7 +1078,7 @@ class RunService:
             for run in rows:
                 run.status = "failed"
                 run.finished_at = _now()
-                run.error_summary = "interrupted: the server stopped while this run was active"
+                run.error_summary = reason
                 _close_open_source_runs(session, run.id, RunStatus.FAILED, "run interrupted")
                 session.execute(
                     update(RunStage)
