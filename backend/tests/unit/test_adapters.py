@@ -39,6 +39,7 @@ def test_registry_lists_nine_sources_with_metadata() -> None:
         "wwr",
         "workable",
         "hackernews",
+        "amazon_jobs",
     }
     for a in ADAPTERS.values():
         assert a.version and a.attribution and a.hosts
@@ -46,6 +47,7 @@ def test_registry_lists_nine_sources_with_metadata() -> None:
     assert ADAPTERS["lever"].feasibility.value == "go_verify"
     assert ADAPTERS["workable"].feasibility.value == "go_verify"
     assert ADAPTERS["hackernews"].feasibility.value == "go_verify"
+    assert ADAPTERS["amazon_jobs"].feasibility.value == "go_verify"
     assert ADAPTERS["remotive"].rate_policy.max_fetches_per_24h == 4
 
 

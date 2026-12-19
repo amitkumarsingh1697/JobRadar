@@ -39,6 +39,7 @@ Snapshot: 2026-11-30. Every source below was checked against its own documentati
 | 19 | Gmail job-alert ingestion | Email | **CONDITIONAL** | OAuth, `gmail.readonly` | Must use Google "Personal" user type or accept 7-day token expiry (see below) | Per-alert parser | 6 |
 | 20 | Manual intake (URL / pasted JD) | User | **GO** | n/a | SSRF controls; respect robots/blocks; fall back to paste | Whatever the page/text states | 2 |
 | 21 | LinkedIn / Naukri / Indeed / Glassdoor / Instahyre / Foundit / Cutshort / Hirist sites | Restricted | **UNSUPPORTED (scraping)** | — | Prohibited by policy and spec §4F; covered only via the owner's own email alerts (row 19) or pasted JDs (row 20) | — | — |
+| 22 | Amazon careers search (`www.amazon.jobs/en/search.json`) | Employer site | **GO-VERIFY (owner override)** | None | No documented public API; the site terms restrict automated access. The owner chose on 2026-12-19 to read it for the candidate instance only: off until `probe` passes and the owner enables it, one request per 3 s, HR terms and chosen countries only, ≤200 results per term. robots.txt allowed `/en/search` on the probe date | `normalized_country_code`, `normalized_location` | candidate instance |
 
 ## Per-source notes and evidence
 
@@ -122,6 +123,11 @@ Snapshot: 2026-11-30. Every source below was checked against its own documentati
 - Not verified today: whether `gmail.readonly` is classed "restricted" (expected yes; it only matters for External/Production apps, which JobRadar does not use).
 - Plan: owner creates a dedicated Google Cloud project with user type Personal, using the same Google account that receives the alerts. If the alerts land in a Workspace account, Internal type is used instead. Documented in DEPLOYMENT.md §Gmail.
 - Platforms that send alert emails (LinkedIn, Naukri, Instahyre, Hirist, Foundit, Cutshort): the owner subscribes manually. Email formats are unverified; each parser ships only with owner-supplied redacted fixtures.
+
+### 22. Amazon careers search — GO-VERIFY (owner override, 2026-12-19)
+- `GET https://www.amazon.jobs/en/search.json?base_query=<term>&normalized_country_code[]=IND&result_limit=100&offset=<n>&sort=recent` returned JSON on 2026-12-19 (138 HR roles in India). `loc_query` is ignored; the ISO-3 country filter works. robots.txt did not disallow the search path that day.
+- Amazon's site terms restrict automated access. The owner read that and chose to proceed for the candidate instance only. The adapter (`amazon_jobs`) ships **disabled**, like every GO-VERIFY source: it needs a passing `jobradar probe --source amazon_jobs` and the owner's enable. It only runs the terms in `JR_CAREERS_SEARCH_TERMS` (≤8) for the countries in `JR_CAREERS_COUNTRY_CODES` (≤4), at most 200 results per term, one request every 3 s. If Amazon blocks or challenges the reader, it is turned off, never worked around.
+- Same day, same owner request, **not built**: Workday customer sites (`*.myworkdayjobs.com`, e.g. Deloitte, PwC, Capgemini) answered automated reads with HTTP 429 and a "Security Check" page, and Microsoft careers answered 403/429. Both actively block automated access, so they stay UNSUPPORTED (row 6). Morgan Stanley and Microsoft (Eightfold) and KPMG India (Oracle Recruiting) are reached the supported way: the candidate subscribes to each careers site's job alerts and Gmail ingestion (row 19) reads them. Alerts sent from `myworkday.com`, `eightfold.ai`, `oraclecloud.com` and `amazon.jobs` are classified as job alerts, and HR titles (recruiter, executive, associate, partner, coordinator…) are kept as leads.
 
 ### 20. Manual intake — GO
 - Security controls in SECURITY.md §SSRF. If the page is blocked, restricted, or JS-only, the user pastes the JD.

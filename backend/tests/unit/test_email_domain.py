@@ -294,3 +294,43 @@ def test_excerpt_redacts_contact_details_and_links() -> None:
 
 def test_excerpt_is_bounded() -> None:
     assert len(excerpt("a" * 10_000, 100)) == 100
+
+
+@pytest.mark.parametrize(
+    ("sender", "platform"),
+    [
+        ("Deloitte Careers <deloitte@myworkday.com>", "Workday"),
+        ("Morgan Stanley <noreply@eightfold.ai>", "Eightfold"),
+        ("KPMG Careers <no-reply@ejgk.fa.em2.oraclecloud.com>", "Oracle Recruiting"),
+        ("Amazon Jobs <no-reply@amazon.jobs>", "Amazon careers"),
+    ],
+)
+def test_careers_site_job_alert_is_an_alert_not_an_application_update(
+    sender: str, platform: str
+) -> None:
+    raw = make("Job Alert: 3 new jobs match HR, India", "New jobs matching your alert",
+               sender=sender)  # fmt: skip
+    label = classify(parse_rfc822(raw))
+    assert (label.kind, label.platform) == (EmailKind.JOB_ALERT, platform)
+    assert label.suggested_status is None
+
+
+def test_ats_mail_without_alert_words_is_still_about_an_application() -> None:
+    raw = make("Update on your application", "Unfortunately we are not moving forward.",
+               sender="Deloitte <deloitte@myworkday.com>")  # fmt: skip
+    assert classify(parse_rfc822(raw)).kind == EmailKind.REJECTION
+
+
+def test_alert_leads_keep_hr_and_people_titles() -> None:
+    html = (
+        '<a href="https://jobs.example/1">HR Executive</a>'
+        '<a href="https://jobs.example/2">Talent Acquisition Partner</a>'
+        '<a href="https://jobs.example/3">Recruiter - Campus Hiring</a>'
+        '<a href="https://jobs.example/4">HR Operations Associate</a>'
+        '<a href="https://jobs.example/5">Manage your alerts</a>'
+    )
+    leads = alert_leads(parse_rfc822(make("Job alert", "x", html=html)))
+    assert [lead.title for lead in leads] == [
+        "HR Executive", "Talent Acquisition Partner", "Recruiter - Campus Hiring",
+        "HR Operations Associate",
+    ]  # fmt: skip

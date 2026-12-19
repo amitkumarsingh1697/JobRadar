@@ -144,6 +144,9 @@ ATS_SENDERS: dict[str, str] = {
     "darwinbox.in": "Darwinbox",
     "zohorecruit.com": "Zoho Recruit",
     "freshteam.com": "Freshteam",
+    "eightfold.ai": "Eightfold",
+    "oraclecloud.com": "Oracle Recruiting",
+    "amazon.jobs": "Amazon careers",
 }
 
 ASSESSMENT_DOMAINS = frozenset(
@@ -501,6 +504,13 @@ def classify(parsed: ParsedEmail) -> Classification:
             EmailKind.JOB_ALERT, "medium", [f"alert sender: {alert_platform}"],
             platform=alert_platform,
         )  # fmt: skip
+    if ats and _ALERT.search(subject):
+        # A careers site's own job alert (Workday, Eightfold, Oracle...): the candidate
+        # subscribed to new postings; it says nothing about an application.
+        return Classification(
+            EmailKind.JOB_ALERT, "medium", [f"job alert via {ats}"], platform=ats,
+            company_hint=company,
+        )  # fmt: skip
     if parsed.is_bulk and not ats:
         # Newsletters and marketing (List-Unsubscribe) talk about interviews and offers
         # in general; only an applicant-tracking system speaks for an employer in bulk.
@@ -565,7 +575,10 @@ def role_hint(subject: str) -> str | None:
 
 _TITLE_WORDS = re.compile(
     r"\b(engineer|developer|architect|lead|manager|scientist|analyst|sde|swe|consultant|"
-    r"specialist|head|director|principal|staff|programmer|devops|sre|designer|intern)\b",
+    r"specialist|head|director|principal|staff|programmer|devops|sre|designer|intern|"
+    # People and business roles: HR, talent acquisition, operations, analysts' peers.
+    r"recruiter|recruitment|recruiting|sourcer|hr|hrbp|generalist|executive|associate|"
+    r"coordinator|partner|trainee|officer|assistant|administrator|advisor|representative)\b",
     re.IGNORECASE,
 )
 
