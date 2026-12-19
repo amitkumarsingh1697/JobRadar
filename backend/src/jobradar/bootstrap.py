@@ -311,7 +311,12 @@ def build_services(settings: Settings | None = None) -> Services:
 
     compensation = CompensationService(sessions)
     shadow = ShadowService(sessions, settings.data_dir)
-    matching = MatchService(sessions, settings.data_dir, publish=settings.match_source == "new")
+    matching = MatchService(
+        sessions,
+        settings.data_dir,
+        publish=settings.match_source == "new",
+        priority_step=settings.role_priority_step,
+    )
     search = SearchService(
         sessions, max_saved=PERSONAL_SAVED_SEARCHES if self_hosted else BETA.limit("saved_searches")
     )  # fmt: skip

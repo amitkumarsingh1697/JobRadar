@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from jobradar.application.search_prefs import SearchPreferenceService
 from jobradar.application.upgrade_checks import PASS, UpgradeChecks
 from jobradar.application.worker import Worker
 from jobradar.domain import matching
+from jobradar.domain import taxonomy as tax
 from jobradar.infrastructure.db.models import AppUser, JobMatch, JobMatchScore, ScoringConfig, Task
 from jobradar.infrastructure.db.scope import user_scope
 from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
@@ -305,3 +307,22 @@ def test_published_matches_are_what_lists_show(
         with sessions() as s:
             assert s.scalar(select(func.count()).select_from(JobMatch)
                             .where(JobMatch.user_id == b)) == 0  # fmt: skip
+
+
+def test_role_priority_step_reaches_the_candidate(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """JR_ROLE_PRIORITY_STEP: stored family priorities reach matching only when set."""
+    a = _user(sessions, "p@x.test")
+    with user_scope(a):
+        roles = RoleService(sessions)
+        roles.add(ACTOR, "java_backend")
+        second = roles.add(ACTOR, "full_stack")
+        roles.update(ACTOR, second["id"], priority=2)
+        with sessions() as s:
+            uid = uuid.UUID(a)
+            t = tax.load()
+            off = MatchService(sessions, tmp_path)._candidate(s, uid, t)
+            on = MatchService(sessions, tmp_path, priority_step=0.1)._candidate(s, uid, t)
+    assert off.priority_step == 0.0 and on.priority_step == 0.1
+    assert on.approved["full_stack"].priority == 2
