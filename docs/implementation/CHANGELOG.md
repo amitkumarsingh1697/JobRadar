@@ -6,6 +6,11 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section A complete (19 Dec 2026)
+
+### Documentation
+- Phase 1 report for Section A: [SECTION_A_REPORT.md](SECTION_A_REPORT.md). All six issues (JR-P1-01 … 06) are resolved and running on the Mac.
+
 ## Fix — searches cut off by sleep no longer block the next one (15 Dec 2026)
 
 ### Fixed
