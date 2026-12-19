@@ -21,17 +21,19 @@ from typing import Any
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
-from sqlalchemy import ColumnElement, and_, select
+from sqlalchemy import ColumnElement, and_, null, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application import audit
 from jobradar.application.actor import Actor
 from jobradar.application.errors import NotFoundError, ValidationFailedError
+from jobradar.application.runs import _effective, _with_verdicts
 from jobradar.infrastructure.db.models import (
     Application,
     Company,
     ExportRecord,
     Job,
+    JobMatch,
     JobScore,
     Run,
     RunJob,
@@ -114,23 +116,36 @@ def safe_cell(value: Any) -> Any:
 
 class ExportService:
     def __init__(
-        self, sessions: sessionmaker[Session], data_dir: Path, brand_name: str = "JobRadar"
+        self,
+        sessions: sessionmaker[Session],
+        data_dir: Path,
+        brand_name: str = "JobRadar",
+        match_source: str = "v1",
     ) -> None:
         self._sessions = sessions
         self._dir = data_dir
         self._brand = brand_name
+        # "new": an export lists jobs by the same verdict as the Jobs list (your own
+        # verdict, then the per-user matching, then the old evaluator), not v1 alone.
+        self._new_match = match_source == "new"
 
     def rows(self, filters: ExportFilters) -> list[dict[str, Any]]:
         filters.validate()
         with self._sessions() as session:
-            q = (
-                select(Job, Company.name, JobScore, Application.status)
+            elig, _source, _salary = _effective(session, self._new_match)
+            match_rules: Any = JobMatch.eligibility_reasons if self._new_match else null()
+            q = _with_verdicts(
+                session,
+                select(Job, Company.name, JobScore, Application.status, elig, match_rules)
                 .join(Company, Company.id == Job.company_id)
                 .outerjoin(JobScore, JobScore.id == Job.current_score_id)
                 .outerjoin(Application, _my_application(session))
-                .where(Job.eligibility.in_(filters.eligibility))
+                .where(elig.in_(filters.eligibility))
+                # A reviewed duplicate is left out unless this person tracks it (M5.4c).
+                .where(or_(Job.merged_into_id.is_(None), Application.id.is_not(None)))
                 .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
-                .limit(filters.limit)
+                .limit(filters.limit),
+                self._new_match,
             )
             if not filters.include_fixtures:
                 q = q.where(Job.is_fixture.is_(False))
@@ -141,8 +156,13 @@ class ExportService:
                     RunJob.run_id == _uuid(filters.run_id, "run")
                 )
             out = []
-            for rank, (job, company, score, status) in enumerate(session.execute(q), start=1):
+            rows = session.execute(q)
+            for rank, (job, company, score, status, verdict, rules) in enumerate(rows, start=1):
                 reasons = job.eligibility_reasons or {}
+                why = "; ".join([*reasons.get("rejected", []), *reasons.get("uncertain", [])])
+                if rules:
+                    failed = {k: v for k, v in (rules.get("rules") or {}).items() if v != "pass"}
+                    why = "; ".join(f"{k}: {v}" for k, v in sorted(failed.items()))
                 exp = ""
                 if job.experience_min is not None:
                     exp = f"{job.experience_min:g}"
@@ -157,10 +177,8 @@ class ExportService:
                         else float(score.fitness),
                         "coverage": None if not score else round(float(score.fitness_coverage), 3),
                         "confidence": score.confidence if score else "",
-                        "eligibility": job.eligibility,
-                        "why": "; ".join(
-                            [*reasons.get("rejected", []), *reasons.get("uncertain", [])]
-                        ),
+                        "eligibility": verdict,
+                        "why": why,
                         "india": job.india_eligibility,
                         "tier": job.location_tier,
                         "title": job.title,

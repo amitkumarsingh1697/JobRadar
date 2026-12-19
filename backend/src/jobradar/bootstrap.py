@@ -170,7 +170,9 @@ def build_services(settings: Settings | None = None) -> Services:
 
     kinds = {key: a.kind.value for key, a in adapters.items()} | {MANUAL_SOURCE: "manual"}
     evaluation = EvaluationService(sessions, kinds, mirror_match=settings.match_source == "v1")
-    exports = ExportService(sessions, settings.data_dir, brand_from(settings).name)
+    exports = ExportService(
+        sessions, settings.data_dir, brand_from(settings).name, settings.match_source
+    )
     system = Actor(ActorKind.SYSTEM, "pipeline")
     preferences = PreferenceService(sessions, on_change=evaluation.reevaluate_open)
 

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from jobradar.application.exports import ExportFilters
 from jobradar.bootstrap import Services
 from jobradar.infrastructure.db.models import AppUser, AuditEvent, JobMatch
 from tests.integration.test_api import _headers, _login
@@ -109,3 +110,18 @@ def test_bad_verdicts_are_refused(client: TestClient, svc: Services) -> None:
     assert client.put(f"{V2}/jobs/{uuid.uuid4()}/eligibility", headers=_headers(client),
                       json={"verdict": "eligible"}).status_code == 404  # fmt: skip
     assert client.get(f"{V2}/jobs/not-a-job/eligibility").status_code == 404
+
+
+def test_exports_list_the_same_jobs_as_the_jobs_list(
+    client: TestClient, svc: Services, sessions: sessionmaker[Session]
+) -> None:
+    jobs = _jobs(svc)
+    _verdicts(sessions, jobs)
+    rows = {r["job_id"]: r for r in svc.exports.rows(ExportFilters())}
+    # The matching rejected "python", so it is left out even if the old evaluator kept it.
+    assert jobs["python"] not in rows
+    assert rows[jobs["java"]]["eligibility"] == "eligible"
+    assert rows[jobs["rust"]]["eligibility"] == "uncertain"
+    only_eligible = svc.exports.rows(ExportFilters(eligibility=("eligible",)))
+    assert jobs["java"] in {r["job_id"] for r in only_eligible}
+    assert jobs["rust"] not in {r["job_id"] for r in only_eligible}
