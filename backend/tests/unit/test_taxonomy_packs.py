@@ -262,3 +262,35 @@ def test_priority_step_setting_is_validated(packs_env: pytest.MonkeyPatch) -> No
         config.settings.Settings()
     packs_env.setenv("JR_ROLE_PRIORITY_STEP", "0.1")
     assert config.settings.Settings().role_priority_step == 0.1
+
+
+# ------------------------------------------------------------------ unmapped titles
+
+
+def _unmapped(require: bool) -> m.Result:
+    c = replace(CANDIDATE, require_family=require)
+    p = replace(posting("Senior Software Engineer, Treasury", {}), experience_min=3)
+    return m.evaluate(HR, c, WANTS, p, NOW)
+
+
+def test_unmapped_titles_stay_unknown_by_default() -> None:
+    r = _unmapped(False)
+    assert r.components["role_alignment"] is None
+    assert "role.unmapped" not in {x.key for x in r.reasons}
+
+
+def test_required_family_makes_unmapped_titles_weak() -> None:
+    r = _unmapped(True)
+    assert r.components["role_alignment"] == 0.0
+    assert r.band == "weak"
+    assert "role.unmapped" in {x.key for x in r.reasons}
+    fit = m.evaluate(HR, replace(CANDIDATE, require_family=True), WANTS,
+                     posting("Talent Acquisition Specialist", {}), NOW)  # fmt: skip
+    assert fit.rank_score > r.rank_score
+    assert m.render(next(x for x in r.reasons if x.key == "role.unmapped"))
+
+
+def test_required_family_needs_approved_families() -> None:
+    c = replace(CANDIDATE, approved={}, require_family=True)
+    r = m.evaluate(HR, c, WANTS, posting("Proposal Coordinator", {}), NOW)
+    assert r.components["role_alignment"] is None

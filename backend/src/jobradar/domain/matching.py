@@ -119,6 +119,9 @@ class Candidate:
     # Role-track ordering (JR_ROLE_PRIORITY_STEP): an approved family at priority n counts
     # 1 - step × (n - 1) for role alignment. 0, the default, ignores priorities entirely.
     priority_step: float = 0.0
+    # JR_REQUIRE_ROLE_FAMILY: a posting whose title maps to no role family counts as an
+    # unrelated role (role alignment 0) instead of unknown. Off by default.
+    require_family: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -641,6 +644,9 @@ def _role_alignment(
     t: tax.Taxonomy, c: Candidate, p: Posting, reasons: list[Reason]
 ) -> float | None:
     if not p.families:
+        if c.require_family and c.approved:
+            reasons.append(Reason("role.unmapped"))
+            return 0.0
         return None
     best, how, which = 0.0, "unrelated", p.families[0].family
     for m in p.families:
@@ -838,6 +844,7 @@ TEMPLATES: dict[str, str] = {
     "role.related": "The role is in {family}, close to one of your role families",
     "role.rejected": "The role is in {family}, a family you turned down",
     "role.unrelated": "The role is in {family}, not one of your role families",
+    "role.unmapped": "The title is not one of your role families",
     "seniority.stretch": "The posting is a {level} role, one level above your range",
     "seniority.below": "The posting is a {level} role, one level below your range",
     "experience.meets": "You have {years} years of experience; the posting asks for {asked}",

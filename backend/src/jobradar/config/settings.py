@@ -65,6 +65,12 @@ class Settings(BaseSettings):
         description="Rank approved role families by their priority: each step down counts "
         "this much less for role alignment (e.g. 0.1). 0: priorities do not affect ranking.",
     )
+    require_role_family: bool = Field(
+        default=False,
+        description="A job whose title maps to none of the taxonomy's role families counts "
+        "as an unrelated role (role alignment 0) rather than unknown. For an install whose "
+        "targets the taxonomy covers well (e.g. the HR pack). Off: unknown, as before.",
+    )
     env: Environment = Field(
         default=Environment.PRODUCTION,
         description="development, test, staging or production. Shown in logs and readiness.",
