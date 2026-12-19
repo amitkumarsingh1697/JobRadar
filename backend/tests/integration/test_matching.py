@@ -323,6 +323,9 @@ def test_role_priority_step_reaches_the_candidate(
             uid = uuid.UUID(a)
             t = tax.load()
             off = MatchService(sessions, tmp_path)._candidate(s, uid, t)
-            on = MatchService(sessions, tmp_path, priority_step=0.1)._candidate(s, uid, t)
+            on = MatchService(
+                sessions, tmp_path, priority_step=0.1, require_family=True
+            )._candidate(s, uid, t)
     assert off.priority_step == 0.0 and on.priority_step == 0.1
+    assert off.require_family is False and on.require_family is True
     assert on.approved["full_stack"].priority == 2

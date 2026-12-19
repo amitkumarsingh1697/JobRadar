@@ -106,9 +106,11 @@ class MatchService:
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         publish: bool = False,
         priority_step: float = 0.0,
+        require_family: bool = False,
     ) -> None:
         self._sessions = sessions
         self._priority_step = priority_step  # JR_ROLE_PRIORITY_STEP (0: priorities ignored)
+        self._require_family = require_family  # JR_REQUIRE_ROLE_FAMILY
         # M3.4d: also write each result into ``job_match``, which the lists show.
         self._publish = publish
         self._log = data_dir / "shadow" / "match_compare.jsonl"
@@ -386,6 +388,7 @@ class MatchService:
             leadership=prof.leadership_level if prof else None,
             profile_version=prof.version if prof else 0,
             priority_step=self._priority_step,
+            require_family=self._require_family,
         )
 
     @staticmethod

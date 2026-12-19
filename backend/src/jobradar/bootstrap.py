@@ -316,6 +316,7 @@ def build_services(settings: Settings | None = None) -> Services:
         settings.data_dir,
         publish=settings.match_source == "new",
         priority_step=settings.role_priority_step,
+        require_family=settings.require_role_family,
     )
     search = SearchService(
         sessions, max_saved=PERSONAL_SAVED_SEARCHES if self_hosted else BETA.limit("saved_searches")
