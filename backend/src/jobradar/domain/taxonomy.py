@@ -427,6 +427,14 @@ _NON_ENGINEERING = re.compile(
 )
 
 
+# Nouns that name an engineering job (not the field: "HR Business Partner, Engineering").
+_ENGINEER_NOUNS = frozenset({"engineer", "developer", "programmer", "sde", "sdet", "swe", "coder"})
+# Families that a team name may not lend to an engineering title.
+_NON_ENGINEERING_CATEGORIES = frozenset({"people", "business_analysis"})
+# Where the role part of a title ends and its team or location begins.
+_ROLE_PART = re.compile(r"\s*(?:,|\(|\||:|\s[-–—]\s)")
+
+
 def _engineering_title(words: tuple[str, ...]) -> bool:
     """Only a software-engineering title may be classified from its skills list."""
     return bool(_ENGINEERING_WORDS & set(words)) and not _NON_ENGINEERING.search(" ".join(words))
@@ -500,6 +508,16 @@ def classify(
         # The best two families only: a long skills list is not five different jobs.
         for _, slug, hit in sorted(scored, key=lambda x: (-x[0], x[1]))[:SKILLS_FALLBACK_MAX]:
             best[slug] = Mapping(slug, 0.6, "skills", None, ", ".join(hit))
+    # "Software Dev Engineer I, Amazon University Talent Acquisition" is an engineering job
+    # on a recruiting team: when the role part of the title (before the first comma, dash
+    # or bracket) names an engineering job, people and analyst families found only in the
+    # team part give way.
+    role = tuple(normalize_title(_ROLE_PART.split(fold(title), maxsplit=1)[0]).split())
+    if _ENGINEER_NOUNS & set(role):
+        in_role = {t.family for _, _, t in kept if _find(role, tuple(t.normalized.split())) >= 0}
+        for slug in list(best):
+            if tax.families[slug].category in _NON_ENGINEERING_CATEGORIES and slug not in in_role:
+                best.pop(slug)
     # Families whose exclusions the title names are dropped.
     folded = fold(title)
     for slug in list(best):

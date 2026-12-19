@@ -71,7 +71,7 @@ def test_configured_packs_come_from_settings(packs_env: pytest.MonkeyPatch) -> N
     config.settings.get_settings()
     assert T.configured_packs() == ("hr",)
     assert T.load() is HR
-    assert HR.version == 3 * T.PACK_VERSION_BASE + 2
+    assert HR.version == 3 * T.PACK_VERSION_BASE + 3
 
 
 def test_unknown_pack_is_rejected(packs_env: pytest.MonkeyPatch) -> None:
@@ -134,6 +134,16 @@ HR_LABELLED: list[tuple[str, set[str]]] = [
     ("HR Business Partner", {"hr_management"}),
     ("Sales Executive", set()),
     ("Java Developer", {"java_backend", "backend_engineering"}),
+    # An engineering job on a recruiting team is not a recruiting job (Amazon, 2026-12-19).
+    ("Software Dev Engineer I, Amazon University Talent Acquisition", set()),
+    ("SDE I Intern, Amazon University Talent Acquisition", set()),
+    ("SDE Intern (Talent Acquisition)", set()),
+    ("Java Developer - HR Business Analyst Tools", {"java_backend", "backend_engineering"}),
+    # ...while recruiting and HR roles that name engineering keep their family.
+    ("GSS Tech Sourcing Recruiter, WWAS TA", {"talent_acquisition"}),
+    ("Engineering Recruiter", {"it_recruiter", "talent_acquisition"}),
+    ("Recruiter - Software Engineers", {"talent_acquisition"}),
+    ("HR Business Partner, Engineering", {"hr_management"}),
 ]
 
 
@@ -339,6 +349,9 @@ def test_title_check_before_storing() -> None:
     assert m.title_in_families(HR, c, "Technical Recruiter")
     assert not m.title_in_families(HR, c, "Senior Software Engineer")
     assert not m.title_in_families(HR, c, "Staff Data Scientist")
+    assert not m.title_in_families(
+        HR, c, "Software Dev Engineer I, Amazon University Talent Acquisition"
+    )
 
 
 def test_experience_cap() -> None:
