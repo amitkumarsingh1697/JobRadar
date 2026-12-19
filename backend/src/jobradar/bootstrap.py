@@ -29,6 +29,7 @@ from jobradar.application.career import CareerService
 from jobradar.application.catalog import CatalogService
 from jobradar.application.company_directory import CompanyDirectoryService
 from jobradar.application.compensation import CompensationService, FxService
+from jobradar.application.contacts import ContactService
 from jobradar.application.contributions import ContributionService
 from jobradar.application.dedupe_review import DuplicateReviewService
 from jobradar.application.digests import DigestService
@@ -138,6 +139,7 @@ class Services:
     duplicates: DuplicateReviewService
     plans: PlanService
     fx: FxService
+    contacts: ContactService
     retention: RetentionService
     apply_assist: ApplyAssistService
 
@@ -424,6 +426,7 @@ def build_services(settings: Settings | None = None) -> Services:
             sessions, personal=self_hosted, unclear_jobs=lambda: runs.job_counts().review
         ),
         fx=fx,
+        contacts=ContactService(sessions),
     )
 
 

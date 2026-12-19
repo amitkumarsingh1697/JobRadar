@@ -5,7 +5,9 @@ Shell access to the host is the owner's credential, so CLI calls run as Actor(ki
 
 from __future__ import annotations
 
+import csv
 import dataclasses
+import io
 import json
 import os
 import sys
@@ -551,6 +553,36 @@ def jobs_list(
             f"{pri} {j.eligibility:<9} {label}{j.company[:22]:<22} {j.title[:48]:<48} "
             f"{j.remote_type:<7} {j.id}"
         )
+
+
+@jobs_app.command("contacts")
+def jobs_contacts(
+    limit: int = 200,
+    include_ineligible: Annotated[bool, typer.Option("--include-ineligible")] = False,
+    csv_out: Annotated[
+        Path | None, typer.Option("--csv", help="Also write a CSV (mode 600)")
+    ] = None,
+) -> None:
+    """Your jobs whose posting publishes an application email (nothing is sent)."""
+    rows = services().contacts.jobs_with_contacts(
+        include_ineligible=include_ineligible, limit=limit
+    )
+    if not rows:
+        typer.echo("No shown job publishes an application email yet.")
+    for r in rows:
+        emails = ", ".join(c.email for c in r.contacts)
+        typer.echo(
+            f"{r.rank_score:5.1f} {r.band:<7} {r.company[:22]:<22} {r.title[:44]:<44} {emails}"
+        )
+    if csv_out is not None:
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["score", "band", "eligibility", "company", "title", "emails", "url", "job_id"])
+        for r in rows:
+            w.writerow([r.rank_score, r.band, r.eligibility, r.company, r.title,
+                        " ".join(c.email for c in r.contacts), r.url, r.job_id])  # fmt: skip
+        _write_private(csv_out, buf.getvalue().encode())
+        typer.echo(f"{len(rows)} jobs written to {csv_out} (contact data: do not commit it).")
 
 
 @jobs_app.command("explain")

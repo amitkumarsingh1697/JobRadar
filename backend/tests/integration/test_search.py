@@ -340,3 +340,38 @@ def test_job_detail_v2_header_pay_and_tabs(
     assert other["pay"][0]["status"] == "not_disclosed"
     assert client.get(f"{V2}/jobs/{uuid.uuid4()}").status_code == 404
     assert client.get(f"{V2}/jobs/not-a-uuid").status_code in (400, 404)
+
+
+def test_detail_and_contact_list_show_emails_the_posting_publishes(
+    client: TestClient, svc: Services, sessions: sessionmaker[Session]
+) -> None:
+    from jobradar.infrastructure.db.models import AppUser
+
+    hr = _add(
+        svc,
+        "HR Executive",
+        "Acme",
+        "Send your CV to hr@acme.in. Privacy questions: privacy@acme.in.",
+        "Noida, India",
+    )
+    quiet = _add(svc, "HR Associate", "Globex", "Apply on our careers site.", "Delhi, India")
+    gone = _add(svc, "Recruiter", "Initech", "Mail jobs@initech.in", "Delhi, India")
+    _login(client, svc)
+    detail = client.get(f"{V2}/jobs/{hr}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["contacts"] == [{"email": "hr@acme.in", "kind": "hr"}]
+    assert client.get(f"{V2}/jobs/{quiet}").json()["contacts"] == []
+
+    with sessions() as s, s.begin():
+        owner = s.scalar(select(AppUser.id).order_by(AppUser.created_at).limit(1))
+        for jid, state in ((hr, "new"), (quiet, "new"), (gone, "dismissed")):
+            values = {"band": "good", "rank_score": 70, "eligibility": "eligible",
+                      "geo_eligibility": "eligible", "scoring_version": "m2.0",
+                      "user_state": state}  # fmt: skip
+            s.execute(
+                pg_insert(JobMatch)
+                .values(user_id=owner, job_id=uuid.UUID(jid), **values)
+                .on_conflict_do_update(index_elements=["user_id", "job_id"], set_=values)
+            )
+    rows = svc.contacts.jobs_with_contacts()
+    assert [(r.job_id, [c.email for c in r.contacts]) for r in rows] == [(hr, ["hr@acme.in"])]
