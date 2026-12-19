@@ -16,6 +16,8 @@ from typing import Literal
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from jobradar.domain import taxonomy
+
 
 class Mode(StrEnum):
     """The edition (EDITIONS.md, ADR-V2-002). Self-hosted is the owner's personal install."""
@@ -44,6 +46,17 @@ class Settings(BaseSettings):
     mode: Mode = Field(
         default=Mode.SELF_HOSTED,
         description="Edition: self_hosted (personal install) or saas (not available yet).",
+    )
+    instance_id: str = Field(
+        default="",
+        pattern=r"^([a-z0-9][a-z0-9-]{0,39})?$",
+        description="Names a second install on the same machine (e.g. a candidate campaign). "
+        "Empty: the owner's install. Used for the auto-start agent's label.",
+    )
+    taxonomy_packs: str = Field(
+        default="",
+        description="Extra role taxonomy packs, comma-separated (e.g. hr). Empty: the "
+        "released engineering taxonomy only.",
     )
     env: Environment = Field(
         default=Environment.PRODUCTION,
@@ -162,4 +175,12 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    # The role taxonomy of this install follows its settings (JR_TAXONOMY_PACKS). An
+    # unknown pack leaves the released taxonomy in use; `config check` reports it as an
+    # error and the server refuses to start.
+    try:
+        taxonomy.configure(settings.taxonomy_packs)
+    except ValueError:
+        taxonomy.configure("")
+    return settings

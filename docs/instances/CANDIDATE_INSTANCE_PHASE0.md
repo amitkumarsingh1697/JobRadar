@@ -1,7 +1,7 @@
 # Candidate instance (Career Accelerator) — Phase 0 audit and readiness
 
-Status: **Phase 0 report, waiting for the owner's gate approval.** Docs only; no code or
-runtime change in this PR.
+Status: **Approved by the owner on 2026-12-19** (design, fast path). Phase 1 is in
+[CANDIDATE_INSTANCE_RUNBOOK.md](CANDIDATE_INSTANCE_RUNBOOK.md).
 
 Scope: run a second, fully isolated JobRadar instance on the owner's Mac for one other
 candidate (an HR / Talent Acquisition job seeker), from the same repository, without changing
@@ -64,6 +64,7 @@ Owner (unchanged)                         Candidate (new)
   data/  (key, materials, browser)          data/ (own key, materials, browser profile)
 127.0.0.1:8765                            127.0.0.1:8766
 launchd com.jobradar.server               launchd com.jobradar.server.<instance-id>
+branch main                               branch instance/candidate-campaign (= main)
 postgres container jobradar-postgres      postgres container jobradar-<instance-id>-postgres
   127.0.0.1:5544, db jobradar               127.0.0.1:5545, db jobradar, own role/password
 Telegram: owner's bot                     Telegram: candidate's own bot (BotFather)
@@ -90,7 +91,7 @@ JR_API_PORT=8766
 JR_DATABASE_URL=postgresql+psycopg://jr_candidate:<secret>@127.0.0.1:5545/jobradar
 JR_DB_CONTAINER=jobradar-candidate-campaign-postgres
 JR_DATA_DIR=data
-JR_TAXONOMY=hr_v1
+JR_TAXONOMY_PACKS=hr
 JR_LLM_BASE_URL=http://localhost:11434
 JR_BRAND_NAME=JobRadar Career Accelerator
 ```
@@ -105,9 +106,11 @@ set inside the candidate instance and stored encrypted in its own database.
 2. `interfaces/cli/launchd.py`: label `com.jobradar.server` when the id is empty, else
    `com.jobradar.server.<id>`; the plist log path follows `data_dir`. `service install`
    refuses to touch an agent whose label is not its own. Doctor reports the right label.
-3. `JR_TAXONOMY` setting: `v1` (default, the owner's) or `hr_v1`. The pack is loaded by name;
-   the engineering-only skill-classification guard (`_engineering_title`) only applies to
-   `v1`. The owner's taxonomy, seeds and match results do not change.
+3. `JR_TAXONOMY_PACKS` setting: empty (default, the owner's) or `hr`. A pack is additive
+   (`domain/taxonomy_pack_hr.yaml`): new families and skills appended to the released
+   taxonomy, never a change to a released row. The owner's taxonomy, seeds and match results
+   do not change. HR families are title-only, so the engineering-only skills fallback is
+   untouched.
 4. Scheduler advisory lock and task queue are already per database, so no change.
 
 ### Acceptance checks for isolation (Phase 1)
@@ -120,7 +123,7 @@ set inside the candidate instance and stored encrypted in its own database.
 - Tests: launchd label/plist per instance; taxonomy pack selection keeps `v1` byte-identical;
   HR pack classification (HR Ops, TA, BA) positive, negative and edge cases.
 
-## 4. Role tracks as a taxonomy pack (`hr_v1`)
+## 4. Role tracks as a taxonomy pack (`hr`)
 
 Families (in priority order, used for ordering and the track filter):
 
@@ -195,10 +198,12 @@ instance and Telegram, and can apply with existing apply assist, while Phase 3 i
 | R8 | BA track overstating experience | Track labelled "transition"; claim validator blocks BA-employment claims |
 | R9 | She can only reach the web UI on the owner's Mac | Telegram bot is her main interface; private Tailscale only if explicitly set up |
 
-## 9. Open questions for the gate
+## 9. Gate decisions (owner, 2026-12-19)
 
-1. Approve the isolation design (second checkout, own Postgres container, port 8766).
-2. Gmail: reuse the owner's Google Cloud OAuth client with her address as a test user, or
-   she creates her own client.
-3. Salary floor of ₹40,000/month: gross fixed, or take-home? (confirm with the candidate)
-4. Approve the fast path (Phase 1 + 2 first, so she can start applying, then Phase 3).
+1. Isolation design approved. The instance runs from its own branch,
+   `instance/candidate-campaign`, which a workflow fast-forwards to `main` on every push
+   (`.github/workflows/sync-instance-branch.yml`).
+2. Gmail: the owner signs the candidate's account in on the Mac and her mail is synced the
+   same way as the owner's (read-only first).
+3. Salary floor: answered; stored only in the candidate instance, not in this repository.
+4. Fast path approved: Phase 1 and 2 first, then outreach.

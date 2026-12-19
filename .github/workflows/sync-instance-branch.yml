@@ -1,0 +1,36 @@
+# Keeps the branch a second install runs from (docs/instances) identical to main.
+#
+# The candidate campaign instance on the owner's Mac checks out `instance/candidate-campaign`.
+# Every push to main fast-forwards that branch, so it never drifts. The push is not forced:
+# if someone committed to the instance branch directly, this job fails instead of erasing
+# that work, and the commit has to go to main through a pull request first.
+name: sync instance branch
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-instance-branch
+  cancel-in-progress: false
+
+jobs:
+  fast-forward:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BRANCH: instance/candidate-campaign
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fast-forward the instance branch to main
+        run: |
+          git push origin "HEAD:refs/heads/${BRANCH}"
+          git fetch origin "${BRANCH}"
+          test "$(git rev-parse "origin/${BRANCH}")" = "$(git rev-parse HEAD)"

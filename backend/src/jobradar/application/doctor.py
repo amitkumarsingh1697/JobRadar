@@ -22,6 +22,7 @@ from jobradar.application.backups import BackupService
 from jobradar.application.gmail import GmailService
 from jobradar.application.schedules import ScheduleService
 from jobradar.application.telegram import TelegramService
+from jobradar.config.settings import get_settings
 from jobradar.config.validation import ConfigIssue
 from jobradar.infrastructure.crypto import DataKey, DataKeyError, key_file
 from jobradar.observability import files
@@ -310,7 +311,7 @@ def _files_check(status: dict[str, Any] | None, now: datetime) -> Check:
     if count >= files.WARN_SHARE * limit:
         return Check("Open files", WARN, text_,
                      "Restart the server (launchctl kickstart -k gui/$(id -u)/"
-                     "com.jobradar.server) and run `jobradar service install` once.")  # fmt: skip
+                     f"{_agent_label()}) and run `jobradar service install` once.")  # fmt: skip
     if limit <= 256:
         return Check("Open files", WARN, text_,
                      "The limit is launchd's default. Run `jobradar service install` once "
@@ -338,3 +339,9 @@ def _free_bytes(path: Path) -> int:
         probe = probe.parent
     st = os.statvfs(probe)
     return st.f_bavail * st.f_frsize
+
+
+def _agent_label() -> str:
+    """This install's auto-start label (the owner's, or ``com.jobradar.server.<id>``)."""
+    iid = get_settings().instance_id
+    return f"com.jobradar.server.{iid}" if iid else "com.jobradar.server"

@@ -1,0 +1,217 @@
+"""Role taxonomy packs (JR_TAXONOMY_PACKS) for a second install, e.g. an HR candidate.
+
+The owner's install has no packs and must classify exactly as before; the "hr" pack adds
+HR operations, talent acquisition and analyst-transition families on top.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from jobradar import config
+from jobradar.config.validation import check_settings, errors
+from jobradar.domain import matching as m
+from jobradar.domain import taxonomy as T
+
+from .test_taxonomy import LABELLED
+
+HR = T.load_packs(("hr",))
+BASE = T.load_packs(())
+NOW = datetime(2026, 12, 19, tzinfo=UTC)
+
+
+@pytest.fixture
+def packs_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
+    config.settings.get_settings.cache_clear()
+    yield monkeypatch
+    config.settings.get_settings.cache_clear()
+    T.configure("")
+
+
+def families(title: str, tax: T.Taxonomy = HR) -> set[str]:
+    return {m_.family for m_ in T.classify(title, [], tax)}
+
+
+# ------------------------------------------------------------------ owner unchanged
+
+
+def test_without_packs_the_released_taxonomy_is_unchanged(packs_env: pytest.MonkeyPatch) -> None:
+    packs_env.delenv("JR_TAXONOMY_PACKS", raising=False)
+    config.settings.get_settings()
+    tax = T.load()
+    assert tax is BASE
+    assert tax.version == 3
+    assert not {"hr_operations", "talent_acquisition", "ba_transition"} & set(tax.families)
+    assert T.seed_rows(tax) == T.seed_rows(T.parse(T._yaml("taxonomy_v1.yaml")))
+
+
+def test_hr_titles_stay_unclassified_for_the_owner() -> None:
+    for title in ("HR Executive", "Talent Acquisition Specialist", "IT Recruiter"):
+        assert families(title, BASE) == set()
+
+
+def test_the_pack_does_not_change_any_engineering_classification() -> None:
+    engineering = [title for title, expected in LABELLED if expected]
+    assert len(engineering) > 50
+    for title in engineering:
+        assert families(title, HR) == families(title, BASE), title
+
+
+# ------------------------------------------------------------------ configuration
+
+
+def test_configured_packs_come_from_settings(packs_env: pytest.MonkeyPatch) -> None:
+    packs_env.setenv("JR_TAXONOMY_PACKS", " HR, hr ")
+    config.settings.get_settings()
+    assert T.configured_packs() == ("hr",)
+    assert T.load() is HR
+    assert HR.version == 3 * T.PACK_VERSION_BASE + 1
+
+
+def test_unknown_pack_is_rejected(packs_env: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError, match="unknown taxonomy pack"):
+        T.parse_packs("hr,legal")
+    packs_env.setenv("JR_TAXONOMY_PACKS", "legal")
+    settings = config.settings.get_settings()  # does not raise: config check reports it
+    assert T.configured_packs() == ()
+    issues = errors(check_settings(settings))
+    assert [i.env_var for i in issues] == ["JR_TAXONOMY_PACKS"]
+
+
+def test_known_pack_passes_the_config_check(packs_env: pytest.MonkeyPatch) -> None:
+    packs_env.setenv("JR_TAXONOMY_PACKS", "hr")
+    assert not [
+        i for i in check_settings(config.settings.Settings()) if i.setting == "taxonomy_packs"
+    ]
+
+
+def test_pack_version_must_be_in_range() -> None:
+    base = T._yaml("taxonomy_v1.yaml")
+    with pytest.raises(ValueError, match="1 to 999"):
+        T.merge(base, [{"version": 1000}])
+    with pytest.raises(ValueError, match="1 to 999"):
+        T.merge(base, [{"families": []}])
+
+
+def test_a_pack_cannot_redefine_a_released_row() -> None:
+    base = T._yaml("taxonomy_v1.yaml")
+    clash = {"version": 1, "skills": [{"slug": "java", "name": "Java", "category": "language"}]}
+    with pytest.raises(ValueError, match="duplicate skill java"):
+        T.parse(T.merge(base, [clash]))
+
+
+# ------------------------------------------------------------------ HR classification
+
+HR_LABELLED: list[tuple[str, set[str]]] = [
+    ("HR Executive", {"hr_operations"}),
+    ("Executive - HR", {"hr_operations"}),
+    ("Human Resource Executive", {"hr_operations"}),
+    ("HR Operations Executive (Noida)", {"hr_operations"}),
+    ("HR Coordinator", {"hr_operations"}),
+    ("Associate - People Operations", {"hr_operations"}),
+    ("Onboarding Specialist", {"hr_operations"}),
+    ("HR Generalist", {"hr_generalist", "hr_operations"}),
+    ("Talent Acquisition Specialist", {"talent_acquisition"}),
+    ("Talent Acquisition Executive - Gurgaon", {"talent_acquisition"}),
+    ("Recruiter", {"talent_acquisition"}),
+    ("Recruitment Executive (Bulk Hiring)", {"talent_acquisition"}),
+    ("Non IT Recruiter", {"talent_acquisition"}),
+    ("IT Recruiter", {"it_recruiter", "talent_acquisition"}),
+    ("Senior Technical Recruiter", {"it_recruiter", "talent_acquisition"}),
+    ("HR Business Analyst", {"ba_transition"}),
+    ("HR Operations Analyst", {"ba_transition"}),
+    ("Associate Business Analyst", {"ba_transition"}),  # the longer phrase wins
+    ("Business Analyst", {"ba_transition", "data_science"}),
+    ("HR Manager", {"hr_management"}),
+    ("Head of Talent Acquisition", {"hr_management"}),
+    ("Talent Acquisition Manager", {"hr_management"}),
+    ("HR Business Partner", {"hr_management"}),
+    ("Sales Executive", set()),
+    ("Java Developer", {"java_backend", "backend_engineering"}),
+]
+
+
+@pytest.mark.parametrize(("title", "expected"), HR_LABELLED)
+def test_hr_titles(title: str, expected: set[str]) -> None:
+    assert families(title) == expected
+
+
+def test_hr_skills_are_extracted_from_a_description() -> None:
+    text = (
+        "Requirements:\n- Hands-on with greytHR or Zoho People\n- Employee onboarding and "
+        "exit formalities\n- Advanced Excel and MIS reporting\nNice to have: Boolean search"
+    )
+    hits = {h.skill: h.importance for h in T.extract_skills("HR Executive", text, HR)}
+    assert {"greythr", "zoho_people", "onboarding", "exit_management", "ms_excel", "hr_mis"} <= set(
+        hits
+    )
+    assert hits["boolean_search"] == "preferred"
+
+
+def test_hr_titles_are_never_inferred_from_skills() -> None:
+    """An engineering title full of HR words stays an engineering-only decision."""
+    hits = T.extract_skills("Office Coordinator", "Requirements: onboarding, payroll, Excel", HR)
+    assert T.classify("Office Coordinator", hits, HR) == []
+
+
+# ------------------------------------------------------------------ matching end to end
+
+CANDIDATE = m.Candidate(
+    skills={s: m.SkillFact("primary", 2026) for s in (
+        "onboarding", "exit_management", "hr_documentation", "greythr", "zoho_people",
+        "full_cycle_recruitment", "sourcing", "boolean_search", "ms_excel", "hr_mis")},
+    approved={
+        "hr_operations": m.FamilyChoice(1, "junior", "mid"),
+        "talent_acquisition": m.FamilyChoice(2, "junior", "mid"),
+        "ba_transition": m.FamilyChoice(3, "junior", "junior"),
+    },
+    seniority="junior",
+    experience_months=18,
+)  # fmt: skip
+WANTS = m.Wants(places=(m.Place("IN", priority=1),))
+
+
+def posting(title: str, skills: dict[str, str]) -> m.Posting:
+    return m.Posting(
+        title=title,
+        skills=skills,
+        families=tuple(T.classify(title, [], HR)),
+        experience_min=1,
+        employment_type="Full-time",
+        lifecycle="open_verified",
+        first_seen_at=NOW - timedelta(days=1),
+        offices=(m.Office("IN", "Noida"),),
+        arrangement="onsite",
+        pay=(
+            m.Pay("base", "employer_disclosed", "INR", "year", Decimal(400_000), Decimal(600_000)),
+        ),
+    )
+
+
+def test_an_hr_operations_job_matches_an_hr_candidate() -> None:
+    p = posting("HR Executive", {"onboarding": "required", "greythr": "required",
+                                 "ms_excel": "preferred", "payroll_inputs": "mentioned"})  # fmt: skip
+    r = m.evaluate(HR, CANDIDATE, WANTS, p, NOW)
+    assert r.eligibility == "eligible"
+    assert r.primary_family == "hr_operations"
+    assert r.components["role_alignment"] == 1.0
+    assert r.relevance is not None and r.relevance >= 80
+
+
+def test_a_manager_job_ranks_below_an_executive_job() -> None:
+    skills = {"onboarding": "required", "hr_policy": "required", "ms_excel": "preferred"}
+    executive = m.evaluate(HR, CANDIDATE, WANTS, posting("HR Executive", skills), NOW)
+    manager = m.evaluate(HR, CANDIDATE, WANTS, posting("HR Manager", skills), NOW)
+    assert manager.components["role_alignment"] == 0.0
+    assert manager.rank_score < executive.rank_score
+
+
+def test_an_engineering_job_does_not_match_an_hr_candidate() -> None:
+    p = posting("Java Developer", {"java": "required", "spring_boot": "required"})
+    r = m.evaluate(HR, CANDIDATE, WANTS, p, NOW)
+    assert r.components["role_alignment"] == 0.0
+    assert r.components["core_skills"] == 0.0
