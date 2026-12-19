@@ -28,6 +28,7 @@ from jobradar.application.errors import ConflictError, NotFoundError, Validation
 from jobradar.application.plans import PlanLimitError
 from jobradar.domain import job_filter as jf
 from jobradar.domain import salary_display
+from jobradar.domain.contacts import posted_contacts
 from jobradar.infrastructure.db.models import (
     Application,
     Company,
@@ -357,6 +358,11 @@ class SearchService:
         return {
             **card,
             "description": job.description_text,
+            # Application emails the posting itself publishes (never guessed or looked up).
+            "contacts": [
+                {"email": c.email, "kind": c.kind}
+                for c in posted_contacts(job.description_text, job.apply_url)
+            ],
             "pay": pay,
             "skills": skills,
             "application": None

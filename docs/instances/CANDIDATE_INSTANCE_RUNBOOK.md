@@ -105,3 +105,13 @@ docker rm -f jobradar-candidate-campaign-postgres   # the volume stays until rem
 ```
 
 The owner's install is unaffected by any of these.
+
+## HR contact emails
+
+A job's detail view shows any application email the posting itself publishes (for example "send your CV to hr@company.in"), HR mailboxes first. Nothing is guessed, looked up or scraped, and nothing is sent. To list every shown, non-dismissed job with such an email:
+
+```
+uv run jobradar jobs contacts --csv data/exports/hr-contacts.csv
+```
+
+The CSV is written owner-only. It holds contact data, so never commit it.

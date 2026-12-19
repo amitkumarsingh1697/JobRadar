@@ -553,4 +553,6 @@ export interface JobDetailV2 {
   also_posted: number;
   possible_duplicates: number;
   pay: PayLine[];
+  /** Application emails the posting itself publishes; never guessed. */
+  contacts?: { email: string; kind: "hr" | "general" }[];
 }

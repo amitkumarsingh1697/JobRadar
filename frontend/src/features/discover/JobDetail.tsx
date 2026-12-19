@@ -59,6 +59,7 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
   const detail = useJob(jobId);
   const v2 = useJobV2(jobId);
   const pay = v2.data?.pay.filter((p) => p.status !== "not_disclosed") ?? [];
+  const contacts = v2.data?.contacts ?? [];
   const setStatus = useSetStatus();
   const caps = useCapabilities();
   const [tab, setTabState] = useState<Tab>(() => (readLocal("discover.tab") as Tab | null) ?? "analysis");
@@ -120,6 +121,16 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
                     {p.text}
                     {p.converted && <span className="ml-1.5 text-xs text-faint">{p.converted}</span>}
                   </span>
+                ))}
+              </p>
+            )}
+            {contacts.length > 0 && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm" aria-label="Contact emails in the posting">
+                <span className="text-faint">{contacts.some((c) => c.kind === "hr") ? "HR contact:" : "Contact:"}</span>
+                {contacts.map((c) => (
+                  <a key={c.email} href={`mailto:${c.email}`} className="text-accent underline-offset-2 hover:underline">
+                    {c.email}
+                  </a>
                 ))}
               </p>
             )}
