@@ -1,0 +1,99 @@
+# Candidate instance runbook (Phase 1)
+
+How to install, upgrade, check and remove a second JobRadar install on the owner's Mac.
+Design and decisions: [CANDIDATE_INSTANCE_PHASE0.md](CANDIDATE_INSTANCE_PHASE0.md).
+
+Nothing here touches the owner's install (`~/JobRadar`, port 8765, container
+`jobradar-postgres`, agent `com.jobradar.server`). Values in `<angle brackets>` are chosen
+at install time and kept only in the instance's git-ignored `.env` and `data/` folder.
+
+## What Phase 1 adds to the code
+
+| Setting | Default (owner) | Candidate instance | Effect |
+|---|---|---|---|
+| `JR_INSTANCE_ID` | empty | `candidate-campaign` | Auto-start agent `com.jobradar.server.candidate-campaign`; `service install/uninstall/status` and `doctor` only ever name that agent |
+| `JR_TAXONOMY_PACKS` | empty | `hr` | Adds HR Operations, HR Generalist, HR Management, Talent Acquisition, IT Recruiting and Business Analysis (transition) families and HR skills. Unknown names fail `config check` |
+| `JR_API_PORT` | 8765 | 8766 | Web app and API |
+| `JR_DATABASE_URL`, `JR_DB_CONTAINER` | owner's | own container on 127.0.0.1:5545 | Separate data, backups |
+
+The branch `instance/candidate-campaign` is fast-forwarded to `main` by
+`.github/workflows/sync-instance-branch.yml` on every push to `main`. Never commit to it
+directly: the workflow refuses to overwrite such a commit and fails.
+
+## Install (once)
+
+```bash
+# 1. Code: a second checkout of the instance branch
+git clone --branch instance/candidate-campaign https://github.com/amitkumarsingh1697/JobRadar.git ~/JobRadar-candidate
+cd ~/JobRadar-candidate/backend
+uv sync
+
+# 2. Database: its own container, loopback only
+docker run -d --name jobradar-candidate-campaign-postgres --restart unless-stopped \
+  -e POSTGRES_USER=jr_candidate -e POSTGRES_PASSWORD='<db-password>' -e POSTGRES_DB=jobradar \
+  -p 127.0.0.1:5545:5432 -v jobradar_candidate_pgdata:/var/lib/postgresql/data postgres:16
+
+# 3. Configuration (git-ignored, owner-only)
+umask 077
+cat > .env <<'ENV'
+JR_INSTANCE_ID=candidate-campaign
+JR_API_HOST=127.0.0.1
+JR_API_PORT=8766
+JR_DATABASE_URL=postgresql+psycopg://jr_candidate:<db-password>@127.0.0.1:5545/jobradar
+JR_DB_CONTAINER=jobradar-candidate-campaign-postgres
+JR_TAXONOMY_PACKS=hr
+JR_BRAND_NAME=JobRadar Career Accelerator
+ENV
+uv run jobradar config check
+
+# 4. Schema, keys, sign-in
+uv run jobradar db upgrade
+uv run jobradar secrets init        # its own data/secrets/data_key; keep a private copy
+uv run jobradar auth set-password   # the candidate instance's own web sign-in
+
+# 5. Profile: claims copied from her resumes, imported as a draft (not approved)
+mkdir -p data/profile && cp <private profile.yaml> data/profile/profile.yaml
+uv run jobradar profile import data/profile/profile.yaml
+
+# 6. Auto-start (its own agent)
+uv run jobradar service install
+uv run jobradar service status      # "Installed and loaded (com.jobradar.server.candidate-campaign)"
+```
+
+Open http://127.0.0.1:8766.
+
+## Isolation checks (run after install and after every upgrade)
+
+```bash
+# Owner untouched
+cd ~/JobRadar/backend && uv run jobradar service status && uv run jobradar doctor
+# Candidate
+cd ~/JobRadar-candidate/backend && uv run jobradar service status && uv run jobradar doctor
+# Everything on loopback only
+lsof -nP -iTCP:8765 -iTCP:8766 -iTCP:5544 -iTCP:5545 -sTCP:LISTEN
+```
+
+Expected: two agents with different labels; each instance's doctor reports its own
+database and data key; every listener is on 127.0.0.1.
+
+## Upgrade
+
+```bash
+cd ~/JobRadar-candidate/backend
+git pull --ff-only
+uv sync
+uv run jobradar backup create        # before any migration
+uv run jobradar db upgrade
+launchctl kickstart -k gui/$(id -u)/com.jobradar.server.candidate-campaign
+```
+
+## Pause, remove, roll back
+
+```bash
+# Pause everything (keeps all data)
+cd ~/JobRadar-candidate/backend && uv run jobradar service uninstall
+# Remove the instance entirely (after a backup)
+docker rm -f jobradar-candidate-campaign-postgres   # the volume stays until removed explicitly
+```
+
+The owner's install is unaffected by any of these.

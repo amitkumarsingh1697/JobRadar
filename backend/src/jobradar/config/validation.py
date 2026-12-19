@@ -6,10 +6,12 @@ Two severities:
 * ``warning``: it may start, but someone should look (shown by `jobradar doctor`).
 
 Self-hosted mode only ever gets warnings here, so a personal install that works today
-keeps starting exactly as before (PRD-MODE-001). SaaS mode is strict: it does not exist
-yet for real users, so it always has an error until per-user background work (V2-2)
-lands, and its production rules are checked now so they are ready when it does (EDITIONS.md,
-DEC-09.1: environment separation regardless of repository visibility).
+keeps starting exactly as before (PRD-MODE-001). The one exception is an unknown
+``JR_TAXONOMY_PACKS`` name, a setting no existing install has: nothing could be classified.
+SaaS mode is strict: it does not exist yet for real users, so it always has an error
+until per-user background work (V2-2) lands, and its production rules are checked now so
+they are ready when it does (EDITIONS.md, DEC-09.1: environment separation regardless of
+repository visibility).
 
 No check ever includes a secret value in its message, only the setting's name.
 """
@@ -25,6 +27,7 @@ from urllib.parse import urlsplit
 
 from jobradar.config.brand import brand_problems
 from jobradar.config.settings import Environment, Mode, Settings
+from jobradar.domain.taxonomy import parse_packs
 from jobradar.infrastructure.security.client import parse_networks
 
 Level = Literal["error", "warning"]
@@ -76,6 +79,10 @@ def errors(issues: list[ConfigIssue]) -> list[ConfigIssue]:
 
 def _common(s: Settings) -> list[ConfigIssue]:
     out: list[ConfigIssue] = []
+    try:
+        parse_packs(s.taxonomy_packs)
+    except ValueError as exc:
+        out.append(ConfigIssue("error", "taxonomy_packs", str(exc)))
     if not isinstance(logging.getLevelName(s.log_level.upper()), int):
         out.append(ConfigIssue("warning", "log_level", f"unknown log level {s.log_level!r}"))
     if s.api_public_origin and not _is_origin(s.api_public_origin):

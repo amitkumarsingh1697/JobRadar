@@ -255,11 +255,75 @@ def parse(document: dict[str, Any]) -> Taxonomy:
     )
 
 
+# Extra role packs an install can add to the released taxonomy (``JR_TAXONOMY_PACKS``).
+# A pack is additive only: new categories, skills, families and equivalences. It never
+# changes or removes a released row, so an install without packs is exactly as before.
+PACKS: dict[str, str] = {"hr": "taxonomy_pack_hr.yaml"}
+# The version of a taxonomy with packs: base × PACK_VERSION_BASE + the packs' versions.
+# It only grows when the base or a pack is bumped, so `db upgrade` re-classifies jobs.
+PACK_VERSION_BASE = 1000
+
+
+def _yaml(name: str) -> dict[str, Any]:
+    document = yaml.safe_load(resources.files("jobradar.domain").joinpath(name).read_text("utf-8"))
+    if not isinstance(document, dict):
+        raise ValueError(f"{name}: not a taxonomy document")
+    return document
+
+
+def parse_packs(value: str) -> tuple[str, ...]:
+    """``"hr, x"`` -> ``("hr", "x")``, sorted and without duplicates. Unknown names raise."""
+    names = sorted({n.strip().lower() for n in value.split(",") if n.strip()})
+    unknown = [n for n in names if n not in PACKS]
+    if unknown:
+        raise ValueError(
+            f"unknown taxonomy pack(s): {', '.join(unknown)} (known: {', '.join(PACKS)})"
+        )
+    return tuple(names)
+
+
+def merge(base: dict[str, Any], packs: list[dict[str, Any]]) -> dict[str, Any]:
+    """The base document with the packs' rows appended (parse() then checks duplicates)."""
+    out = {k: list(v) if isinstance(v, list) else v for k, v in base.items()}
+    version = int(base["version"]) * PACK_VERSION_BASE
+    for pack in packs:
+        pack_version = pack.get("version")
+        if not isinstance(pack_version, int) or not 1 <= pack_version < PACK_VERSION_BASE:
+            raise ValueError("taxonomy pack version must be an integer from 1 to 999")
+        version += pack_version
+        for key in ("categories", "skills", "families", "equivalences"):
+            out[key] = [*(out.get(key) or []), *(pack.get(key) or [])]
+    out["version"] = version
+    return out
+
+
 @cache
+def load_packs(packs: tuple[str, ...] = ()) -> Taxonomy:
+    """The released taxonomy (``taxonomy_v1.yaml``) plus the named packs, if any."""
+    base = _yaml("taxonomy_v1.yaml")
+    if not packs:
+        return parse(base)
+    return parse(merge(base, [_yaml(PACKS[n]) for n in parse_packs(",".join(packs))]))
+
+
+# The packs of this install. Set from the settings when they are read
+# (``config.settings.get_settings``): the domain layer never reads configuration itself.
+_CONFIGURED: dict[str, tuple[str, ...]] = {"packs": ()}
+
+
+def configure(packs: str) -> None:
+    """Use these packs from now on (``JR_TAXONOMY_PACKS``). Unknown names raise."""
+    _CONFIGURED["packs"] = parse_packs(packs)
+
+
+def configured_packs() -> tuple[str, ...]:
+    """The packs this install uses; empty for the owner's install."""
+    return _CONFIGURED["packs"]
+
+
 def load() -> Taxonomy:
-    """The released taxonomy (``taxonomy_v1.yaml``)."""
-    text = resources.files("jobradar.domain").joinpath("taxonomy_v1.yaml").read_text("utf-8")
-    return parse(yaml.safe_load(text))
+    """The taxonomy of this install: the released one plus its configured packs."""
+    return load_packs(configured_packs())
 
 
 # --------------------------------------------------------------------------- skills

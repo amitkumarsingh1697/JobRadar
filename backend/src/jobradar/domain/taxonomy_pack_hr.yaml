@@ -1,0 +1,153 @@
+# Role taxonomy pack "hr": HR operations, talent acquisition and analyst-transition roles.
+#
+# Loaded only when an install sets JR_TAXONOMY_PACKS=hr (for example a candidate campaign
+# instance). It is appended to taxonomy_v1.yaml: it may add categories, skills, families
+# and equivalences, and may refer to released skills (sql, people_management), but it never
+# changes or removes a released row. The owner's install, without packs, is unaffected.
+#
+# Same rules as taxonomy_v1.yaml: slugs never change once released; titles are whole-word
+# phrases on the normalized title; bump `version` (1-999) to re-classify open jobs.
+version: 1
+
+categories:
+  - {slug: people, name: HR & People}
+  - {slug: business_analysis, name: Business Analysis}
+
+skills:
+  # HR operations
+  - {slug: onboarding, name: Onboarding, category: hr_operations, aliases: [employee onboarding, new hire onboarding, induction, joining formalities]}
+  - {slug: employee_lifecycle, name: Employee lifecycle, category: hr_operations, aliases: [employee life cycle, employee lifecycle management]}
+  - {slug: exit_management, name: Exit management, category: hr_operations, aliases: [exit formalities, exit interviews, exit interview, full and final, full & final, f&f settlement, fnf settlement, offboarding]}
+  - {slug: attendance_management, name: Attendance management, category: hr_operations, aliases: [leave management, time and attendance, attendance and leave]}
+  - {slug: hr_documentation, name: HR documentation, category: hr_operations, aliases: [employee records, personnel files, employee documentation, hr records]}
+  - {slug: employee_engagement, name: Employee engagement, category: hr_operations, aliases: [engagement activities, engagement programme, engagement program, rewards and recognition]}
+  - {slug: hr_policy, name: HR policy, category: hr_operations, aliases: [hr policies, policy drafting]}
+  - {slug: employee_relations, name: Employee relations, category: hr_operations, aliases: [grievance handling, employee queries, employee query handling, employee grievances]}
+  - {slug: payroll_inputs, name: Payroll, category: hr_operations, aliases: [payroll inputs, payroll processing, payroll management]}
+  - {slug: statutory_compliance, name: Statutory compliance, category: hr_operations, aliases: [labour law, labour laws, labor law, labor laws, provident fund, pf and esi, pf esi]}
+  - {slug: hr_mis, name: HR MIS reporting, category: hr_operations, aliases: [mis reporting, mis reports, mis report, hr mis, hr reports, hr reporting]}
+  - {slug: background_verification, name: Background verification, category: recruiting, aliases: [bgv, background checks, background check]}
+  # recruiting
+  - {slug: full_cycle_recruitment, name: Full-cycle recruitment, category: recruiting, aliases: [full cycle recruitment, full cycle recruiting, end to end recruitment, end-to-end recruitment, full life cycle recruitment, recruitment life cycle, recruitment]}
+  - {slug: sourcing, name: Sourcing, category: recruiting, aliases: [candidate sourcing, talent sourcing, headhunting, passive candidates]}
+  - {slug: boolean_search, name: Boolean search, category: recruiting, aliases: [boolean]}
+  - {slug: screening, name: Candidate screening, category: recruiting, aliases: [screening, resume screening, cv screening, telephonic screening, phone screening]}
+  - {slug: interview_coordination, name: Interview coordination, category: recruiting, aliases: [interview scheduling, scheduling interviews, coordinating interviews, coordinate interviews]}
+  - {slug: offer_management, name: Offer management, category: recruiting, aliases: [offer letters, offer letter, salary negotiation, offer negotiation, offer rollout]}
+  - {slug: stakeholder_management, name: Stakeholder management, category: recruiting, aliases: [hiring managers, hiring manager, stakeholder coordination]}
+  - {slug: campus_hiring, name: Campus hiring, category: recruiting, aliases: [campus recruitment, campus drives, campus drive]}
+  - {slug: it_recruitment, name: IT recruitment, category: recruiting, aliases: [technical recruitment, tech hiring, technical hiring, it hiring, it recruiting, technical recruiting]}
+  - {slug: bulk_hiring, name: Volume hiring, category: recruiting, aliases: [bulk hiring, mass hiring, high volume hiring, high volume recruitment]}
+  - {slug: employer_branding, name: Employer branding, category: recruiting}
+  - {slug: recruitment_tracking, name: Recruitment tracking, category: recruiting, aliases: [recruitment tracker, recruitment trackers, applicant tracking system, applicant tracking systems]}
+  # HR and recruiting tools
+  - {slug: hrms, name: HRMS, category: hr_tools, aliases: [hris, hr software, hr systems]}
+  - {slug: greythr, name: greytHR, category: hr_tools, aliases: [grey hr]}
+  - {slug: zoho_people, name: Zoho People, category: hr_tools}
+  - {slug: zoho_recruit, name: Zoho Recruit, category: hr_tools}
+  - {slug: darwinbox, name: Darwinbox, category: hr_tools}
+  - {slug: keka, name: Keka, category: hr_tools}
+  - {slug: successfactors, name: SAP SuccessFactors, category: hr_tools, aliases: [successfactors]}
+  - {slug: linkedin_recruiter, name: LinkedIn Recruiter, category: hr_tools}
+  - {slug: naukri, name: Naukri, category: hr_tools, aliases: [naukri rms, resdex, naukri resdex]}
+  - {slug: ms_excel, name: MS Excel, category: office_tools, aliases: [excel, microsoft excel, advanced excel, vlookup, pivot tables, pivot table]}
+  - {slug: ms_office, name: MS Office, category: office_tools, aliases: [microsoft office, ms word, microsoft word, powerpoint, ms powerpoint]}
+  # analysis
+  - {slug: requirements_gathering, name: Requirements gathering, category: analysis, aliases: [requirement gathering, business requirements, requirements analysis, requirement analysis, brd, frd]}
+  - {slug: process_documentation, name: Process documentation, category: analysis, aliases: [process mapping, standard operating procedures, sops, sop]}
+  - {slug: user_stories, name: User stories, category: analysis, aliases: [user story, use cases]}
+  - {slug: hr_analytics, name: HR analytics, category: analysis, aliases: [people analytics, workforce analytics]}
+  - {slug: power_bi, name: Power BI, category: analysis, aliases: [powerbi]}
+  - {slug: tableau, name: Tableau, category: analysis}
+  - {slug: jira, name: Jira, category: analysis}
+  - {slug: agile, name: Agile, category: analysis, aliases: [scrum]}
+
+equivalences:
+  - [greythr, zoho_people, 0.7]
+  - [greythr, keka, 0.7]
+  - [greythr, darwinbox, 0.7]
+  - [darwinbox, zoho_people, 0.7]
+  - [keka, zoho_people, 0.7]
+  - [power_bi, tableau, 0.7]
+  - [hrms, zoho_people, 0.5]
+
+families:
+  - slug: hr_operations
+    name: HR Operations
+    category: people
+    leadership: none
+    title_only: true
+    titles:
+      canonical: [hr executive, hr operations executive, hr operations associate, hr operations specialist, hr coordinator, hr associate, human resources executive, human resource executive]
+      synonym: [executive hr, executive human resources, associate hr, associate human resources, associate people operations, associate hr operations, executive hr operations, hr operations, hr officer, hr assistant, hr admin executive, hr and admin executive, hr administrator, hr mis executive, human resources coordinator, human resources associate, human resources assistant, people operations associate, people operations executive, people operations coordinator, people operations specialist, people ops associate, employee lifecycle executive, employee relations executive, hr shared services associate, hr shared services executive, onboarding specialist, onboarding executive, onboarding coordinator, employee experience associate]
+    skills:
+      required: [onboarding]
+      common: [employee_lifecycle, exit_management, attendance_management, hr_documentation, employee_engagement, employee_relations, hr_policy, hr_mis, hrms, ms_excel]
+      optional: [payroll_inputs, statutory_compliance, greythr, zoho_people, darwinbox, keka, background_verification]
+
+  - slug: hr_generalist
+    name: HR Generalist
+    category: people
+    parent: hr_operations
+    leadership: none
+    title_only: true
+    titles:
+      canonical: [hr generalist, human resources generalist]
+      synonym: [generalist hr, people generalist, hr generalist executive]
+    skills:
+      required: []
+      common: [onboarding, employee_relations, hr_policy, full_cycle_recruitment, employee_engagement, exit_management]
+      optional: [payroll_inputs, statutory_compliance, hrms]
+
+  - slug: hr_management
+    name: HR Management
+    category: people
+    leadership: optional
+    title_only: true  # a level: never inferred from skills
+    titles:
+      canonical: [hr manager, human resources manager, hr business partner, people partner, head of hr, head of people]
+      synonym: [hrbp, head of talent acquisition, talent acquisition manager, talent acquisition lead, recruitment manager, recruiting manager, head of recruitment, hr lead, people operations manager, hr operations manager, manager hr, manager human resources, people and culture manager, chief people officer]
+    skills:
+      required: []
+      common: [hr_policy, employee_relations, people_management]
+      optional: [hr_analytics]
+
+  - slug: talent_acquisition
+    name: Talent Acquisition
+    category: people
+    leadership: none
+    title_only: true
+    titles:
+      canonical: [talent acquisition specialist, talent acquisition executive, talent acquisition associate, talent acquisition coordinator, talent acquisition partner, recruiter, recruitment executive, recruitment specialist, recruitment associate, recruitment coordinator, recruitment consultant]
+      synonym: [talent acquisition, executive talent acquisition, executive recruitment, associate talent acquisition, associate recruitment, ta executive, ta specialist, ta associate, ta partner, talent partner, talent sourcer, sourcing specialist, sourcer, hr recruiter, non it recruiter, recruitment officer, recruiting coordinator, recruiting associate, recruiting specialist, campus recruiter, hiring specialist, hiring coordinator, staffing specialist, staffing executive]
+    skills:
+      required: [full_cycle_recruitment]
+      common: [sourcing, screening, interview_coordination, offer_management, stakeholder_management, linkedin_recruiter, naukri, boolean_search, recruitment_tracking]
+      optional: [campus_hiring, bulk_hiring, employer_branding, background_verification, ms_excel]
+
+  - slug: it_recruiter
+    name: IT / Technical Recruiting
+    category: people
+    parent: talent_acquisition
+    leadership: none
+    title_only: true
+    titles:
+      canonical: [it recruiter, technical recruiter, tech recruiter]
+      synonym: [us it recruiter, it recruitment executive, it recruitment specialist, technical recruitment executive, technical talent acquisition specialist, engineering recruiter, technology recruiter, tech talent acquisition]
+    skills:
+      required: [it_recruitment]
+      common: [sourcing, boolean_search, linkedin_recruiter, naukri, screening, stakeholder_management]
+      optional: [interview_coordination]
+
+  - slug: ba_transition
+    name: Business Analysis (HR / ops transition)
+    category: business_analysis
+    leadership: none
+    title_only: true
+    titles:
+      canonical: [business analyst, associate business analyst, hr business analyst, hris analyst, people operations analyst, recruitment operations analyst]
+      synonym: [hr analyst, people analyst, hr data analyst, workforce analyst, recruiting operations analyst, talent acquisition analyst, hr operations analyst, recruitment analyst, business analyst trainee, process analyst]
+    skills:
+      required: [requirements_gathering]
+      common: [process_documentation, ms_excel, stakeholder_management, user_stories, sql]
+      optional: [power_bi, tableau, jira, agile, hr_analytics, hrms]

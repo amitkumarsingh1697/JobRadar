@@ -12,7 +12,8 @@ config = context.config
 if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
-url = config.attributes.get("database_url") or get_settings().database_url.get_secret_value()
+settings = get_settings()  # also selects this install's taxonomy packs (0017c seeds them)
+url = config.attributes.get("database_url") or settings.database_url.get_secret_value()
 config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 target_metadata = Base.metadata
 
