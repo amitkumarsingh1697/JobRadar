@@ -317,7 +317,11 @@ def build_services(settings: Settings | None = None) -> Services:
         publish=settings.match_source == "new",
         priority_step=settings.role_priority_step,
         require_family=settings.require_role_family,
+        family_gate=settings.role_family_gate,
+        max_required_years=settings.experience_max_years,
     )
+    if self_hosted and settings.role_family_gate:
+        runs.use_title_gate(matching.title_gate)  # shared SaaS ingestion is never gated
     search = SearchService(
         sessions, max_saved=PERSONAL_SAVED_SEARCHES if self_hosted else BETA.limit("saved_searches")
     )  # fmt: skip

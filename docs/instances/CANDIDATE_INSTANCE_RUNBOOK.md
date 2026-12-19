@@ -15,6 +15,8 @@ at install time and kept only in the instance's git-ignored `.env` and `data/` f
 | `JR_TAXONOMY_PACKS` | empty | `hr` | Adds HR Operations, HR Generalist, HR Management, Talent Acquisition, IT Recruiting and Business Analysis (transition) families and HR skills. Unknown names fail `config check` |
 | `JR_ROLE_PRIORITY_STEP` | 0 | 0.1 | Approved role families rank by their priority: priority 1 counts fully for role alignment, 2 counts 0.9, 3 counts 0.8 (floor 0.4). 0 ignores priorities, as before |
 | `JR_REQUIRE_ROLE_FAMILY` | false | true | When on and role families are approved, a job whose title maps to none of the taxonomy families scores 0 for role alignment (reason "The title is not one of your role families") instead of unknown, so unrelated jobs stop ranking as good. Off keeps today's behaviour |
+| `JR_ROLE_FAMILY_GATE` | false | true | Once role families are approved, a job whose title maps to none of them (or their parent/child families) is ineligible and hidden from the default lists, and a job search does not store new postings with such titles (postings already stored keep updating). Self-hosted only; shared SaaS ingestion is never gated |
+| `JR_EXPERIENCE_MAX_YEARS` | unset | 2 | A job asking for more years of experience than this is ineligible. Jobs that state no requirement stay eligible |
 | `JR_API_PORT` | 8765 | 8766 | Web app and API |
 | `JR_DATABASE_URL`, `JR_DB_CONTAINER` | owner's | own container on 127.0.0.1:5545 | Separate data, backups |
 
@@ -46,6 +48,8 @@ JR_DB_CONTAINER=jobradar-candidate-campaign-postgres
 JR_TAXONOMY_PACKS=hr
 JR_ROLE_PRIORITY_STEP=0.1
 JR_REQUIRE_ROLE_FAMILY=true
+JR_ROLE_FAMILY_GATE=true
+JR_EXPERIENCE_MAX_YEARS=2
 JR_BRAND_NAME=JobRadar Career Accelerator
 ENV
 uv run jobradar config check

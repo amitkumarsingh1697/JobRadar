@@ -71,7 +71,7 @@ def test_configured_packs_come_from_settings(packs_env: pytest.MonkeyPatch) -> N
     config.settings.get_settings()
     assert T.configured_packs() == ("hr",)
     assert T.load() is HR
-    assert HR.version == 3 * T.PACK_VERSION_BASE + 1
+    assert HR.version == 3 * T.PACK_VERSION_BASE + 2
 
 
 def test_unknown_pack_is_rejected(packs_env: pytest.MonkeyPatch) -> None:
@@ -156,8 +156,8 @@ def test_hr_skills_are_extracted_from_a_description() -> None:
 
 def test_hr_titles_are_never_inferred_from_skills() -> None:
     """An engineering title full of HR words stays an engineering-only decision."""
-    hits = T.extract_skills("Office Coordinator", "Requirements: onboarding, payroll, Excel", HR)
-    assert T.classify("Office Coordinator", hits, HR) == []
+    hits = T.extract_skills("Proposal Coordinator", "Requirements: onboarding, payroll, Excel", HR)
+    assert T.classify("Proposal Coordinator", hits, HR) == []
 
 
 # ------------------------------------------------------------------ matching end to end
@@ -294,3 +294,74 @@ def test_required_family_needs_approved_families() -> None:
     c = replace(CANDIDATE, approved={}, require_family=True)
     r = m.evaluate(HR, c, WANTS, posting("Proposal Coordinator", {}), NOW)
     assert r.components["role_alignment"] is None
+
+
+# ------------------------------------------------------------------ role gate, experience cap
+
+
+def test_the_pack_covers_roles_close_to_an_hr_resume() -> None:
+    assert families("Training Coordinator") == {"learning_development"}
+    assert families("Payroll Executive") == {"payroll_compensation"}
+    assert families("Admin Executive") == {"hr_admin"}
+    assert families("HR Intern") == {"hr_operations"}
+    assert families("HR Management Trainee") == {"hr_operations"}
+
+
+def test_gate_and_cap_are_absent_by_default() -> None:
+    p = posting("Senior Software Engineer, Treasury", {})
+    r = m.evaluate(HR, CANDIDATE, WANTS, replace(p, experience_min=8), NOW)
+    assert "role" not in r.rules and "experience" not in r.rules
+
+
+def test_role_gate_makes_titles_outside_the_families_ineligible() -> None:
+    c = replace(CANDIDATE, family_gate=True)
+    outside = m.evaluate(HR, c, WANTS, posting("Senior Software Engineer, Treasury", {}), NOW)
+    assert outside.rules["role"] == "fail" and outside.eligibility == "ineligible"
+    assert m.render(next(x for x in outside.reasons if x.key == "eligibility.role.outside"))
+    java = m.evaluate(HR, c, WANTS, posting("Java Developer", {}), NOW)
+    assert java.eligibility == "ineligible"
+    inside = m.evaluate(HR, c, WANTS, posting("Talent Acquisition Specialist", {}), NOW)
+    assert inside.rules["role"] == "pass" and inside.eligibility == "eligible"
+    # A child of an approved family passes too (IT recruiter under talent acquisition).
+    child = m.evaluate(HR, c, WANTS, posting("IT Recruiter", {}), NOW)
+    assert child.rules["role"] == "pass"
+
+
+def test_role_gate_waits_for_approved_families() -> None:
+    c = replace(CANDIDATE, approved={}, family_gate=True)
+    r = m.evaluate(HR, c, WANTS, posting("Senior Software Engineer", {}), NOW)
+    assert "role" not in r.rules
+
+
+def test_title_check_before_storing() -> None:
+    c = replace(CANDIDATE, family_gate=True)
+    assert m.title_in_families(HR, c, "HR Executive")
+    assert m.title_in_families(HR, c, "Technical Recruiter")
+    assert not m.title_in_families(HR, c, "Senior Software Engineer")
+    assert not m.title_in_families(HR, c, "Staff Data Scientist")
+
+
+def test_experience_cap() -> None:
+    c = replace(CANDIDATE, max_required_years=2)
+    base = posting("HR Executive", {})
+    over = m.evaluate(HR, c, WANTS, replace(base, experience_min=3), NOW)
+    assert over.rules["experience"] == "fail" and over.eligibility == "ineligible"
+    assert m.render(next(x for x in over.reasons if x.key == "eligibility.experience.too_many"))
+    assert (
+        m.evaluate(HR, c, WANTS, replace(base, experience_min=2), NOW).rules["experience"] == "pass"
+    )
+    assert m.evaluate(HR, c, WANTS, replace(base, experience_min=0), NOW).eligibility == "eligible"
+    unknown = m.evaluate(HR, c, WANTS, replace(base, experience_min=None), NOW)
+    assert unknown.rules["experience"] == "unknown" and unknown.eligibility == "eligible"
+
+
+def test_gate_settings_are_validated(packs_env: pytest.MonkeyPatch) -> None:
+    s = config.settings.Settings()
+    assert s.role_family_gate is False and s.experience_max_years is None
+    packs_env.setenv("JR_ROLE_FAMILY_GATE", "true")
+    packs_env.setenv("JR_EXPERIENCE_MAX_YEARS", "2")
+    s = config.settings.Settings()
+    assert s.role_family_gate is True and s.experience_max_years == 2
+    packs_env.setenv("JR_EXPERIENCE_MAX_YEARS", "-1")
+    with pytest.raises(ValidationError):
+        config.settings.Settings()

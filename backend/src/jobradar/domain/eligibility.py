@@ -324,7 +324,9 @@ def hard_filters(
     for family, phrases in prefs.roles.excluded_families.items():
         hit = next((p for p in phrases if f" {fold(p).strip()} " in title), None)
         if hit:
-            label = "junior or intern role" if family == "junior" else "role outside engineering"
+            label = (
+                "junior or intern role" if family == "junior" else "role outside your target roles"
+            )
             rejected.append(f"{label} (title contains '{hit.strip()}')")
             break
 

@@ -208,6 +208,12 @@ class RunService:
         self._fetcher_factory = fetcher_factory
         self._concurrency = max(1, concurrency)
         self._raw_ttl = timedelta(days=raw_ttl_days)
+        self._title_gate: Callable[[], Callable[[str], bool] | None] | None = None
+
+    def use_title_gate(self, gate: Callable[[], Callable[[str], bool] | None]) -> None:
+        """JR_ROLE_FAMILY_GATE (self-hosted): each run asks ``gate`` for a title check and
+        does not store a new posting whose title fails it. Known postings still update."""
+        self._title_gate = gate
 
     # ------------------------------------------------------------------ create
 
@@ -496,12 +502,16 @@ class RunService:
     ) -> None:
         self._set_stage(rid, "dedupe", "running")
         self._set_stage(rid, "persist", "running")
-        new_jobs = updated = merged = candidates = signals = 0
+        new_jobs = updated = merged = candidates = signals = skipped = 0
+        keep = self._title_gate() if self._title_gate is not None else None
         for out in outcomes:
             for i, job in enumerate(out.jobs):
                 if self._cancelled(rid):
                     break
                 with transaction(self._sessions) as session:
+                    if keep is not None and not keep(job.title) and not _known(session, job):
+                        skipped += 1
+                        continue
                     result = _persist_job(session, rid, job, is_fixture=is_fixture)
                 ref = out.job_boards[i] if i < len(out.job_boards) else None
                 _count_job(out.boards.get(ref) if ref is not None else None, result)
@@ -528,7 +538,12 @@ class RunService:
             rid,
             "persist",
             "succeeded",
-            {"new": new_jobs, "updated": updated, "discovery_signals": signals},
+            {
+                "new": new_jobs,
+                "updated": updated,
+                "discovery_signals": signals,
+                "skipped_outside_roles": skipped,
+            },
         )
 
     def _stage_verify(self, rid: uuid.UUID, outcomes: list[_SourceOutcome]) -> None:
@@ -1436,6 +1451,11 @@ def dedupe_url(job: NormalizedJob) -> str:
         if board is not None and path_depth >= 2:
             return job.apply_url
     return job.url
+
+
+def _known(session: Session, nj: NormalizedJob) -> bool:
+    """Whether this source posting is already stored (it keeps updating when gated)."""
+    return session.get(SourceJobIdentity, (nj.source_key, nj.source_job_id)) is not None
 
 
 def _persist_job(
