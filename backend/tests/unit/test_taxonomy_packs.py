@@ -78,8 +78,8 @@ def test_unknown_pack_is_rejected(packs_env: pytest.MonkeyPatch) -> None:
     packs_env.setenv("JR_TAXONOMY_PACKS", "legal")
     settings = config.settings.get_settings()  # does not raise: config check reports it
     assert T.configured_packs() == ()
-    issues = errors(check_settings(settings))
-    assert [i.env_var for i in issues] == ["JR_TAXONOMY_PACKS"]
+    issues = errors(check_settings(settings))  # SaaS mode has errors of its own too
+    assert "JR_TAXONOMY_PACKS" in [i.env_var for i in issues]
 
 
 def test_known_pack_passes_the_config_check(packs_env: pytest.MonkeyPatch) -> None:
