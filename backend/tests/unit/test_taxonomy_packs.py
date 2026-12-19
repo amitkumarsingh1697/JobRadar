@@ -7,10 +7,12 @@ HR operations, talent acquisition and analyst-transition families on top.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 from jobradar import config
 from jobradar.config.validation import check_settings, errors
@@ -215,3 +217,48 @@ def test_an_engineering_job_does_not_match_an_hr_candidate() -> None:
     r = m.evaluate(HR, CANDIDATE, WANTS, p, NOW)
     assert r.components["role_alignment"] == 0.0
     assert r.components["core_skills"] == 0.0
+
+
+# ------------------------------------------------------------------ track priority
+
+
+def _alignment(title: str, step: float) -> float | None:
+    c = replace(CANDIDATE, priority_step=step)
+    return m.evaluate(HR, c, WANTS, posting(title, {}), NOW).components["role_alignment"]
+
+
+def test_priorities_do_not_rank_by_default() -> None:
+    """The owner's install (step 0): every approved family counts the same, as before."""
+    assert _alignment("HR Executive", 0.0) == 1.0
+    assert _alignment("Talent Acquisition Specialist", 0.0) == 1.0
+    assert _alignment("HR Business Analyst", 0.0) == 1.0
+
+
+def test_track_priority_orders_hr_first() -> None:
+    assert _alignment("HR Executive", 0.1) == 1.0
+    assert _alignment("Talent Acquisition Specialist", 0.1) == pytest.approx(0.9)
+    assert _alignment("HR Business Analyst", 0.1) == pytest.approx(0.8)
+    hr = m.evaluate(HR, replace(CANDIDATE, priority_step=0.1), WANTS,
+                    posting("HR Executive", {}), NOW)  # fmt: skip
+    ta = m.evaluate(HR, replace(CANDIDATE, priority_step=0.1), WANTS,
+                    posting("Talent Acquisition Specialist", {}), NOW)  # fmt: skip
+    assert hr.rank_score > ta.rank_score
+
+
+def test_priority_step_is_bounded() -> None:
+    c = replace(CANDIDATE, approved={"ba_transition": m.FamilyChoice(9)}, priority_step=5.0)
+    r = m.evaluate(HR, c, WANTS, posting("HR Business Analyst", {}), NOW)
+    assert r.components["role_alignment"] == m.PRIORITY_FLOOR
+    no_priority = replace(
+        CANDIDATE, approved={"ba_transition": m.FamilyChoice()}, priority_step=0.2
+    )
+    r = m.evaluate(HR, no_priority, WANTS, posting("HR Business Analyst", {}), NOW)
+    assert r.components["role_alignment"] == 1.0
+
+
+def test_priority_step_setting_is_validated(packs_env: pytest.MonkeyPatch) -> None:
+    packs_env.setenv("JR_ROLE_PRIORITY_STEP", "0.5")
+    with pytest.raises(ValidationError):
+        config.settings.Settings()
+    packs_env.setenv("JR_ROLE_PRIORITY_STEP", "0.1")
+    assert config.settings.Settings().role_priority_step == 0.1

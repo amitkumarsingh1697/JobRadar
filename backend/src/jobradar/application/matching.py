@@ -105,8 +105,10 @@ class MatchService:
         taxonomy: Callable[[], tax.Taxonomy] = tax.load,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         publish: bool = False,
+        priority_step: float = 0.0,
     ) -> None:
         self._sessions = sessions
+        self._priority_step = priority_step  # JR_ROLE_PRIORITY_STEP (0: priorities ignored)
         # M3.4d: also write each result into ``job_match``, which the lists show.
         self._publish = publish
         self._log = data_dir / "shadow" / "match_compare.jsonl"
@@ -339,8 +341,7 @@ class MatchService:
 
     # ------------------------------------------------------------------ facts
 
-    @staticmethod
-    def _candidate(session: Session, uid: uuid.UUID, t: tax.Taxonomy) -> m.Candidate:
+    def _candidate(self, session: Session, uid: uuid.UUID, t: tax.Taxonomy) -> m.Candidate:
         slug_of = {s.id: s.slug for s in t.skills.values()}
         family_of = {f.id: f.slug for f in t.families.values()}
         skills: dict[str, m.SkillFact] = {}
@@ -384,6 +385,7 @@ class MatchService:
             experience_months=prof.total_experience_months if prof else None,
             leadership=prof.leadership_level if prof else None,
             profile_version=prof.version if prof else 0,
+            priority_step=self._priority_step,
         )
 
     @staticmethod

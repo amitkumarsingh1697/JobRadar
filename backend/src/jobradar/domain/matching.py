@@ -116,6 +116,9 @@ class Candidate:
     experience_months: int | None = None
     leadership: str | None = None  # LEADERSHIP_RANK key, None = unknown
     profile_version: int = 0
+    # Role-track ordering (JR_ROLE_PRIORITY_STEP): an approved family at priority n counts
+    # 1 - step × (n - 1) for role alignment. 0, the default, ignores priorities entirely.
+    priority_step: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -643,6 +646,7 @@ def _role_alignment(
     for m in p.families:
         if m.family in c.approved:
             score = 0.5 if m.method == "skills" else 1.0
+            score *= _priority_factor(c, m.family)
             label = "approved"
         elif _related_approved(t, c, m.family):
             score = 0.5 if m.method == "skills" else 0.7
@@ -656,6 +660,19 @@ def _role_alignment(
     name = t.families[which].name if which in t.families else which
     reasons.append(Reason(f"role.{how}", {"family": name}))
     return best
+
+
+PRIORITY_STEP_MAX = 0.3
+PRIORITY_FLOOR = 0.4
+
+
+def _priority_factor(c: Candidate, family: str) -> float:
+    """How much an approved family counts by its priority (1 = first). 1.0 when off."""
+    step = min(max(c.priority_step, 0.0), PRIORITY_STEP_MAX)
+    priority = c.approved[family].priority
+    if not step or priority is None or priority <= 1:
+        return 1.0
+    return max(PRIORITY_FLOOR, 1.0 - step * (priority - 1))
 
 
 def _seniority(c: Candidate, p: Posting, reasons: list[Reason]) -> float | None:

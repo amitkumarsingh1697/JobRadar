@@ -58,6 +58,13 @@ class Settings(BaseSettings):
         description="Extra role taxonomy packs, comma-separated (e.g. hr). Empty: the "
         "released engineering taxonomy only.",
     )
+    role_priority_step: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=0.3,
+        description="Rank approved role families by their priority: each step down counts "
+        "this much less for role alignment (e.g. 0.1). 0: priorities do not affect ranking.",
+    )
     env: Environment = Field(
         default=Environment.PRODUCTION,
         description="development, test, staging or production. Shown in logs and readiness.",
