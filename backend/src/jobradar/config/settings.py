@@ -77,6 +77,19 @@ class Settings(BaseSettings):
         "is ineligible (hidden from the default lists), and a job search does not store new "
         "postings with such titles. Off: every title is kept and ranked.",
     )
+    careers_search_terms: str = Field(
+        default="",
+        max_length=500,
+        description="Comma-separated search terms for careers-site sources that search "
+        "rather than list everything (Amazon careers), e.g. 'HR,Recruiter'. Empty: one "
+        "unfiltered search, capped.",
+    )
+    careers_country_codes: str = Field(
+        default="",
+        max_length=100,
+        description="Comma-separated ISO-3 country codes for those searches, e.g. 'IND'. "
+        "Empty: any country.",
+    )
     experience_max_years: float | None = Field(
         default=None,
         ge=0,

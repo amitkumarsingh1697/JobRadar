@@ -17,6 +17,8 @@ at install time and kept only in the instance's git-ignored `.env` and `data/` f
 | `JR_REQUIRE_ROLE_FAMILY` | false | true | When on and role families are approved, a job whose title maps to none of the taxonomy families scores 0 for role alignment (reason "The title is not one of your role families") instead of unknown, so unrelated jobs stop ranking as good. Off keeps today's behaviour |
 | `JR_ROLE_FAMILY_GATE` | false | true | Once role families are approved, a job whose title maps to none of them (or their parent/child families) is ineligible and hidden from the default lists, and a job search does not store new postings with such titles (postings already stored keep updating). Self-hosted only; shared SaaS ingestion is never gated |
 | `JR_EXPERIENCE_MAX_YEARS` | unset | 2 | A job asking for more years of experience than this is ineligible. Jobs that state no requirement stay eligible |
+| `JR_CAREERS_SEARCH_TERMS` | empty | `HR,Human Resources,Recruiter,Talent Acquisition,People Operations` | Search terms for employer careers-site sources (today only `amazon_jobs`). At most 8 are used. Empty means the source fetches nothing |
+| `JR_CAREERS_COUNTRY_CODES` | empty | `IND` | ISO-3 country codes those searches are limited to (at most 4) |
 | `JR_API_PORT` | 8765 | 8766 | Web app and API |
 | `JR_DATABASE_URL`, `JR_DB_CONTAINER` | owner's | own container on 127.0.0.1:5545 | Separate data, backups |
 
@@ -50,6 +52,8 @@ JR_ROLE_PRIORITY_STEP=0.1
 JR_REQUIRE_ROLE_FAMILY=true
 JR_ROLE_FAMILY_GATE=true
 JR_EXPERIENCE_MAX_YEARS=2
+JR_CAREERS_SEARCH_TERMS=HR,Human Resources,Recruiter,Talent Acquisition,People Operations
+JR_CAREERS_COUNTRY_CODES=IND
 JR_BRAND_NAME=JobRadar Career Accelerator
 ENV
 uv run jobradar config check
@@ -115,3 +119,14 @@ uv run jobradar jobs contacts --csv data/exports/hr-contacts.csv
 ```
 
 The CSV is written owner-only. It holds contact data, so never commit it.
+
+## Big-employer careers sites
+
+Amazon is read by the `amazon_jobs` source (off until probed and enabled; see SOURCE_FEASIBILITY row 22):
+
+```
+uv run jobradar probe --source amazon_jobs
+uv run jobradar sources enable amazon_jobs
+```
+
+Workday sites (Deloitte, PwC, Capgemini), Microsoft, Morgan Stanley and KPMG block or do not offer automated reading. For those, the candidate creates a job alert on each careers site (keywords such as "HR", "Talent Acquisition", location India) sent to the Gmail account connected to this instance. `gmail sync` files those mails as job alerts and keeps the listed jobs as leads.

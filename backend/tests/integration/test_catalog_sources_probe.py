@@ -79,9 +79,10 @@ def test_set_status_errors(sessions: sessionmaker[Session]) -> None:
 def test_sources_seeded_with_feasibility_defaults(sessions: sessionmaker[Session]) -> None:
     src, _, _, _ = services(sessions)
     views = {v.key: v for v in src.list_sources()}
-    assert len(views) == 9
+    assert len(views) == 10
     assert views["lever"].enabled is False and views["greenhouse"].enabled is True
     assert views["workable"].enabled is False and views["hackernews"].enabled is False
+    assert views["amazon_jobs"].enabled is False  # owner override: off until probed
     with pytest.raises(ValidationFailedError, match="live probe"):
         src.set_enabled(ACTOR, "lever", True)
     with pytest.raises(NotFoundError):
