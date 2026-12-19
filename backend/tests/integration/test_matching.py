@@ -329,3 +329,21 @@ def test_role_priority_step_reaches_the_candidate(
     assert off.priority_step == 0.0 and on.priority_step == 0.1
     assert off.require_family is False and on.require_family is True
     assert on.approved["full_stack"].priority == 2
+
+
+def test_title_gate_follows_the_approved_families(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """JR_ROLE_FAMILY_GATE: a title check from the user's approved families, else none."""
+    a = _user(sessions, "gate@x.test")
+    with user_scope(a):
+        assert MatchService(sessions, tmp_path).title_gate() is None  # setting off
+        gated = MatchService(sessions, tmp_path, family_gate=True, max_required_years=2)
+        assert gated.title_gate() is None  # nothing approved yet: keep every title
+        RoleService(sessions).add(ACTOR, "java_backend")
+        keep = gated.title_gate()
+        with sessions() as s:
+            c = gated._candidate(s, uuid.UUID(a), tax.load())
+    assert keep is not None
+    assert keep("Senior Java Developer") and not keep("HR Executive")
+    assert c.family_gate is True and c.max_required_years == 2

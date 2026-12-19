@@ -71,6 +71,19 @@ class Settings(BaseSettings):
         "as an unrelated role (role alignment 0) rather than unknown. For an install whose "
         "targets the taxonomy covers well (e.g. the HR pack). Off: unknown, as before.",
     )
+    role_family_gate: bool = Field(
+        default=False,
+        description="Once role families are approved, a job whose title maps to none of them "
+        "is ineligible (hidden from the default lists), and a job search does not store new "
+        "postings with such titles. Off: every title is kept and ranked.",
+    )
+    experience_max_years: float | None = Field(
+        default=None,
+        ge=0,
+        le=50,
+        description="A job asking for more years of experience than this is ineligible. "
+        "Unset: no limit.",
+    )
     env: Environment = Field(
         default=Environment.PRODUCTION,
         description="development, test, staging or production. Shown in logs and readiness.",

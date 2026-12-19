@@ -107,10 +107,14 @@ class MatchService:
         publish: bool = False,
         priority_step: float = 0.0,
         require_family: bool = False,
+        family_gate: bool = False,
+        max_required_years: float | None = None,
     ) -> None:
         self._sessions = sessions
         self._priority_step = priority_step  # JR_ROLE_PRIORITY_STEP (0: priorities ignored)
         self._require_family = require_family  # JR_REQUIRE_ROLE_FAMILY
+        self._family_gate = family_gate  # JR_ROLE_FAMILY_GATE
+        self._max_required_years = max_required_years  # JR_EXPERIENCE_MAX_YEARS
         # M3.4d: also write each result into ``job_match``, which the lists show.
         self._publish = publish
         self._log = data_dir / "shadow" / "match_compare.jsonl"
@@ -202,6 +206,21 @@ class MatchService:
                     _publish(session, shown)
         result.eligibility, result.bands = dict(elig), dict(bands)
         return result
+
+    def title_gate(self) -> Callable[[str], bool] | None:
+        """JR_ROLE_FAMILY_GATE: a title check for the scope's user, or None when it is off,
+        there is no user, or no family is approved yet (then every title is kept)."""
+        if not self._family_gate:
+            return None
+        t = self._taxonomy()
+        with self._sessions() as session, session.begin():
+            uid = scoped_user_id(session)
+            if uid is None:
+                return None
+            candidate = self._candidate(session, uid, t)
+        if not candidate.approved:
+            return None
+        return lambda title: m.title_in_families(t, candidate, title)
 
     def show(self, job_id: uuid.UUID) -> dict[str, Any] | None:
         """The newest stored match of one job, with its explanation as sentences."""
@@ -389,6 +408,8 @@ class MatchService:
             profile_version=prof.version if prof else 0,
             priority_step=self._priority_step,
             require_family=self._require_family,
+            family_gate=self._family_gate,
+            max_required_years=self._max_required_years,
         )
 
     @staticmethod

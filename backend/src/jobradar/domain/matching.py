@@ -122,6 +122,12 @@ class Candidate:
     # JR_REQUIRE_ROLE_FAMILY: a posting whose title maps to no role family counts as an
     # unrelated role (role alignment 0) instead of unknown. Off by default.
     require_family: bool = False
+    # JR_ROLE_FAMILY_GATE: once families are approved, a posting whose title maps to none of
+    # them (or their parents/children) is ineligible, not just ranked low. Off by default.
+    family_gate: bool = False
+    # JR_EXPERIENCE_MAX_YEARS: a posting asking for more years than this is ineligible.
+    # None, the default, sets no limit.
+    max_required_years: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,7 +266,7 @@ class Result:
 
 def evaluate(t: tax.Taxonomy, c: Candidate, w: Wants, p: Posting, now: datetime) -> Result:
     reasons: list[Reason] = []
-    rules = _eligibility(c, w, p, now, reasons)
+    rules = _eligibility(t, c, w, p, now, reasons)
     eligibility = _overall(rules)
     geo = {PASS: "eligible", UNKNOWN: "unknown", FAIL: "ineligible"}[rules["location"]]
     components = {
@@ -332,7 +338,7 @@ def _confidence(coverage: float, eligibility: str) -> str:
 
 
 def _eligibility(
-    c: Candidate, w: Wants, p: Posting, now: datetime, reasons: list[Reason]
+    t: tax.Taxonomy, c: Candidate, w: Wants, p: Posting, now: datetime, reasons: list[Reason]
 ) -> dict[str, str]:
     location, place = _location(w, p, reasons)
     rules = {
@@ -344,6 +350,11 @@ def _eligibility(
         "lifecycle": FAIL if p.lifecycle in {str(s) for s in ENDED} else PASS,
         "freshness": _freshness(w, p, now),
     }
+    # Opt-in rules: present only when switched on, so default results are unchanged.
+    if c.family_gate and c.approved:
+        rules["role"] = _role_gate(t, c, p, reasons)
+    if c.max_required_years is not None:
+        rules["experience"] = _experience_rule(c.max_required_years, p, reasons)
     if rules["lifecycle"] == FAIL:
         reasons.append(Reason("eligibility.lifecycle.ended", {"status": p.lifecycle}))
     if rules["freshness"] == FAIL:
@@ -506,6 +517,33 @@ def level_for_years(years: float) -> str:
 def _distance(level: float, span: tuple[float, float]) -> float:
     lo, hi = span
     return lo - level if level < lo else level - hi if level > hi else 0.0
+
+
+def title_in_families(t: tax.Taxonomy, c: Candidate, title: str) -> bool:
+    """Whether a title maps to one of the candidate's approved families (or a relative).
+
+    Used before a posting is stored (JR_ROLE_FAMILY_GATE), so it reads the title alone.
+    """
+    return any(_related_approved(t, c, mp.family) for mp in tax.classify(title, None, t))
+
+
+def _role_gate(t: tax.Taxonomy, c: Candidate, p: Posting, reasons: list[Reason]) -> str:
+    """PASS when the title maps to an approved family (or a parent/child of one)."""
+    if any(_related_approved(t, c, m.family) for m in p.families):
+        return PASS
+    reasons.append(Reason("eligibility.role.outside"))
+    return FAIL
+
+
+def _experience_rule(limit: float, p: Posting, reasons: list[Reason]) -> str:
+    if p.experience_min is None:
+        return UNKNOWN
+    if p.experience_min > limit:
+        reasons.append(
+            Reason("eligibility.experience.too_many", {"asked": p.experience_min, "limit": limit})
+        )
+        return FAIL
+    return PASS
 
 
 def _seniority_rule(c: Candidate, p: Posting, reasons: list[Reason]) -> str:
@@ -845,6 +883,8 @@ TEMPLATES: dict[str, str] = {
     "role.rejected": "The role is in {family}, a family you turned down",
     "role.unrelated": "The role is in {family}, not one of your role families",
     "role.unmapped": "The title is not one of your role families",
+    "eligibility.role.outside": "The title is outside your approved role families",
+    "eligibility.experience.too_many": "The posting asks for {asked} years; your limit is {limit}",
     "seniority.stretch": "The posting is a {level} role, one level above your range",
     "seniority.below": "The posting is a {level} role, one level below your range",
     "experience.meets": "You have {years} years of experience; the posting asks for {asked}",

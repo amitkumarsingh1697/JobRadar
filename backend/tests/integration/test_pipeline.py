@@ -340,3 +340,29 @@ def test_run_list_and_job_list_hide_fixtures_by_default(
     assert runs.list_runs(limit=1000)[0].is_fixture
     with sessions() as s:
         assert s.scalar(select(func.count()).select_from(Run)) == 1
+
+
+def test_title_gate_skips_new_postings_only(
+    sessions: sessionmaker[Session], fixtures_dir: Path
+) -> None:
+    """JR_ROLE_FAMILY_GATE: a gated run stores no new posting whose title fails the check,
+    but postings already stored keep updating (so they are never mistaken for absent)."""
+    _, _, runs, _ = services(sessions)
+    runs.use_title_gate(lambda: lambda title: False)
+    view = runs.execute(
+        runs.start_run(ACTOR, "cli", is_fixture=True), fixture_loader=fixture_loader(fixtures_dir)
+    )
+    assert view.status == "succeeded" and _count(sessions, Job) == 0
+    persist = {name: detail for name, _, detail in view.stages}["persist"]
+    assert persist["skipped_outside_roles"] == 10 and persist["new"] == 0
+    _fixture_run(sessions, fixtures_dir)  # ungated: everything is stored
+    assert _count(sessions, Job) == 9
+    view = runs.execute(
+        runs.start_run(ACTOR, "cli", is_fixture=True), fixture_loader=fixture_loader(fixtures_dir)
+    )
+    persist = {name: detail for name, _, detail in view.stages}["persist"]
+    assert persist["skipped_outside_roles"] == 0 and _count(sessions, Job) == 9
+    with sessions() as s:
+        assert (
+            s.scalar(select(func.count()).select_from(Job).where(Job.closed_at.is_not(None))) == 0
+        )

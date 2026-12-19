@@ -210,8 +210,8 @@ def test_eligible_when_evidence_is_complete() -> None:
         ({"company_status": "blocked"}, "blocklist"),
         ({"title": "Java Developer Intern"}, "junior"),
         ({"title": "Graduate Software Engineer"}, "junior"),
-        ({"title": "Technical Recruiter"}, "outside engineering"),
-        ({"title": "Sales Engineer"}, "outside engineering"),
+        ({"title": "Technical Recruiter"}, "outside your target roles"),
+        ({"title": "Sales Engineer"}, "outside your target roles"),
         ({"description": "1-3 years of experience required"}, "at most 3"),
         ({"posted_at": NOW - timedelta(days=61)}, "days ago"),
         ({"allowed_regions": ("USA",)}, "exclude India"),
@@ -348,7 +348,7 @@ def test_title_region_restriction(
 def test_ai_training_contract_roles_are_rejected(title: str) -> None:
     r = run_filters(facts(title=title, allowed_regions=("India",)))
     assert r.eligibility == Eligibility.REJECTED
-    assert any("role outside engineering" in reason for reason in r.reasons), r.reasons
+    assert any("role outside your target roles" in reason for reason in r.reasons), r.reasons
 
 
 @pytest.mark.parametrize(

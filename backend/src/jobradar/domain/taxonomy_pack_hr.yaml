@@ -7,7 +7,7 @@
 #
 # Same rules as taxonomy_v1.yaml: slugs never change once released; titles are whole-word
 # phrases on the normalized title; bump `version` (1-999) to re-classify open jobs.
-version: 1
+version: 2
 
 categories:
   - {slug: people, name: HR & People}
@@ -79,7 +79,7 @@ families:
     title_only: true
     titles:
       canonical: [hr executive, hr operations executive, hr operations associate, hr operations specialist, hr coordinator, hr associate, human resources executive, human resource executive]
-      synonym: [executive hr, executive human resources, associate hr, associate human resources, associate people operations, associate hr operations, executive hr operations, hr operations, hr officer, hr assistant, hr admin executive, hr and admin executive, hr administrator, hr mis executive, human resources coordinator, human resources associate, human resources assistant, people operations associate, people operations executive, people operations coordinator, people operations specialist, people ops associate, employee lifecycle executive, employee relations executive, hr shared services associate, hr shared services executive, onboarding specialist, onboarding executive, onboarding coordinator, employee experience associate]
+      synonym: [executive hr, executive human resources, associate hr, associate human resources, associate people operations, associate hr operations, executive hr operations, hr operations, hr officer, hr assistant, hr admin executive, hr and admin executive, hr administrator, hr mis executive, human resources coordinator, human resources associate, human resources assistant, people operations associate, people operations executive, people operations coordinator, people operations specialist, people ops associate, employee lifecycle executive, employee relations executive, hr shared services associate, hr shared services executive, onboarding specialist, onboarding executive, onboarding coordinator, employee experience associate, hr trainee, hr intern, human resources intern, hr management trainee, management trainee hr, hr executive trainee]
     skills:
       required: [onboarding]
       common: [employee_lifecycle, exit_management, attendance_management, hr_documentation, employee_engagement, employee_relations, hr_policy, hr_mis, hrms, ms_excel]
@@ -151,3 +151,42 @@ families:
       required: [requirements_gathering]
       common: [process_documentation, ms_excel, stakeholder_management, user_stories, sql]
       optional: [power_bi, tableau, jira, agile, hr_analytics, hrms]
+
+  - slug: learning_development
+    name: Learning and Development
+    category: people
+    leadership: none
+    title_only: true
+    titles:
+      canonical: [training coordinator, learning and development executive, learning and development coordinator, l&d executive, l&d coordinator, training executive]
+      synonym: [learning and development associate, learning and development specialist, l&d associate, l&d specialist, training and development executive, training and development coordinator, training specialist, training associate, learning coordinator, learning specialist]
+    skills:
+      required: []
+      common: [employee_engagement, hr_documentation, ms_excel, stakeholder_management]
+      optional: [hrms]
+
+  - slug: payroll_compensation
+    name: Payroll and Compensation
+    category: people
+    leadership: none
+    title_only: true
+    titles:
+      canonical: [payroll executive, payroll associate, payroll coordinator, compensation and benefits executive, compensation and benefits associate]
+      synonym: [payroll specialist, payroll analyst, payroll officer, hr payroll executive, c&b executive, c&b associate, benefits coordinator, benefits executive, total rewards associate]
+    skills:
+      required: [payroll_inputs]
+      common: [statutory_compliance, attendance_management, ms_excel, hrms]
+      optional: [greythr, zoho_people, keka, darwinbox]
+
+  - slug: hr_admin
+    name: HR and Office Administration
+    category: people
+    leadership: none
+    title_only: true
+    titles:
+      canonical: [admin executive, administration executive, office administrator, office coordinator, office executive]
+      synonym: [admin and hr executive, administrative executive, administrative coordinator, administrative assistant, office admin, office administration executive, front office and hr executive, facility and admin executive]
+    skills:
+      required: []
+      common: [hr_documentation, attendance_management, ms_excel]
+      optional: [hrms, background_verification]
