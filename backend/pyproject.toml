@@ -28,7 +28,7 @@ dependencies = [
   # Apply assist (Phase 8) drives a visible browser window on the owner's computer.
   "playwright==1.63.0",
   # Resume text (M3.2): pure Python, BSD licence (RESUME_INTELLIGENCE §2).
-  "pypdf==6.21.4",
+  "pypdf==7.2.0",
   "python-multipart==0.0.34",
 ]
 
