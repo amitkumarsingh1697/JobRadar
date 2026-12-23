@@ -62,6 +62,12 @@ class FetchTimeoutError(FetchError):
     kind = "timeout"
 
 
+class HostLookupError(FetchError):
+    """The host name did not resolve (no such domain, or DNS unreachable)."""
+
+    kind = "dns"
+
+
 class HTTPStatusError(FetchError):
     kind = "http_status"
 
@@ -229,10 +235,14 @@ class SafeFetcher:
             attempt += 1
             try:
                 response = await self._get_following_redirects(url, headers or {})
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
+            except (httpx.TimeoutException, httpx.TransportError, OSError) as exc:
+                # OSError: the resolver's socket.gaierror (unknown domain or DNS down).
+                # Every failure leaves as a FetchError, so one bad site never aborts a run.
                 if attempt >= self._max_attempts:
                     if isinstance(exc, httpx.TimeoutException):
                         raise FetchTimeoutError("request timed out") from exc
+                    if isinstance(exc, OSError):
+                        raise HostLookupError("host name did not resolve") from exc
                     raise FetchError(f"transport error: {type(exc).__name__}") from exc
                 await self._sleep(self._backoff(attempt, None))
                 continue

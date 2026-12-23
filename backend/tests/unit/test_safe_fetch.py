@@ -11,6 +11,7 @@ import pytest
 from jobradar.infrastructure.net.safe_fetch import (
     BlockedURLError,
     FetchTimeoutError,
+    HostLookupError,
     HostRateLimiter,
     HTTPStatusError,
     ResponseTooLargeError,
@@ -343,3 +344,24 @@ def test_rate_limiter_spaces_requests_per_host() -> None:
 
     elapsed = asyncio.run(go())
     assert 0.09 <= elapsed < 0.5
+
+
+def test_unresolvable_host_is_a_fetch_error_after_retries() -> None:
+    import socket
+
+    calls: list[str] = []
+
+    async def failing(host: str, _port: int) -> list[str]:
+        calls.append(host)
+        raise socket.gaierror(8, "nodename nor servname provided, or not known")
+
+    async def go() -> None:
+        f = _fetcher(lambda r: httpx.Response(200), attempts=2)
+        f._resolver = failing  # type: ignore[method-assign]
+        async with f:
+            with pytest.raises(HostLookupError) as info:
+                await f.get("https://no-such-domain.example/")
+            assert info.value.kind == "dns"
+
+    run(go())
+    assert calls == ["no-such-domain.example", "no-such-domain.example"]
