@@ -158,6 +158,11 @@ def test_noida_beats_wider_ncr_when_several_locations() -> None:
         ("8–3 years of experience", 3, 8, False),  # swapped range is normalized
         ("3+ years of Java experience and 5+ years of experience overall", 3, None, True),
         ("We have been around for 10 years.", None, None, False),
+        # Company history is not a requirement (Truelogic showed 40 years, 2026-12-23).
+        ("With over 40 years of experience, Acme builds software.", None, None, False),
+        ("Our 25 years of industry experience. You bring 2+ years of experience.", 2, None, False),
+        ("Founded in 1999, we have 100 years experience combined", None, None, False),
+        ("15+ years of experience in talent acquisition leadership", 15, None, False),
         ("", None, None, False),
     ],
 )

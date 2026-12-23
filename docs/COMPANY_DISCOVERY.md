@@ -237,3 +237,17 @@ API additions (API_CONVENTIONS style): `GET /companies?status=suggested&sort=-re
 - **Post-MVP**: Common Crawl seeding (after reading its Terms of Use page), optional LLM classification, Adzuna company signals, GitHub tech signal.
 
 **Acceptance for Phase 2B:** fixture tests demonstrate correct dedupe/merge proposals, no auto-approval, correct India evidence levels, incremental idempotent runs, and source failures recorded. A live run reports real counts per source with no extrapolation.
+
+## 12. Seed list: tech employers hiring in India
+
+`docs/data/india_tech_employers.csv` (name, domain, category) holds about 380 employers with large India offices or India-remote hiring: global product companies, global capability centres (banks, payments, retail, pharma), Indian SaaS and startups (including LinkedIn's 2025 Top Companies and Top Startups India lists), IT services, and the Big Four and strategy consultancies. It is public company information only.
+
+Import it as discovery seeds; the next run checks each website for a supported careers board (Greenhouse, Lever, Ashby, Workable). Nothing is approved automatically.
+
+```
+uv run jobradar discover import ../docs/data/india_tech_employers.csv
+uv run jobradar discover run --no-wikidata --max-probes 600
+uv run jobradar discover list --status suggested --limit 200
+```
+
+Many of the largest employers (TCS, Infosys, Accenture, Deloitte, Microsoft, the banks) run Workday, SuccessFactors, Oracle, Eightfold or their own portals, which JobRadar does not read (SOURCE_FEASIBILITY rows 6 and 22). Those stay in the directory without a board; their jobs arrive through careers-site job-alert emails once Gmail is connected.

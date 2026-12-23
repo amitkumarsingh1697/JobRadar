@@ -230,7 +230,7 @@ def location_tier(facts: JobFacts, india: IndiaEligibility, prefs: Preferences) 
 
 
 _YEARS = re.compile(
-    r"(?P<min>\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*(?P<max>\d{1,2})\s*)?\+?\s*"
+    r"(?<![\d.])(?P<min>\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*(?P<max>\d{1,2})\s*)?\+?\s*"
     r"(?:years?|yrs?)(?:'|’)?\s*(?:of\s+)?(?:[a-z/+#\- ]{0,40}?\s*)?(?:experience|exp\b)",
     re.IGNORECASE,
 )
@@ -244,9 +244,26 @@ class ExperienceReq:
     ambiguous: bool = False
 
 
+# "With over 40 years of experience, Acme..." describes the company, not the job.
+_COMPANY_HISTORY = re.compile(
+    r"\b(?:over|more than|nearly|almost|around|our|its|their|with|decades?)\W+(?:\w+\W+)?$",
+    re.IGNORECASE,
+)
+MAX_PLAUSIBLE_YEARS = 25  # no job posting asks for more; larger numbers are company history
+
+
+def _is_requirement(description: str, match: re.Match[str]) -> bool:
+    years = int(match.group("min"))
+    if years > MAX_PLAUSIBLE_YEARS:
+        return False
+    before = description[max(0, match.start() - 24) : match.start()]
+    return not (years >= 15 and _COMPANY_HISTORY.search(before))
+
+
 def experience_requirement(description: str) -> ExperienceReq:
-    """First explicit 'N+ years ... experience' phrase. Several different minimums → ambiguous."""
-    matches = list(_YEARS.finditer(description))
+    """First explicit 'N+ years ... experience' phrase. Several different minimums → ambiguous.
+    Company history ("with over 40 years of experience") is not a requirement."""
+    matches = [m for m in _YEARS.finditer(description) if _is_requirement(description, m)]
     if not matches:
         return ExperienceReq(None, None, None)
     first = matches[0]
