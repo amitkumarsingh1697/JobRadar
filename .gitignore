@@ -28,6 +28,7 @@ data/
 *.xlsx
 *.csv
 !backend/tests/fixtures/**/*.csv
+!docs/seeds/*.csv
 prefs*.yaml
 prefs*.yml
 !docs/**/prefs*.example.yaml

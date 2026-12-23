@@ -1,0 +1,385 @@
+name,domain,category
+Google,google.com,global_product
+Microsoft,microsoft.com,global_product
+Amazon,amazon.com,global_product
+Apple,apple.com,global_product
+Meta,meta.com,global_product
+Nvidia,nvidia.com,global_product
+Adobe,adobe.com,global_product
+Salesforce,salesforce.com,global_product
+Oracle,oracle.com,global_product
+SAP,sap.com,global_product
+Intuit,intuit.com,global_product
+ServiceNow,servicenow.com,global_product
+Atlassian,atlassian.com,global_product
+Stripe,stripe.com,global_product
+Uber,uber.com,global_product
+Cisco,cisco.com,global_product
+IBM,ibm.com,global_product
+Intel,intel.com,global_product
+Qualcomm,qualcomm.com,global_product
+AMD,amd.com,global_product
+Dell Technologies,dell.com,global_product
+HP,hp.com,global_product
+Hewlett Packard Enterprise,hpe.com,global_product
+VMware,vmware.com,global_product
+Broadcom,broadcom.com,global_product
+Synopsys,synopsys.com,global_product
+Cadence Design Systems,cadence.com,global_product
+Texas Instruments,ti.com,global_product
+Samsung,samsung.com,global_product
+Sony,sony.com,global_product
+Siemens,siemens.com,global_product
+Bosch,bosch.com,global_product
+Philips,philips.com,global_product
+Honeywell,honeywell.com,global_product
+Continental,continental.com,global_product
+Workday,workday.com,global_product
+Snowflake,snowflake.com,global_product
+Databricks,databricks.com,global_product
+MongoDB,mongodb.com,global_product
+Okta,okta.com,global_product
+Zscaler,zscaler.com,global_product
+Palo Alto Networks,paloaltonetworks.com,global_product
+CrowdStrike,crowdstrike.com,global_product
+Cloudflare,cloudflare.com,global_product
+Twilio,twilio.com,global_product
+Autodesk,autodesk.com,global_product
+PTC,ptc.com,global_product
+Nutanix,nutanix.com,global_product
+NetApp,netapp.com,global_product
+Pure Storage,purestorage.com,global_product
+Rubrik,rubrik.com,global_product
+Cohesity,cohesity.com,global_product
+Commvault,commvault.com,global_product
+Splunk,splunk.com,global_product
+Elastic,elastic.co,global_product
+Confluent,confluent.io,global_product
+HashiCorp,hashicorp.com,global_product
+GitLab,gitlab.com,global_product
+Dropbox,dropbox.com,global_product
+Box,box.com,global_product
+DocuSign,docusign.com,global_product
+Zoom,zoom.com,global_product
+Freshworks,freshworks.com,india_saas
+Zoho,zoho.com,india_saas
+Postman,postman.com,india_saas
+BrowserStack,browserstack.com,india_saas
+Chargebee,chargebee.com,india_saas
+Druva,druva.com,india_saas
+Icertis,icertis.com,india_saas
+Darwinbox,darwinbox.com,india_saas
+Keka,keka.com,india_saas
+LeadSquared,leadsquared.com,india_saas
+MoEngage,moengage.com,india_saas
+CleverTap,clevertap.com,india_saas
+WebEngage,webengage.com,india_saas
+Whatfix,whatfix.com,india_saas
+Hasura,hasura.io,india_saas
+Innovaccer,innovaccer.com,india_saas
+Mindtickle,mindtickle.com,india_saas
+Highradius,highradius.com,india_saas
+Uniphore,uniphore.com,india_saas
+Yellow.ai,yellow.ai,india_saas
+Haptik,haptik.ai,india_saas
+Gupshup,gupshup.io,india_saas
+Exotel,exotel.com,india_saas
+Kissflow,kissflow.com,india_saas
+Zenoti,zenoti.com,india_saas
+Capillary Technologies,capillarytech.com,india_saas
+Sprinklr,sprinklr.com,india_saas
+Hevo Data,hevodata.com,india_saas
+Rocketlane,rocketlane.com,india_saas
+Atlan,atlan.com,india_saas
+Lucidity,lucidity.cloud,india_saas
+Convin,convin.ai,india_saas
+LimeChat,limechat.ai,india_saas
+Intervue,intervue.io,india_saas
+Weekday,weekday.works,india_saas
+SpotDraft,spotdraft.com,india_saas
+Zluri,zluri.com,india_saas
+Springworks,springworks.in,india_saas
+Leena AI,leena.ai,india_saas
+HackerRank,hackerrank.com,india_saas
+HackerEarth,hackerearth.com,india_saas
+Unstop,unstop.com,india_saas
+Flipkart,flipkart.com,india_startup
+Myntra,myntra.com,india_startup
+Swiggy,swiggy.com,india_startup
+Zomato,zomato.com,india_startup
+Zepto,zeptonow.com,india_startup
+Blinkit,blinkit.com,india_startup
+Swish,getswish.in,india_startup
+Snabbit,snabbit.in,india_startup
+FirstClub,firstclub.in,india_startup
+Meesho,meesho.com,india_startup
+Nykaa,nykaa.com,india_startup
+Lenskart,lenskart.com,india_startup
+Urban Company,urbancompany.com,india_startup
+Ola,olacabs.com,india_startup
+Ola Electric,olaelectric.com,india_startup
+Rapido,rapido.bike,india_startup
+PhonePe,phonepe.com,india_startup
+Paytm,paytm.com,india_startup
+Razorpay,razorpay.com,india_startup
+CRED,cred.club,india_startup
+Groww,groww.in,india_startup
+Zerodha,zerodha.com,india_startup
+Jar,myjar.app,india_startup
+Dezerv,dezerv.in,india_startup
+INDmoney,indmoney.com,india_startup
+Upstox,upstox.com,india_startup
+Pine Labs,pinelabs.com,india_startup
+BharatPe,bharatpe.com,india_startup
+Cashfree Payments,cashfree.com,india_startup
+Juspay,juspay.in,india_startup
+PayU,payu.in,india_startup
+MobiKwik,mobikwik.com,india_startup
+Slice,sliceit.com,india_startup
+Jupiter,jupiter.money,india_startup
+Fi Money,fi.money,india_startup
+KreditBee,kreditbee.in,india_startup
+Navi,navi.com,india_startup
+Acko,acko.com,india_startup
+Digit Insurance,godigit.com,india_startup
+PolicyBazaar,policybazaar.com,india_startup
+Refyne,refyne.co.in,india_startup
+CARD91,card91.io,india_startup
+GoKwik,gokwik.co,india_startup
+Shiprocket,shiprocket.in,india_startup
+Delhivery,delhivery.com,india_startup
+Porter,porter.in,india_startup
+Dunzo,dunzo.com,india_startup
+BigBasket,bigbasket.com,india_startup
+Licious,licious.in,india_startup
+boAt,boat-lifestyle.com,india_startup
+Mamaearth,mamaearth.in,india_startup
+Sugar Cosmetics,sugarcosmetics.com,india_startup
+Blissclub,blissclub.com,india_startup
+NEWME,newme.asia,india_startup
+Udaan,udaan.com,india_startup
+Zetwerk,zetwerk.com,india_startup
+OfBusiness,ofbusiness.com,india_startup
+Infra.Market,infra.market,india_startup
+Cars24,cars24.com,india_startup
+Spinny,spinny.com,india_startup
+CarDekho,cardekho.com,india_startup
+MakeMyTrip,makemytrip.com,india_startup
+ixigo,ixigo.com,india_startup
+Atlys,atlys.com,india_startup
+OYO,oyorooms.com,india_startup
+Dream11,dream11.com,india_startup
+Games24x7,games24x7.com,india_startup
+MPL,mpl.live,india_startup
+ShareChat,sharechat.com,india_startup
+InMobi,inmobi.com,india_startup
+Glance,glance.com,india_startup
+Dailyhunt,dailyhunt.in,india_startup
+Pocket FM,pocketfm.com,india_startup
+upGrad,upgrad.com,india_startup
+Unacademy,unacademy.com,india_startup
+PhysicsWallah,pw.live,india_startup
+Byju's,byjus.com,india_startup
+Bhanzu,bhanzu.com,india_startup
+Scaler,scaler.com,india_startup
+Eruditus,eruditus.com,india_startup
+Simplilearn,simplilearn.com,india_startup
+Practo,practo.com,india_startup
+PharmEasy,pharmeasy.in,india_startup
+Tata 1mg,1mg.com,india_startup
+Cult.fit,cult.fit,india_startup
+HealthifyMe,healthifyme.com,india_startup
+Pristyn Care,pristyncare.com,india_startup
+NoBroker,nobroker.in,india_startup
+Square Yards,squareyards.com,india_startup
+Livspace,livspace.com,india_startup
+Ather Energy,atherenergy.com,india_startup
+EMotorad,emotorad.com,india_startup
+Apna,apna.co,india_startup
+Info Edge,infoedge.in,india_startup
+Jio Platforms,jio.com,india_startup
+AppsForBharat,appsforbharat.com,india_startup
+Tata Consultancy Services,tcs.com,it_services
+Infosys,infosys.com,it_services
+Wipro,wipro.com,it_services
+HCLTech,hcltech.com,it_services
+Tech Mahindra,techmahindra.com,it_services
+LTIMindtree,ltimindtree.com,it_services
+Accenture,accenture.com,it_services
+Cognizant,cognizant.com,it_services
+Capgemini,capgemini.com,it_services
+Deloitte,deloitte.com,consulting
+PwC,pwc.com,consulting
+EY,ey.com,consulting
+KPMG,kpmg.com,consulting
+McKinsey & Company,mckinsey.com,consulting
+Boston Consulting Group,bcg.com,consulting
+Bain & Company,bain.com,consulting
+ZS Associates,zs.com,consulting
+Genpact,genpact.com,it_services
+EXL,exlservice.com,it_services
+WNS,wns.com,it_services
+Concentrix,concentrix.com,it_services
+Teleperformance,teleperformance.com,it_services
+Persistent Systems,persistent.com,it_services
+Mphasis,mphasis.com,it_services
+Coforge,coforge.com,it_services
+Hexaware,hexaware.com,it_services
+Zensar,zensar.com,it_services
+Birlasoft,birlasoft.com,it_services
+Cybage,cybage.com,it_services
+KPIT Technologies,kpit.com,it_services
+L&T Technology Services,ltts.com,it_services
+Tata Elxsi,tataelxsi.com,it_services
+Cyient,cyient.com,it_services
+Sonata Software,sonata-software.com,it_services
+Mastek,mastek.com,it_services
+Happiest Minds,happiestminds.com,it_services
+NIIT Technologies,niit.com,it_services
+EPAM Systems,epam.com,it_services
+Globant,globant.com,it_services
+Thoughtworks,thoughtworks.com,it_services
+Publicis Sapient,publicissapient.com,it_services
+NTT DATA,nttdata.com,it_services
+DXC Technology,dxc.com,it_services
+Virtusa,virtusa.com,it_services
+UST,ust.com,it_services
+Impetus Technologies,impetus.com,it_services
+Nagarro,nagarro.com,it_services
+Quantiphi,quantiphi.com,it_services
+Fractal Analytics,fractal.ai,it_services
+Tiger Analytics,tigeranalytics.com,it_services
+Mu Sigma,mu-sigma.com,it_services
+Tredence,tredence.com,it_services
+LatentView Analytics,latentview.com,it_services
+Course5 Intelligence,course5i.com,it_services
+CLOUDSUFI,cloudsufi.com,it_services
+GlobalLogic,globallogic.com,it_services
+Xebia,xebia.com,it_services
+Infogain,infogain.com,it_services
+R Systems,rsystems.com,it_services
+Iris Software,irissoftware.com,it_services
+Successive Digital,successive.tech,it_services
+Srijan,srijan.net,it_services
+TO THE NEW,tothenew.com,it_services
+HCL Software,hcl-software.com,it_services
+JPMorgan Chase,jpmorganchase.com,gcc
+Goldman Sachs,goldmansachs.com,gcc
+Morgan Stanley,morganstanley.com,gcc
+Wells Fargo,wellsfargo.com,gcc
+Citi,citigroup.com,gcc
+Bank of America,bankofamerica.com,gcc
+Barclays,barclays.com,gcc
+HSBC,hsbc.com,gcc
+Deutsche Bank,db.com,gcc
+UBS,ubs.com,gcc
+Standard Chartered,sc.com,gcc
+American Express,americanexpress.com,gcc
+Mastercard,mastercard.com,gcc
+Visa,visa.com,gcc
+PayPal,paypal.com,gcc
+Fidelity Investments,fidelity.com,gcc
+BlackRock,blackrock.com,gcc
+State Street,statestreet.com,gcc
+Northern Trust,northerntrust.com,gcc
+DTCC,dtcc.com,gcc
+MSCI,msci.com,gcc
+S&P Global,spglobal.com,gcc
+Moody's,moodys.com,gcc
+LSEG,lseg.com,gcc
+Nasdaq,nasdaq.com,gcc
+Intercontinental Exchange,ice.com,gcc
+Fiserv,fiserv.com,gcc
+FIS,fisglobal.com,gcc
+Experian,experian.com,gcc
+TransUnion,transunion.com,gcc
+Gartner,gartner.com,gcc
+Thomson Reuters,thomsonreuters.com,gcc
+Wolters Kluwer,wolterskluwer.com,gcc
+RELX,relx.com,gcc
+Walmart Global Tech,walmart.com,gcc
+Target,target.com,gcc
+Lowe's,lowes.com,gcc
+Tesco,tesco.com,gcc
+IKEA,ikea.com,gcc
+Nike,nike.com,gcc
+Unilever,unilever.com,gcc
+Procter & Gamble,pg.com,gcc
+PepsiCo,pepsico.com,gcc
+Eli Lilly,lilly.com,gcc
+Novartis,novartis.com,gcc
+AstraZeneca,astrazeneca.com,gcc
+GSK,gsk.com,gcc
+Pfizer,pfizer.com,gcc
+Optum,optum.com,gcc
+McKesson,mckesson.com,gcc
+Cigna,cigna.com,gcc
+Shell,shell.com,gcc
+BP,bp.com,gcc
+Airbus,airbus.com,gcc
+Boeing,boeing.com,gcc
+RTX,rtx.com,gcc
+GE Aerospace,geaerospace.com,gcc
+GE HealthCare,gehealthcare.com,gcc
+Caterpillar,caterpillar.com,gcc
+John Deere,deere.com,gcc
+Mercedes-Benz,mercedes-benz.com,gcc
+Volvo Group,volvogroup.com,gcc
+Maersk,maersk.com,gcc
+FedEx,fedex.com,gcc
+UPS,ups.com,gcc
+Expedia Group,expediagroup.com,gcc
+Booking.com,booking.com,gcc
+Agoda,agoda.com,gcc
+LinkedIn,linkedin.com,global_product
+Netflix,netflix.com,global_product
+Spotify,spotify.com,global_product
+Airbnb,airbnb.com,global_product
+eBay,ebay.com,global_product
+Wayfair,wayfair.com,global_product
+Rippling,rippling.com,global_product
+Deel,deel.com,global_product
+Remote,remote.com,global_product
+Gusto,gusto.com,global_product
+Canva,canva.com,global_product
+Figma,figma.com,global_product
+Notion,notion.so,global_product
+Coinbase,coinbase.com,global_product
+Chainalysis,chainalysis.com,global_product
+AlphaSense,alpha-sense.com,global_product
+Keeper Security,keepersecurity.com,global_product
+Canonical,canonical.com,global_product
+Toast,toasttab.com,global_product
+DoorDash,doordash.com,global_product
+Instacart,instacart.com,global_product
+Grammarly,grammarly.com,global_product
+Hubspot,hubspot.com,global_product
+Zendesk,zendesk.com,global_product
+Celonis,celonis.com,global_product
+UiPath,uipath.com,global_product
+Automation Anywhere,automationanywhere.com,global_product
+Coupa,coupa.com,global_product
+Medallia,medallia.com,global_product
+Qualtrics,qualtrics.com,global_product
+Guidewire,guidewire.com,global_product
+Ciena,ciena.com,global_product
+Arista Networks,arista.com,global_product
+Juniper Networks,juniper.net,global_product
+Fortinet,fortinet.com,global_product
+Check Point Software,checkpoint.com,global_product
+McAfee,mcafee.com,global_product
+Gen Digital,gendigital.com,global_product
+Kaseya,kaseya.com,global_product
+Zebra Technologies,zebra.com,global_product
+Applied Materials,appliedmaterials.com,global_product
+Micron,micron.com,global_product
+Western Digital,westerndigital.com,global_product
+NXP Semiconductors,nxp.com,global_product
+Infineon,infineon.com,global_product
+Arm,arm.com,global_product
+MathWorks,mathworks.com,global_product
+Tekion,tekion.com,global_product
+Turing,turing.com,global_product
+Sigmoid,sigmoid.com,it_services
+Tata Communications,tatacommunications.com,it_services
+Airtel,airtel.in,india_startup
