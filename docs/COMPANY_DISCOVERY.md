@@ -240,12 +240,12 @@ API additions (API_CONVENTIONS style): `GET /companies?status=suggested&sort=-re
 
 ## 12. Seed list: tech employers hiring in India
 
-`docs/data/india_tech_employers.csv` (name, domain, category) holds about 380 employers with large India offices or India-remote hiring: global product companies, global capability centres (banks, payments, retail, pharma), Indian SaaS and startups (including LinkedIn's 2025 Top Companies and Top Startups India lists), IT services, and the Big Four and strategy consultancies. It is public company information only.
+`docs/seeds/india_tech_employers.csv` (name, domain, category) holds about 380 employers with large India offices or India-remote hiring: global product companies, global capability centres (banks, payments, retail, pharma), Indian SaaS and startups (including LinkedIn's 2025 Top Companies and Top Startups India lists), IT services, and the Big Four and strategy consultancies. It is public company information only.
 
 Import it as discovery seeds; the next run checks each website for a supported careers board (Greenhouse, Lever, Ashby, Workable). Nothing is approved automatically.
 
 ```
-uv run jobradar discover import ../docs/data/india_tech_employers.csv
+uv run jobradar discover import ../docs/seeds/india_tech_employers.csv
 uv run jobradar discover run --no-wikidata --max-probes 600
 uv run jobradar discover list --status suggested --limit 200
 ```
