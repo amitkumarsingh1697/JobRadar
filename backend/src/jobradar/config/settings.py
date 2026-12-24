@@ -77,7 +77,6 @@ class Settings(BaseSettings):
         "is ineligible (hidden from the default lists), and a job search does not store new "
         "postings with such titles. Off: every title is kept and ranked.",
     )
-<<<<<<< HEAD
     careers_search_terms: str = Field(
         default="",
         max_length=500,
@@ -91,8 +90,6 @@ class Settings(BaseSettings):
         description="Comma-separated ISO-3 country codes for those searches, e.g. 'IND'. "
         "Empty: any country.",
     )
-=======
->>>>>>> 5e2bede51546ab4345697a84a7e60ffed571e60d
     experience_max_years: float | None = Field(
         default=None,
         ge=0,

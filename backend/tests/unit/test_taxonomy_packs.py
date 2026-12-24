@@ -71,11 +71,7 @@ def test_configured_packs_come_from_settings(packs_env: pytest.MonkeyPatch) -> N
     config.settings.get_settings()
     assert T.configured_packs() == ("hr",)
     assert T.load() is HR
-<<<<<<< HEAD
     assert HR.version == 3 * T.PACK_VERSION_BASE + 3
-=======
-    assert HR.version == 3 * T.PACK_VERSION_BASE + 2
->>>>>>> 5e2bede51546ab4345697a84a7e60ffed571e60d
 
 
 def test_unknown_pack_is_rejected(packs_env: pytest.MonkeyPatch) -> None:
@@ -353,12 +349,9 @@ def test_title_check_before_storing() -> None:
     assert m.title_in_families(HR, c, "Technical Recruiter")
     assert not m.title_in_families(HR, c, "Senior Software Engineer")
     assert not m.title_in_families(HR, c, "Staff Data Scientist")
-<<<<<<< HEAD
     assert not m.title_in_families(
         HR, c, "Software Dev Engineer I, Amazon University Talent Acquisition"
     )
-=======
->>>>>>> 5e2bede51546ab4345697a84a7e60ffed571e60d
 
 
 def test_experience_cap() -> None:

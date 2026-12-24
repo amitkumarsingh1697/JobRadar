@@ -7,11 +7,7 @@
 #
 # Same rules as taxonomy_v1.yaml: slugs never change once released; titles are whole-word
 # phrases on the normalized title; bump `version` (1-999) to re-classify open jobs.
-<<<<<<< HEAD
 version: 3  # v3: an engineering title on a recruiting team is not a recruiting job
-=======
-version: 2
->>>>>>> 5e2bede51546ab4345697a84a7e60ffed571e60d
 
 categories:
   - {slug: people, name: HR & People}
