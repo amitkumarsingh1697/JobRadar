@@ -218,6 +218,7 @@ class Posting:
     employment_type: str | None = None
     lifecycle: str | None = None
     first_seen_at: datetime | None = None
+    posted_at: datetime | None = None  # the date the source gives (original or last published)
     offices: tuple[Office, ...] = ()
     arrangement: str = "unknown"  # remote | hybrid | onsite | unknown
     remote_scope: str = "unknown"
@@ -598,9 +599,13 @@ def _exclusion(c: Candidate, w: Wants, p: Posting, reasons: list[Reason]) -> str
 
 
 def _freshness(w: Wants, p: Posting, now: datetime) -> str:
-    if p.first_seen_at is None:
+    """Age from the oldest date known: the source's posting date or when JobRadar first saw
+    the job. A new instance first sees a years-old posting today, so first_seen alone would
+    call it fresh."""
+    known = [d for d in (p.posted_at, p.first_seen_at) if d is not None]
+    if not known:
         return UNKNOWN
-    return FAIL if now - p.first_seen_at > timedelta(days=w.freshness_max_days) else PASS
+    return FAIL if now - min(known) > timedelta(days=w.freshness_max_days) else PASS
 
 
 # ---------------------------------------------------------------------- relevance
@@ -916,7 +921,7 @@ TEMPLATES: dict[str, str] = {
     "eligibility.exclusion.title": 'The title contains "{title}", which you excluded',
     "eligibility.exclusion.location": "The job is in {place}, which you excluded",
     "eligibility.lifecycle.ended": "The posting is no longer open ({status})",
-    "eligibility.freshness.old": "First seen more than {days} days ago",
+    "eligibility.freshness.old": "Posted more than {days} days ago",
     "salary.meets_target": "Meets your preferred salary",
     "salary.meets_floor": "Meets your minimum salary",
     "salary.near_floor": "Just below your minimum, within the flexibility you set",

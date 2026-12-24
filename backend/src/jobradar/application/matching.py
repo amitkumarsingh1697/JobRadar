@@ -525,6 +525,7 @@ class MatchService:
                 employment_type=job.employment_type,
                 lifecycle=job.lifecycle_status,
                 first_seen_at=job.first_seen_at,
+                posted_at=job.posted_at,
                 offices=tuple(offices.get(job.id, ())),
                 arrangement=job.work_arrangement or "unknown",
                 remote_scope=job.remote_scope or "unknown",

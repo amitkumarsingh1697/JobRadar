@@ -135,6 +135,9 @@ VARIANTS = {
     "director": replace(POSTING, title="Director of Engineering", families=()),
     "closed": replace(POSTING, lifecycle="closed"),
     "old": replace(POSTING, first_seen_at=NOW - timedelta(days=45)),
+    # Seen today by a new instance, but the source says it was posted long ago
+    "old_posting": replace(POSTING, first_seen_at=NOW, posted_at=NOW - timedelta(days=428)),
+    "new_posting": replace(POSTING, first_seen_at=NOW, posted_at=NOW - timedelta(days=3)),
     "excluded_title": replace(POSTING, title="Senior Sales Engineer"),
     "excluded_employer": replace(POSTING, employer_id="bad"),
 }
@@ -156,6 +159,8 @@ VARIANTS = {
     ("director", "ineligible", "seniority", "fail"),
     ("closed", "ineligible", "lifecycle", "fail"),
     ("old", "ineligible", "freshness", "fail"),
+    ("old_posting", "ineligible", "freshness", "fail"),
+    ("new_posting", "eligible", "freshness", "pass"),
     ("excluded_title", "ineligible", "exclusion", "fail"),
     ("excluded_employer", "ineligible", "exclusion", "fail"),
 ])  # fmt: skip
