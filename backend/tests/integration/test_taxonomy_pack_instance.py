@@ -52,7 +52,11 @@ def hr_db(migrated: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 def test_fresh_instance_is_seeded_with_the_pack_and_classifies_hr_jobs(hr_db: str) -> None:
     sessions: sessionmaker[Session] = session_factory(hr_db)
     tax = taxonomy.load()
+<<<<<<< HEAD
     assert tax.version == 3 * taxonomy.PACK_VERSION_BASE + 3
+=======
+    assert tax.version == 3 * taxonomy.PACK_VERSION_BASE + 2
+>>>>>>> 5e2bede51546ab4345697a84a7e60ffed571e60d
     assert TaxonomyService(sessions).sync() == 0  # the migration seeded the packed version
     with sessions() as s:
         slugs = set(s.scalars(select(RoleFamily.slug)))
