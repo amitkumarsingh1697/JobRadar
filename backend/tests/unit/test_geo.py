@@ -13,6 +13,9 @@ from jobradar.domain.geo_data import COUNTRIES, REGIONS
     [
         ("Bengaluru, India", [("IN", "Bengaluru", None)]),
         ("Bangalore", [("IN", "Bangalore", None)]),
+        ("Hybrid - San Francisco", [("US", "San Francisco", None)]),
+        ("Office - San Francisco", [("US", "San Francisco", None)]),
+        ("U.S.A.", [("US", None, None)]),
         ("Austin, TX", [("US", "Austin", "TX")]),
         ("Toronto, ON", [("CA", "Toronto", "ON")]),
         ("New York, NY, United States", [("US", "New York", "NY")]),
@@ -39,6 +42,9 @@ def test_locations(raw: str, expected: list[tuple[str | None, str | None, str | 
     [
         ("Remote - EMEA", None, "EMEA"),
         ("Remote (US)", "US", None),
+        ("Remote - U.S.", "US", None),
+        ("Remote (U.S.", "US", None),
+        ("Remote - U.K.", "GB", None),
         ("US - Remote", "US", None),
         ("Remote, India", "IN", None),
         ("Remote - Europe", None, "EUROPE"),

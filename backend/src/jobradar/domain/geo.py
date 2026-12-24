@@ -87,8 +87,12 @@ def _clean(text: str) -> str:
     return _TRIM.sub("", " ".join(text.split()))
 
 
+_DOTTED = re.compile(r"(?:[a-z]\.){2,3}[a-z]?")  # "u.s.", "u.s.a.", "u.k"
+
+
 def _country(token: str) -> str | None:
-    t = token.strip().lower().rstrip(".")
+    t = token.strip().lower()
+    t = t.replace(".", "") if _DOTTED.fullmatch(t) else t.rstrip(".")
     if t in _BY_NAME:
         return _BY_NAME[t]
     if t in _BY_NAME or len(t) != 2:
@@ -161,6 +165,8 @@ def _loose(raw: str, text: str, kind: str) -> Place | None:
             return Place(raw, geo_region_code=code, kind=kind, confidence=0.6)
         if (country := _country(chunk)) is not None:
             return Place(raw, country, kind=kind, confidence=0.8)
+        if (country := CITIES.get(chunk.lower())) is not None:  # "Hybrid - San Francisco"
+            return Place(raw, country, None, chunk, kind=kind, confidence=0.75)
         if (state := US_STATE_NAMES.get(chunk.lower())) is not None:
             return Place(raw, "US", state, kind=kind, confidence=0.85)
     for chunk in chunks:

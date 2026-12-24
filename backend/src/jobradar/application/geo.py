@@ -19,7 +19,7 @@ from jobradar.infrastructure.db.models import Job, JobLocation, JobRemoteEligibi
 from jobradar.infrastructure.db.session import transaction
 
 PROCESSING_VERSION = (
-    3  # 3: M3.4g titles; bump when the parser changes enough to redo every job (2: M3.4e)
+    4  # 4: "U.S." and "Hybrid - <city>"; bump when the parser changes enough to redo every job
 )
 BACKFILL_BATCH = 500
 
