@@ -1,5 +1,6 @@
 // Thin client for the JobRadar API (/api/v1). Same-origin cookies; every write sends the
-// CSRF token from the jr_csrf cookie (__Host-jr_csrf in SaaS), as the server requires.
+// CSRF token from the jr_csrf cookie (__Host-jr_csrf in SaaS, jr_csrf_<port> for a second
+// instance on another port), as the server requires.
 
 const BASE = "/api/v1";
 
@@ -15,9 +16,17 @@ export class ApiError extends Error {
   }
 }
 
-function csrfToken(): string {
-  const match = document.cookie.match(/(?:^|;\s*)(?:__Host-)?jr_csrf=([^;]+)/);
-  return match?.[1] ? decodeURIComponent(match[1]) : "";
+function cookie(name: string): string | undefined {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]+)`));
+  return match?.[1] ? decodeURIComponent(match[1]) : undefined;
+}
+
+// A second self-hosted instance on another port names its cookie jr_csrf_<port>, because
+// browsers share cookies across ports on one host.
+export function csrfToken(): string {
+  const port = window.location.port;
+  return (port && cookie(`jr_csrf_${port}`)) || cookie("__Host-jr_csrf") || cookie("jr_csrf") || "";
 }
 
 export type Query = Record<string, string | number | boolean | readonly (string | number)[] | null | undefined>;

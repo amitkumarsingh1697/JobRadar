@@ -75,9 +75,23 @@ WEBHOOK_PREFIX = f"{API2}/telegram/webhook/"
 WEBHOOK_MAX_BYTES = 1024 * 1024  # Telegram updates are far smaller
 SESSION_COOKIE = "jr_session"
 CSRF_COOKIE = "jr_csrf"
+DEFAULT_PORT = 8765
+
 # SaaS prefixes both with __Host- (AUTH review F-7): the browser then accepts them only
 # Secure, for this host, on path "/", so a sibling subdomain cannot plant one.
 HOST_PREFIX = "__Host-"
+
+
+def cookie_names(saas: bool, port: int) -> tuple[str, str]:
+    """Session and CSRF cookie names. Browsers share cookies across ports, so a second
+    self-hosted instance on the same host (another port) gets its own names; otherwise
+    signing in to one signs you out of the other. The default port keeps the plain names."""
+    if saas:
+        return f"{HOST_PREFIX}{SESSION_COOKIE}", f"{HOST_PREFIX}{CSRF_COOKIE}"
+    suffix = "" if port == DEFAULT_PORT else f"_{port}"
+    return f"{SESSION_COOKIE}{suffix}", f"{CSRF_COOKIE}{suffix}"
+
+
 CSRF_HEADER = "x-csrf-token"
 STATIC_DIR = FsPath(__file__).parent / "static"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -511,8 +525,7 @@ def create_app(services: Services) -> FastAPI:
         if settings.cookie_secure is not None
         else settings.api_host not in ("127.0.0.1", "localhost", "::1")
     )
-    session_cookie = f"{HOST_PREFIX}{SESSION_COOKIE}" if saas else SESSION_COOKIE
-    csrf_cookie = f"{HOST_PREFIX}{CSRF_COOKIE}" if saas else CSRF_COOKIE
+    session_cookie, csrf_cookie = cookie_names(saas, settings.api_port)
     # SaaS: Lax, so a link in an email opens signed in; CSRF tokens still guard writes.
     session_samesite: Literal["lax", "strict"] = "lax" if saas else "strict"
     trusted_proxies = parse_networks(settings.trusted_proxies)
