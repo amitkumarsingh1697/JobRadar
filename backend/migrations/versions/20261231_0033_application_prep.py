@@ -56,6 +56,7 @@ def upgrade() -> None:
         _owner("application_answer"),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_application_answer")),
     )
+    op.create_index("ix_application_answer_user_id", "application_answer", ["user_id"])
     op.create_index("ux_application_answer_question", "application_answer",
                     ["user_id", "question_key", sa.text("coalesce(country_code, '')")],
                     unique=True)  # fmt: skip
