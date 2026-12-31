@@ -79,6 +79,8 @@ MAX_PROFILE_BYTES = 256 * 1024
 MAX_JD_CHARS = 6000
 LLM_CACHE_DAYS = 90
 PAGE_LIMITS = {"resume_in": 2, "resume_us": 1, "cover_letter": 1}
+OUTCOMES = ("ok", "invalid", "timeout", "budget_blocked")
+MODEL_OFF = "the local model is switched off (JR_LLM_ENABLED=false)"
 OWNER_ACTORS = (ActorKind.CLI, ActorKind.WEB, ActorKind.TELEGRAM)
 
 _SENTENCE = {
@@ -167,7 +169,7 @@ class MaterialsService:
         self,
         sessions: sessionmaker[Session],
         data_dir: Path,
-        llm_factory: Callable[[], LlmPort] | None = None,
+        llm_factory: Callable[[], LlmPort | None] | None = None,
         *,
         pages: Callable[[Path], int | None] = page_count,
         tailor_cover_letters: bool = False,
@@ -299,7 +301,7 @@ class MaterialsService:
                     TEMPLATE_VERSION,
                     mode,
                     prompt_version,
-                    llm.model if llm else None,
+                    _model_key(llm) if llm else None,
                 ]
             )
         )
@@ -505,7 +507,7 @@ class MaterialsService:
         user: str,
         schema: dict[str, Any],
     ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-        key = _sha(json.dumps([task, llm.model, prompt_version, system, user, schema]))
+        key = _sha(json.dumps([task, _model_key(llm), prompt_version, system, user, schema]))
         meta: dict[str, Any] = {"model": llm.model, "prompt_version": prompt_version}
         with transaction(self._sessions) as session:
             cached = session.get(LlmCache, key)
@@ -524,10 +526,13 @@ class MaterialsService:
                 meta["cache_hit"] = True
                 return dict(cached.output), meta
         outcome, error, result = "ok", None, None
+        tokens: tuple[int | None, int | None] = (None, None)
         try:
             result = llm.chat_json(system, user, schema)
+            tokens = (result.input_tokens, result.output_tokens)
         except LlmError as exc:
-            outcome = "invalid" if exc.kind == "invalid" else exc.kind
+            outcome = exc.kind
+            tokens = (exc.input_tokens, exc.output_tokens)  # an unusable answer is billed too
             error = redact(str(exc))[:500]
         with transaction(self._sessions) as session:
             session.add(
@@ -538,10 +543,10 @@ class MaterialsService:
                     prompt_version=prompt_version,
                     input_hash=key,
                     cache_hit=False,
-                    input_tokens=result.input_tokens if result else None,
-                    output_tokens=result.output_tokens if result else None,
+                    input_tokens=tokens[0],
+                    output_tokens=tokens[1],
                     latency_ms=result.latency_ms if result else None,
-                    outcome=outcome if outcome in ("ok", "invalid", "timeout") else "error",
+                    outcome=outcome if outcome in OUTCOMES else "error",
                     error=error,
                 )
             )
@@ -566,11 +571,13 @@ class MaterialsService:
     def llm_status(self) -> tuple[str | None, list[str], str | None]:
         """(configured model, models the server has, error). Never sends profile data."""
         if self._llm_factory is None:
-            return None, [], "the local model is switched off (JR_LLM_ENABLED=false)"
+            return None, [], MODEL_OFF
         try:
             llm = self._llm_factory()
         except ValueError as exc:
             return None, [], str(exc)
+        if llm is None:
+            return None, [], MODEL_OFF
         models_of = getattr(llm, "models", None)
         if models_of is None:
             return llm.model, [], None
@@ -699,6 +706,11 @@ def _claim_by_text(text: object, pool: Sequence[Claim]) -> Claim | None:
 
 BULLET_MATCH_MIN = 0.5
 BULLET_MATCH_MIN_WORDS = 5
+
+
+def _model_key(llm: LlmPort) -> str:
+    """What a stored answer belongs to. The local model keeps its bare name (as before 0035)."""
+    return llm.model if llm.provider == "ollama" else f"{llm.provider}:{llm.model}"
 
 
 def _list(data: dict[str, Any], key: str) -> list[Any]:

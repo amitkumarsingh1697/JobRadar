@@ -74,9 +74,12 @@ class AiNotice:
     retention: str
 
 
-def notice(mode: str, *, llm_enabled: bool, llm_model: str) -> AiNotice:
-    """The AI reader on offer. SaaS has none until Amit picks a provider (EB-033);
-    the personal edition offers the owner's local model."""
+def notice(
+    mode: str, *, llm_enabled: bool, llm_model: str, outside: tuple[str, str] | None = None
+) -> AiNotice:
+    """The AI on offer. SaaS has none until Amit picks a provider (EB-033); the personal
+    edition offers the owner's local model, or names the ``outside`` provider (label,
+    company) they switched on in Settings."""
     if mode == "saas":
         return AiNotice(
             False,
@@ -84,6 +87,15 @@ def notice(mode: str, *, llm_enabled: bool, llm_model: str) -> AiNotice:
             "No AI service is switched on",
             "Your resume is read only by JobRadar's own reader",
             "Nothing is sent to an AI service",
+        )
+    if outside is not None:
+        label, company = outside
+        return AiNotice(
+            True,
+            "outside",
+            label,
+            company,
+            f"{company}'s own terms apply to what is sent. See Settings, AI",
         )
     if not llm_enabled:
         return AiNotice(False, None, "Local AI is turned off", "This computer", "Nothing is sent")

@@ -14,9 +14,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.worker import Worker, wait_for
 from jobradar.bootstrap import Services
+from jobradar.infrastructure.crypto import init_data_key
 from jobradar.infrastructure.db.models import AuditEvent
 from jobradar.interfaces.api.app import create_app
-from tests.integration.test_api import ORIGIN, _headers, _job, _login, svc  # noqa: F401
+from tests.integration.test_api import (  # noqa: F401
+    _SAAS,
+    ORIGIN,
+    _headers,
+    _job,
+    _login,
+    svc,
+)
 from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
 
 pytestmark = pytest.mark.integration
@@ -554,3 +562,27 @@ def test_application_review_and_submission_api(owner: TestClient, app_svc: Servi
     assert (
         owner.post(f"{v2}/jobs/{job}/submission", json={"via": "x"}, headers=h).status_code == 422
     )
+
+
+@pytest.mark.skipif(_SAAS, reason="personal edition only")
+def test_ai_provider_settings(owner: TestClient, app_svc: Services) -> None:  # JR-P2-05
+    init_data_key(app_svc.settings.data_dir)
+    v2, h = "/api/v2/ai", _headers(owner)
+    ai = owner.get(v2).json()["ai"]
+    assert ai["active"] is None and len(ai["providers"]) == 5  # llm_enabled=False here
+    key = "sk-only-here"
+    saved = owner.put(f"{v2}/providers/claude", json={"api_key": key, "model": "m-1"}, headers=h)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["provider"]["has_key"] is True
+    assert key not in saved.text and key not in owner.get(v2).text
+    # An invalid body must not echo the key back.
+    bad = owner.put(f"{v2}/providers/claude", json={"api_key": key * 60}, headers=h)
+    assert bad.status_code == 422 and key not in bad.text
+    assert owner.put(f"{v2}/providers/claude", json={"monthly_token_limit": 5}, headers=h
+                     ).status_code == 422  # fmt: skip
+    untested = owner.post(f"{v2}/active", json={"provider": "claude", "agreed": True}, headers=h)
+    assert untested.status_code == 409 and "Test Claude first" in untested.text
+    assert owner.put(f"{v2}/providers/claude", json={"model": "x"}).status_code == 403  # CSRF
+    assert owner.delete(f"{v2}/providers/claude", headers=h).status_code == 200
+    assert owner.delete(f"{v2}/providers/claude", headers=h).status_code == 404
+    assert owner.get(f"{v2}/providers/claude/models").status_code == 409

@@ -30,6 +30,7 @@ dependencies = [
   # Resume text (M3.2): pure Python, BSD licence (RESUME_INTELLIGENCE §2).
   "pypdf==7.2.0",
   "python-multipart==0.0.34",
+  "anthropic==2.25.0",
 ]
 
 [project.scripts]

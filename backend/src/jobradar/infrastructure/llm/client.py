@@ -1,9 +1,9 @@
 """Local LLM client (Ollama). Costs nothing and keeps the owner's data on the machine.
 
 Only local hosts are accepted (localhost, 127.0.0.1, ::1, host.docker.internal, plus any
-host the owner lists in JR_LLM_ALLOWED_HOSTS). A paid or remote provider would need a
-budget, a data-use review and the owner's approval first (ARCHITECTURE.md §LLM), so it
-is refused here rather than silently sent personal data.
+host the owner lists in JR_LLM_ALLOWED_HOSTS). Outside providers live in ``outside.py`` and
+are used only after the owner adds a key, agrees to what is sent and switches one on
+(``application/ai_providers.py``).
 """
 
 from __future__ import annotations
@@ -21,11 +21,23 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 
 class LlmError(Exception):
-    """The model could not answer. ``kind`` is timeout, error or invalid."""
+    """The model could not answer. ``kind`` is timeout, error, invalid or budget_blocked.
 
-    def __init__(self, kind: str, message: str) -> None:
+    An unusable answer from a paid provider still costs tokens, so they travel with it.
+    """
+
+    def __init__(
+        self,
+        kind: str,
+        message: str,
+        *,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.kind = kind
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
 
 
 @dataclass(frozen=True, slots=True)

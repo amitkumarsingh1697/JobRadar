@@ -517,6 +517,33 @@ export interface AiNotice {
   retention: string;
 }
 
+/** One outside AI provider (JR-P2-05). The key itself is never returned. */
+export interface AiProvider {
+  provider: string;
+  name: string;
+  company: string;
+  caution: string | null;
+  keys_url: string | null;
+  base_url: string | null;
+  has_key: boolean;
+  model: string | null;
+  monthly_token_limit: number;
+  active: boolean;
+  consented: boolean;
+  tested_at: string | null;
+  last_error: string | null;
+  used: { calls: number; failed: number; tokens: number };
+}
+
+export interface AiChoice {
+  active: string | null; // "local", a provider, or null when no AI is available
+  label: string;
+  local_model: string | null;
+  sent: string;
+  not_sent: string;
+  providers: AiProvider[];
+}
+
 export interface DeviceSession {
   id: string;
   created_at: string;

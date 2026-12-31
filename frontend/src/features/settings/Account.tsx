@@ -254,7 +254,9 @@ function Privacy({ saas }: { saas: boolean }) {
             <p className="text-xs text-muted">
               {saas
                 ? "When on, your resume is sent to the AI service below, with your name, email, phone, address and links removed, to find skills and jobs JobRadar's own reader missed."
-                : "On this Mac, AI help uses your local model. Nothing is sent anywhere."}
+                : ai.provider === "outside"
+                  ? "Your resume file is read on this Mac and never sent. Tailoring uses the service below, with only the job description and the profile lines that fit it."
+                  : "On this Mac, AI help uses your local model. Nothing is sent anywhere."}
             </p>
           </div>
           {saas && (

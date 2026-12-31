@@ -9,6 +9,7 @@ import { Panel } from "@/components/ui/panel";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { coverage, JobMaterials } from "@/features/jobs/Materials";
+import { wording } from "@/features/jobs/wording";
 import { downloadUrl } from "@/lib/api";
 import { pct, relativeTime, shortDate } from "@/lib/format";
 import { useApplications, useCapabilities, useJob, useMaterials, useProfile } from "@/lib/queries";
@@ -173,7 +174,7 @@ function ResumeStudio() {
                           <span className="block truncate text-xs text-faint">{m.company}</span>
                         </td>
                         <td className="px-4 whitespace-nowrap text-muted">{KIND_LABEL[m.kind]}</td>
-                        <td className="px-4 whitespace-nowrap text-muted">{m.mode === "tailored" ? `Local model${m.model ? ` (${m.model})` : ""}` : "Your wording"}</td>
+                        <td className="px-4 whitespace-nowrap text-muted" title={wording(m).problem ?? undefined}>{wording(m).label.replace(/^./, (c) => c.toUpperCase())}</td>
                         <td className="tabular px-4 text-muted">
                           {m.page_count ? `${m.page_count}/${m.page_limit}` : <span className="text-faint">not checked</span>}
                         </td>

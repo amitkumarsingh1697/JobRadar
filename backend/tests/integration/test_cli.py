@@ -302,3 +302,10 @@ def test_match_commands_without_jobs(cli: None) -> None:
     assert "(none: run `jobradar match run` first)" in invoke("match", "review", "--n", "5")
     assert "No match stored" in invoke("match", "show", "00000000-0000-0000-0000-000000000001")
     assert runner.invoke(app, ["match", "show", "nope"]).exit_code == 2
+
+
+def test_ai_status_and_switch(cli: None) -> None:  # JR-P2-05
+    assert "In use:" in invoke("ai", "status")
+    refused = runner.invoke(app, ["ai", "use", "claude"])
+    assert refused.exit_code == 2 and "Add a key" in refused.output
+    assert "In use:" in invoke("ai", "use", "local")

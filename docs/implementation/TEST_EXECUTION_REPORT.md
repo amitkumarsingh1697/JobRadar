@@ -5,6 +5,14 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## Section B, step 7 (AI providers) — 31 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check`, tsc, eslint, vitest | Pass | |
+| pytest, changed areas (providers, materials, doctor, CLI, Telegram, API, editions, isolation, migrations) | Pass | Run locally; the full suite in both editions is the pull request's CI run |
+| Screens: AI settings, agreement, setup form | Pass | Chromium, 1360 and 390 px wide. Providers were stand-ins: no real provider was called |
+
 ## Section B step 6 and Section C part 2 (Gmail accounts, applications by email) — 31 Dec 2026
 
 | Test | Result | Notes |

@@ -1,7 +1,7 @@
 import { keepPreviousData, QueryClient, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, ApiError, type Query, v2 } from "./api";
 import { DEFAULT_BRAND, offered } from "./capabilities";
-import type { Account, AiNotice, ConsentState, Application, DataExport, DeliverySetting, RoundUpSetting, DeviceSession, InboxItem, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, JobDetailV2, JobPostings, Material, Me, Run, SavedSearch, Schedule, Source, Task } from "./types";
+import type { AiChoice, Account, AiNotice, ConsentState, Application, DataExport, DeliverySetting, RoundUpSetting, DeviceSession, InboxItem, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, JobDetailV2, JobPostings, Material, Me, Run, SavedSearch, Schedule, Source, Task } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -48,6 +48,8 @@ export const keys = {
   prefs: ["prefs"] as const,
   telegram: ["telegram"] as const,
   gmail: ["gmail"] as const,
+  ai: ["ai"] as const,
+  aiModels: (provider: string) => ["aiModels", provider] as const,
   emails: (review: string) => ["emails", review] as const,
   task: (id: string) => ["task", id] as const,
   assist: (jobId: string) => ["assist", jobId] as const,
@@ -226,6 +228,19 @@ export const useEmails = (view: "action" | "review" | "processed") =>
 
 export const useGmail = () =>
   useQuery({ enabled: useCapabilities().has("gmail_sync"), queryKey: keys.gmail, queryFn: () => api.get<{ accounts: GmailStatus[] }>("/integrations/gmail").then((r) => r.accounts) });
+
+export const useAi = () =>
+  useQuery({ enabled: useCapabilities().has("ai_provider"), queryKey: keys.ai, queryFn: () => v2.get<{ ai: AiChoice }>("/ai").then((r) => r.ai) });
+
+/** The provider's own model list for the saved key. Asked only when wanted. */
+export const useAiModels = (provider: string, enabled: boolean) =>
+  useQuery({
+    enabled,
+    queryKey: keys.aiModels(provider),
+    queryFn: () => v2.get<{ models: string[] }>(`/ai/providers/${provider}/models`).then((r) => r.models),
+    retry: false,
+    staleTime: Infinity,
+  });
 
 /** The public sign-in facts (edition, legal versions). Also sets the CSRF cookie. */
 export const usePublicAuth = () =>

@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -333,3 +334,21 @@ def test_isolation_check_refuses_an_owner_connection_in_saas(
     check = by_name(doctor.run())["Data isolation"]
     # The suite connects as the tables' owner (or a superuser): RLS would not bind.
     assert check.level == FAIL and "row-level security does not apply" in check.detail
+
+
+def test_the_outside_ai_in_use_is_reported_without_asking_it(
+    sessions: sessionmaker[Session], data_dir: Path
+) -> None:  # JR-P2-05
+    def ai(**kw: Any) -> Any:
+        view = {"active": True, "name": "Claude", "model": "m-1", "monthly_token_limit": 1000,
+                "last_error": None, "used": SimpleNamespace(tokens=100)} | kw  # fmt: skip
+        return SimpleNamespace(view=lambda: SimpleNamespace(providers=[SimpleNamespace(**view)]))
+
+    def check(service: Any) -> Check:
+        return by_name(build(sessions, data_dir, ai=service).run())["AI provider"]
+
+    assert (check(ai()).level, check(ai()).detail) == (
+        OK, "Claude (m-1), 100 of 1,000 tokens this month")  # fmt: skip
+    assert check(ai(used=SimpleNamespace(tokens=950))).level == WARN
+    assert "not accepted" in check(ai(last_error="The key was not accepted.")).detail
+    assert "Local model" in by_name(build(sessions, data_dir, ai=ai(active=False)).run())

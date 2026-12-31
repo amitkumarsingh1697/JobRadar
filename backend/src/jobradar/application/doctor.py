@@ -18,6 +18,7 @@ from typing import Any, Protocol
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from jobradar.application.ai_providers import AiProviderService
 from jobradar.application.backups import BackupService
 from jobradar.application.gmail import GmailService
 from jobradar.application.schedules import ScheduleService
@@ -65,6 +66,7 @@ class DoctorService:
         gmail: GmailService,
         backups: BackupService,
         llm: Callable[[], ModelServer] | None,
+        ai: AiProviderService | None = None,
         disk_free: Callable[[Path], int] | None = None,
         config_issues: Callable[[], list[ConfigIssue]] = list,
         isolation_required: bool = False,
@@ -80,6 +82,7 @@ class DoctorService:
         self._gmail = gmail
         self._backups = backups
         self._llm = llm
+        self._ai = ai
         self._disk_free = disk_free or _free_bytes
         self._config_issues = config_issues
         self._isolation_required = isolation_required
@@ -277,6 +280,19 @@ class DoctorService:
         return Check("Gmail", OK, f"{count}synced {_ago(max(ages))} ago{pending}")
 
     def _model(self) -> Check:
+        """The AI in use: the outside provider that is switched on, or the local model.
+        Reads what is stored; asking the provider could cost money."""
+        on = next((p for p in self._ai.view().providers if p.active), None) if self._ai else None
+        if on is not None:
+            used, limit = on.used.tokens, on.monthly_token_limit
+            text_used = f"{on.name} ({on.model}), {used:,} of {limit:,} tokens this month"
+            if on.last_error:
+                return Check("AI provider", WARN, f"{on.name}: {on.last_error}",
+                             "Open Settings, AI and test it again.")  # fmt: skip
+            if used >= limit * 0.9:
+                return Check("AI provider", WARN, text_used,
+                             "At the limit, your approved wording is used as it is.")  # fmt: skip
+            return Check("AI provider", OK, text_used)
         if self._llm is None:
             return Check("Local model", SKIP, "LLM features are turned off")
         client = self._llm()

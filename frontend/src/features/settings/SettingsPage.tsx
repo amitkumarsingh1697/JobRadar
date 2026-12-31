@@ -14,6 +14,7 @@ import { applyTheme, themeChoice, writeLocal, type ThemeChoice } from "@/lib/loc
 import { visible } from "@/lib/capabilities";
 import { useCapabilities, useMatchSource } from "@/lib/queries";
 import { AccountSettings } from "./Account";
+import { AiSettings } from "./Ai";
 import { GmailPanel } from "./Gmail";
 import { BoolPref, NumberPref, pick, usePrefs, type Prefs } from "./prefs";
 import { TelegramPanel } from "./Telegram";
@@ -31,6 +32,7 @@ const SECTIONS = [
   { key: "notifications", label: "Notifications" },
   { key: "integrations", label: "Integrations", anyOf: ["own_telegram_bot", "official_bot", "gmail_sync"] },
   { key: "apply", label: "Apply assist", capability: "apply_assist" },
+  { key: "ai", label: "AI", capability: "ai_provider" },
   { key: "appearance", label: "Appearance" },
   { key: "plan", label: "Plan and usage", capability: "plan" },
   { key: "account", label: "Account" },
@@ -218,10 +220,10 @@ function ApplyAssistSettings({ prefs }: { prefs: Prefs | undefined }) {
       </Panel>
       <Panel title="What it does and never does" bodyClassName="space-y-2 p-4 text-sm text-muted">
         <p>
-          <span className="text-fg">It fills</span> your name, email, phone, location, LinkedIn, GitHub and website from your approved profile, and uploads the resume and cover letter you marked as reviewed.
+          <span className="text-fg">It fills</span> your name, email, phone, location, LinkedIn, GitHub and website from your approved profile, uploads the resume and cover letter you marked as reviewed, and answers questions with the answers you saved and approved.
         </p>
         <p>
-          <span className="text-fg">You do</span> the screening questions (notice period, pay, work authorization), check every field, and press Submit.
+          <span className="text-fg">You do</span> any question it left blank, check every field, and press Submit.
         </p>
         <p>
           <span className="text-fg">It never</span> submits a form, creates an account, signs in, or gets past a CAPTCHA or other check. It stops and tells you instead.
@@ -323,6 +325,8 @@ export function SettingsPage() {
           </div>
         ) : current === "apply" ? (
           <ApplyAssistSettings prefs={p} />
+        ) : current === "ai" ? (
+          <AiSettings />
         ) : current === "appearance" ? (
           <Appearance />
         ) : current === "plan" ? (
