@@ -981,6 +981,23 @@ def create_app(services: Services) -> FastAPI:
         """API-JOB-04: open jobs with the user's match laid over them."""
         return _page(search.search(_filters(request), limit=limit, cursor=cursor))
 
+    @app.get(f"{API2}/jobs/list")
+    def list_jobs_v2(
+        request: Request,
+        session: Owner,
+        sort: Annotated[str, Query(pattern="^(score|recent)$")] = "score",
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        cursor: Annotated[str | None, Query(max_length=200)] = None,
+    ) -> dict[str, Any]:
+        """The Jobs screen: every filter on the server, with the total (JR-P2-04)."""
+        found = search.listing(_filters(request, ("sort",)), sort=sort, limit=limit, cursor=cursor)
+        return {**_page(found), "total": found.total}
+
+    @app.get(f"{API2}/jobs/options")
+    def job_filter_options(session: Owner) -> dict[str, Any]:
+        """Countries, cities, skills and more that open jobs have, for the filter menus."""
+        return {"options": search.options()}
+
     @app.get(f"{API2}/feed/sections")
     def feed_sections(session: Owner) -> dict[str, Any]:
         """API-JOB-01: "all" and the user's approved role families, with counts."""

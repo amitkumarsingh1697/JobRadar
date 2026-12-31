@@ -14,27 +14,52 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Select, and_, exists, func, literal_column, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    exists,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from jobradar.application.compensation import latest_rate
+from jobradar.application.dto import JobView
 from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
 from jobradar.application.plans import PlanLimitError
+from jobradar.application.runs import (
+    LOCATION_GROUPS,
+    _also_posted,
+    _effective,
+    _job_view,
+    _my_application,
+    _with_verdicts,
+    effective_score,
+)
+from jobradar.domain import designation, salary_display
 from jobradar.domain import job_filter as jf
-from jobradar.domain import salary_display
+from jobradar.domain import taxonomy as tax
 from jobradar.domain.contacts import posted_contacts
 from jobradar.infrastructure.db.models import (
     Application,
     Company,
+    Country,
     DedupeCandidate,
     Job,
     JobCompensation,
+    JobEligibilityOverride,
     JobLocation,
     JobMatch,
     JobRoleMapping,
@@ -54,6 +79,8 @@ MAX_LIMIT = 100
 MAX_SAVED_SEARCHES = 25
 MAX_SEEN_BATCH = 200
 TRIGRAM_MIN = 0.35
+TITLE_SIMILAR = 0.6  # near spellings of a designation ("enginer"), not other roles
+MAX_LISTING = 200
 ALERT_MODES = ("none", "instant", "daily", "weekly")
 CHANNELS = ("web", "telegram", "email")
 
@@ -61,6 +88,16 @@ CHANNELS = ("web", "telegram", "email")
 @dataclass(frozen=True, slots=True)
 class Page:
     items: list[dict[str, Any]]
+    next_cursor: str | None
+    applied_filters: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class Listing:
+    """One page of the Jobs list, with how many jobs match in all."""
+
+    items: list[JobView]
+    total: int
     next_cursor: str | None
     applied_filters: dict[str, Any]
 
@@ -99,7 +136,9 @@ class SearchService:
         *,
         clock: Any = None,
         max_saved: int | None = MAX_SAVED_SEARCHES,
+        match_source: str = "v1",
     ) -> None:
+        self._new_match = match_source == "new"  # the score and verdict that lists show
         self._sessions = sessions
         self._max_saved = max_saved or MAX_SAVED_SEARCHES
         self._now = clock or (lambda: datetime.now(UTC))
@@ -125,6 +164,115 @@ class SearchService:
         nxt = _cursor(offset + limit) if more and offset + limit <= MAX_OFFSET else None
         return Page(cards, nxt, f.to_json())
 
+    def listing(
+        self, f: jf.JobFilter, *, sort: str = "score", limit: int = 50, cursor: str | None = None
+    ) -> Listing:
+        """The Jobs screen's list (JR-P2-04): every filter on the server, best match or
+        newest first, in the same shape and with the same score as every other list."""
+        if sort not in ("score", "recent"):
+            raise ValidationFailedError("sort must be 'score' or 'recent'")
+        limit = max(1, min(limit, MAX_LISTING))
+        offset = _uncursor(cursor)
+        with self._sessions() as session:
+            matching = self._query(session, f)[0].cte("matching")
+            total = session.scalar(select(func.count()).select_from(matching)) or 0
+            elig, decided_by, salary = _effective(session, self._new_match)
+            score, band = effective_score(self._new_match)
+            order = (
+                (score.desc().nulls_last(), Job.first_seen_at.desc(), Job.id)
+                if sort == "score"
+                else (Job.first_seen_at.desc(), Job.id)
+            )
+            rows = session.execute(
+                _with_verdicts(
+                    session,
+                    select(
+                        Job, Company.name, Application.status, elig, decided_by, salary, score, band
+                    )
+                    .join(Company, Company.id == Job.company_id)
+                    .outerjoin(Application, _my_application(session))
+                    .where(Job.id.in_(select(matching.c.id)))
+                    .order_by(*order)
+                    .offset(offset)
+                    .limit(limit),
+                    self._new_match,
+                )
+            ).all()
+            extra = _also_posted(session, [r[0].id for r in rows])
+        items = [
+            replace(
+                _job_view(job, company, status),
+                also_posted=extra.get(job.id, 0),
+                eligibility=verdict,
+                eligibility_source=source,
+                salary_status=pay,
+                priority=None if points is None else float(points),
+                band=band_name,
+            )
+            for job, company, status, verdict, source, pay, points, band_name in rows
+        ]
+        more = offset + limit < total and offset + limit <= MAX_OFFSET
+        return Listing(items, total, _cursor(offset + limit) if more else None, f.to_json())
+
+    def options(self) -> dict[str, list[dict[str, Any]]]:
+        """What the filter menus offer: values that open jobs you could apply to have,
+        most common first, with how many jobs each would show."""
+        with self._sessions() as session:
+            shown = self._query(session, jf.JobFilter(include_dismissed=True))[0].cte("shown")
+            ids = select(shown.c.id)
+            n = func.count(func.distinct(Job.id))
+            lower_type = func.lower(Job.employment_type)
+
+            def top(value: Any, label: Any, query: Any, cap: int) -> list[dict[str, Any]]:
+                rows = session.execute(
+                    query.where(Job.id.in_(ids), value.is_not(None))
+                    .group_by(value, label)
+                    .order_by(n.desc(), label)
+                    .limit(cap)
+                ).all()
+                return [{"value": v, "label": name, "count": int(c)} for v, name, c in rows]
+
+            return {
+                "country": top(
+                    Country.code,
+                    Country.name,
+                    select(Country.code, Country.name, n)
+                    .join(JobLocation, JobLocation.country_code == Country.code)
+                    .join(Job, Job.id == JobLocation.job_id),
+                    80,
+                ),
+                "city": top(
+                    JobLocation.city,
+                    JobLocation.city,
+                    select(JobLocation.city, JobLocation.city, n).join(
+                        Job, Job.id == JobLocation.job_id
+                    ),
+                    80,
+                ),
+                "skill": top(
+                    Skill.slug,
+                    Skill.name,
+                    select(Skill.slug, Skill.name, n)
+                    .join(JobSkill, JobSkill.skill_id == Skill.id)
+                    .join(Job, Job.id == JobSkill.job_id),
+                    120,
+                ),
+                "industry": top(
+                    Company.industry,
+                    Company.industry,
+                    select(Company.industry, Company.industry, n).join(
+                        Job, Job.company_id == Company.id
+                    ),
+                    60,
+                ),
+                "employment_type": top(
+                    lower_type,
+                    lower_type,
+                    select(lower_type, lower_type, n).select_from(Job),
+                    20,
+                ),
+            }
+
     def _query(
         self, session: Session, f: jf.JobFilter, *, matched_only: bool = False
     ) -> tuple[Select[Any], Any]:
@@ -140,17 +288,44 @@ class SearchService:
         q = q.where(Job.is_fixture.is_(False), Job.merged_into_id.is_(None)).where(
             Job.lifecycle_status.in_(f.lifecycle or DEFAULT_OPEN)
         )
+        q = q.outerjoin(
+            JobEligibilityOverride,
+            and_(
+                JobEligibilityOverride.job_id == Job.id,
+                mine(session, JobEligibilityOverride.user_id),
+            ),
+        )
         order: Any = func.coalesce(JobMatch.rank_score, 0)
         if f.q:
             tsq = func.websearch_to_tsquery(literal_column("'english'::regconfig"), f.q)
             similar = func.similarity(Job.normalized_title, f.q.lower())
-            q = q.where(or_(Job.search_tsv.op("@@")(tsq), similar >= TRIGRAM_MIN))
+            employer = exists().where(
+                Company.id == Job.company_id,
+                func.lower(Company.name).contains(f.q.lower(), autoescape=True),
+            )
+            q = q.where(or_(Job.search_tsv.op("@@")(tsq), similar >= TRIGRAM_MIN, employer))
             order = func.ts_rank_cd(Job.search_tsv, tsq) + similar
         if not f.include_dismissed:
             q = q.where(or_(JobMatch.user_state.is_(None), JobMatch.user_state != "dismissed"))
-        if uid is not None:
-            # "ineligible" is hidden unless the caller asked for it explicitly (never here)
-            q = q.where(or_(JobMatch.eligibility.is_(None), JobMatch.eligibility != "ineligible"))
+        if f.eligibility:  # as lists show it: your verdict, the matching, the old evaluator
+            q = q.where(_effective(session, self._new_match)[0].in_(f.eligibility))
+        elif uid is not None:
+            # "ineligible" is hidden unless asked for; your own verdict wins
+            verdict = JobEligibilityOverride.verdict
+            q = q.where(
+                or_(
+                    verdict == "eligible",
+                    and_(
+                        verdict.is_(None),
+                        or_(JobMatch.eligibility.is_(None), JobMatch.eligibility != "ineligible"),
+                    ),
+                )
+            )
+        if f.score_min is not None:
+            q = q.where(effective_score(self._new_match)[0] >= f.score_min)
+        if f.title:
+            q = q.where(or_(*(_title_clause(t, exact=f.title_exact) for t in f.title)))
+        q = _more_filters(session, q, f)
         if f.geo_eligibility:
             q = q.where(JobMatch.geo_eligibility.in_(f.geo_eligibility))
         if f.band:
@@ -536,6 +711,94 @@ class SearchService:
         if row is None:
             raise NotFoundError("No such saved search.")
         return row
+
+
+# ---------------------------------------------------------------- filters
+
+
+def _title_clause(text: str, *, exact: bool) -> ColumnElement[bool]:
+    """Jobs with this designation. ``exact``: the title says these words in this order.
+    Otherwise also titles of the same role family, and near spellings, at a close level."""
+    d = designation.parse(text)
+    padded = literal(" ") + Job.normalized_title + literal(" ")
+    if exact:
+        return padded.contains(f" {d.phrase} ", autoescape=True)
+    kinds: list[ColumnElement[bool]] = [
+        padded.contains(f" {d.core} ", autoescape=True),
+        func.similarity(Job.normalized_title, d.phrase) >= TITLE_SIMILAR,
+    ]
+    if d.families:
+        kinds.append(
+            exists().where(
+                JobRoleMapping.job_id == Job.id,
+                JobRoleMapping.role_family_id.in_([tax.entity_id("family", s) for s in d.families]),
+                JobRoleMapping.confidence >= designation.MIN_CONFIDENCE,
+            )
+        )
+    clause = or_(*kinds)
+    if not d.job_levels:
+        return clause
+    levels: list[ColumnElement[bool]] = [
+        Job.seniority.in_([*d.job_levels, "unknown"]),
+        padded.contains(f" {d.phrase} ", autoescape=True),
+    ]
+    if d.unlevelled_from is not None:
+        levels.append(and_(Job.seniority == "mid", Job.experience_min >= d.unlevelled_from))
+    return and_(clause, or_(*levels))
+
+
+def _more_filters(session: Session, q: Select[Any], f: jf.JobFilter) -> Select[Any]:
+    if f.experience_min is not None or f.experience_max is not None or f.experience_stated:
+        stated = or_(Job.experience_min.is_not(None), Job.experience_max.is_not(None))
+        # The two ranges overlap; a job asking "5+" has no upper end.
+        overlap: list[ColumnElement[bool]] = [stated]
+        if f.experience_max is not None:
+            overlap.append(func.coalesce(Job.experience_min, 0) <= f.experience_max)
+        if f.experience_min is not None:
+            overlap.append(
+                or_(Job.experience_max.is_(None), Job.experience_max >= f.experience_min)
+            )
+        q = q.where(and_(*overlap) if f.experience_stated else or_(~stated, and_(*overlap)))
+    if f.application_status:
+        named = [s for s in f.application_status if s != "untracked"]
+        status = select(Application.status).where(_my_application(session)).scalar_subquery()
+        clauses: list[ColumnElement[bool]] = [status.in_(named)] if named else []
+        if "untracked" in f.application_status:
+            clauses.append(func.coalesce(status, "new") == "new")
+        q = q.where(or_(*clauses))
+    if f.company_tier:
+        tiers = [int(t) for t in f.company_tier if t != "unknown"]
+        which: list[ColumnElement[bool]] = [Company.tier.in_(tiers)] if tiers else []
+        if "unknown" in f.company_tier:
+            which.append(Company.tier.is_(None))
+        q = q.where(exists().where(Company.id == Job.company_id, or_(*which)))
+    if f.location_fit:
+        places = [t for k in f.location_fit if k != "unknown" for t in LOCATION_GROUPS[k]]
+        fits: list[ColumnElement[bool]] = [Job.location_tier.in_(places)] if places else []
+        if "unknown" in f.location_fit:
+            fits.append(Job.location_tier.is_(None))
+        q = q.where(or_(*fits))
+    if f.source:
+        q = q.where(Job.sources.overlap(list(f.source)))
+    if f.salary_min is not None and f.salary_currency is not None:
+        # Pay in the same currency is compared as posted; other currencies through USD at
+        # the newest stored rate. Without a rate only the same currency can be compared.
+        same = and_(
+            JobCompensation.currency == f.salary_currency,
+            JobCompensation.annual_max >= f.salary_min,
+        )
+        rate = latest_rate(session, f.salary_currency)
+        pay = same
+        if rate is not None and rate.rate > 0:
+            pay = or_(
+                same,
+                and_(
+                    JobCompensation.currency != f.salary_currency,
+                    JobCompensation.usd_annual_max >= Decimal(f.salary_min) / rate.rate,
+                ),
+            )
+        q = q.where(exists().where(JobCompensation.job_id == Job.id, pay))
+    return q
 
 
 # ---------------------------------------------------------------- helpers

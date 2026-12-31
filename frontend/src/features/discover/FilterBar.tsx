@@ -6,11 +6,25 @@ import { Kbd } from "@/components/ui/kbd";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/menu";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
-import { useSources } from "@/lib/queries";
+import { useJobOptions, useSources, type FilterOption } from "@/lib/queries";
 import type { JobCounts, RemoteType } from "@/lib/types";
 import { LOCATION_GROUPS, sourceLabel } from "@/lib/vocab";
-import { MultiFilter, SingleFilter } from "./FilterChip";
-import { activeFilterCount, clearFilters, MIN_OPTIONS, POSTED_OPTIONS, QUICK_VIEWS, type DiscoverState, type QuickView, type Sort } from "./filters";
+import { ExperienceFilter, MultiFilter, PayFilter, SingleFilter, TitleFilter } from "./FilterChip";
+import {
+  activeFilterCount,
+  APPLICATION_OPTIONS,
+  clearFilters,
+  ELIGIBILITY_OPTIONS,
+  LEVEL_OPTIONS,
+  MIN_OPTIONS,
+  POSTED_OPTIONS,
+  QUICK_VIEWS,
+  TIER_OPTIONS,
+  type DiscoverState,
+  type QuickView,
+  type Sort,
+} from "./filters";
+import { SavedViews } from "./SavedViews";
 
 const MODE_OPTIONS: { value: RemoteType; label: string }[] = [
   { value: "remote", label: "Remote" },
@@ -53,8 +67,8 @@ function SearchInput({ value, onChange }: { value: string; onChange: (v: string)
         maxLength={100}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && (e.currentTarget.blur(), setText(""), onChange(""))}
-        placeholder="Filter by title or company"
-        aria-label="Filter by title or company"
+        placeholder="Search titles, companies, text"
+        aria-label="Search titles, companies, text"
         className="h-7 w-full rounded-sm border border-border bg-surface-1 pr-8 pl-8 text-sm text-fg placeholder:text-faint focus:border-accent focus:outline-none"
       />
       {!text && <Kbd className="absolute top-1/2 right-1.5 -translate-y-1/2">/</Kbd>}
@@ -62,12 +76,15 @@ function SearchInput({ value, onChange }: { value: string; onChange: (v: string)
   );
 }
 
-function Filters({ state, onChange }: { state: DiscoverState; onChange: (s: DiscoverState) => void }) {
-  const sources = useSources();
-  const sourceOptions = (sources.data ?? []).filter((s) => s.enabled).map((s) => ({ value: s.key, label: s.display_name || sourceLabel(s.key) }));
-  if (!sourceOptions.some((s) => s.value === "manual")) sourceOptions.push({ value: "manual", label: sourceLabel("manual") });
+type Set = (s: DiscoverState) => void;
+
+/** The filters people reach for first, always on screen. */
+function MainFilters({ state, onChange }: { state: DiscoverState; onChange: Set }) {
   return (
     <>
+      <TitleFilter state={state} onChange={onChange} />
+      <ExperienceFilter state={state} onChange={onChange} />
+      <SingleFilter label="Match" options={MIN_OPTIONS} value={state.min} onChange={(min) => onChange({ ...state, min })} />
       <MultiFilter label="Work mode" options={MODE_OPTIONS} selected={state.modes} onChange={(modes) => onChange({ ...state, modes })} />
       <MultiFilter
         label="Location fit"
@@ -75,12 +92,52 @@ function Filters({ state, onChange }: { state: DiscoverState; onChange: (s: Disc
         selected={state.locations}
         onChange={(locations) => onChange({ ...state, locations })}
       />
+      <PayFilter state={state} onChange={onChange} />
       <SingleFilter label="Posted" options={POSTED_OPTIONS} value={state.posted} onChange={(posted) => onChange({ ...state, posted })} />
-      <SingleFilter label="Match" options={MIN_OPTIONS} value={state.min} onChange={(min) => onChange({ ...state, min })} />
-      {sourceOptions.length > 0 && (
-        <MultiFilter label="Source" options={sourceOptions} selected={state.sources} onChange={(src) => onChange({ ...state, sources: src })} />
-      )}
     </>
+  );
+}
+
+const withCount = (options: FilterOption[] | undefined) => (options ?? []).map((o) => ({ value: o.value, label: o.label, meta: String(o.count) }));
+
+const MORE = ["countries", "cities", "skills", "tiers", "industries", "levels", "types", "eligibility", "statuses", "sources"] as const;
+type MoreKey = (typeof MORE)[number];
+
+function useMoreFilters(): { key: MoreKey; label: string; group: string; options: { value: string; label: string; meta?: string }[] }[] {
+  const options = useJobOptions().data;
+  const sources = useSources();
+  const sourceOptions = (sources.data ?? []).filter((s) => s.enabled).map((s) => ({ value: s.key, label: s.display_name || sourceLabel(s.key) }));
+  if (!sourceOptions.some((s) => s.value === "manual")) sourceOptions.push({ value: "manual", label: sourceLabel("manual") });
+  return [
+    { key: "countries", label: "Country", group: "Place", options: withCount(options?.country) },
+    { key: "cities", label: "City", group: "Place", options: withCount(options?.city) },
+    { key: "skills", label: "Skill", group: "Role", options: withCount(options?.skill) },
+    { key: "levels", label: "Level", group: "Role", options: LEVEL_OPTIONS },
+    { key: "types", label: "Employment type", group: "Role", options: withCount(options?.employment_type).map((o) => ({ ...o, label: o.label.replace(/[_-]/g, " ") })) },
+    { key: "tiers", label: "Company size", group: "Company", options: TIER_OPTIONS },
+    { key: "industries", label: "Industry", group: "Company", options: withCount(options?.industry) },
+    { key: "eligibility", label: "Can you apply", group: "Your status", options: ELIGIBILITY_OPTIONS },
+    { key: "statuses", label: "Application", group: "Your status", options: APPLICATION_OPTIONS },
+    { key: "sources", label: "Source", group: "Where it was found", options: sourceOptions },
+  ];
+}
+
+function MoreFilters({ state, onChange, only }: { state: DiscoverState; onChange: Set; only?: MoreKey[] }) {
+  const all = useMoreFilters();
+  const one = (f: (typeof all)[number]) => (
+    <MultiFilter key={f.key} label={f.label} options={f.options} selected={state[f.key]} onChange={(v) => onChange({ ...state, [f.key]: v })} />
+  );
+  if (only) return <>{all.filter((f) => only.includes(f.key)).map(one)}</>;
+  const groups = [...new Set(all.map((f) => f.group))];
+  return (
+    <div className="space-y-5">
+      {groups.map((g) => (
+        <section key={g}>
+          <p className="mb-2 eyebrow">{g}</p>
+          <div className="flex flex-wrap gap-2">{all.filter((f) => f.group === g).map(one)}</div>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -90,15 +147,18 @@ export function FilterBar({
   counts,
   resultCount,
   loading,
+  onOpenView,
 }: {
   state: DiscoverState;
   onChange: (s: DiscoverState) => void;
   counts: JobCounts | undefined;
   resultCount: number | undefined;
   loading: boolean;
+  onOpenView: (s: DiscoverState) => void;
 }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const active = activeFilterCount(state);
+  const moreSet = MORE.filter((k) => state[k].length > 0);
   const countFor = (v: QuickView) => (counts ? counts[v] : undefined);
   return (
     <div className="shrink-0 border-b border-border bg-surface-1">
@@ -110,6 +170,7 @@ export function FilterBar({
           options={QUICK_VIEWS.map((v) => ({ value: v.value, label: v.label, count: countFor(v.value) }))}
         />
         <div className="ml-auto flex items-center gap-2">
+          <SavedViews state={state} onOpen={onOpenView} />
           <Menu>
             <MenuTrigger asChild>
               <Button variant="ghost" size="sm" icon={<ArrowDownWideNarrow />}>
@@ -128,25 +189,41 @@ export function FilterBar({
       <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
         <SearchInput value={state.q} onChange={(q) => onChange({ ...state, q })} />
         <div className="hidden flex-wrap items-center gap-2 md:flex">
-          <Filters state={state} onChange={onChange} />
+          <MainFilters state={state} onChange={onChange} />
+          {/* Every filter you set shows here, so nothing narrows the list out of sight. */}
+          <MoreFilters state={state} onChange={onChange} only={moreSet} />
+          <Button variant="ghost" size="sm" icon={<SlidersHorizontal />} onClick={() => setSheetOpen(true)}>
+            More filters
+          </Button>
         </div>
         <Button variant="secondary" size="sm" className="md:hidden" icon={<SlidersHorizontal />} onClick={() => setSheetOpen(true)}>
           Filters{active > 0 ? ` (${active})` : ""}
         </Button>
         <div className="ml-auto flex items-center gap-3 text-sm">
           <span className={cn("tabular text-faint", loading && "opacity-60")} aria-live="polite">
-            {resultCount === undefined ? "" : `${resultCount}${resultCount === 200 ? "+" : ""} job${resultCount === 1 ? "" : "s"}`}
+            {resultCount === undefined ? "" : `${resultCount.toLocaleString("en-IN")} job${resultCount === 1 ? "" : "s"}`}
           </span>
           {active > 0 && (
             <Button variant="link" size="sm" onClick={() => onChange(clearFilters(state))}>
-              Clear filters
+              Reset filters
             </Button>
           )}
         </div>
       </div>
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen} title="Filters" width={420}>
-        <div className="flex flex-wrap gap-2 p-5">
-          <Filters state={state} onChange={onChange} />
+        <div className="space-y-5 p-5">
+          <section className="md:hidden">
+            <p className="mb-2 eyebrow">Main filters</p>
+            <div className="flex flex-wrap gap-2">
+              <MainFilters state={state} onChange={onChange} />
+            </div>
+          </section>
+          <MoreFilters state={state} onChange={onChange} />
+          {active > 0 && (
+            <Button variant="secondary" size="sm" onClick={() => onChange(clearFilters(state))}>
+              Reset filters
+            </Button>
+          )}
         </div>
       </Sheet>
     </div>

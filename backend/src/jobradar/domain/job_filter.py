@@ -37,7 +37,16 @@ GROUP_BY = ("none", "country", "city", "remote", "salary_band", "employer", "sen
 SALARY_BANDS = ("<50k", "50-100k", "100-150k", "150-200k", "200-300k", "300k+",
                 "not_disclosed", "not_comparable")  # fmt: skip
 
+ELIGIBILITY = ("eligible", "uncertain", "rejected")
+COMPANY_TIERS = ("1", "2", "3", "unknown")
+LOCATION_FIT = ("remote_india", "noida", "ncr", "india", "abroad", "unknown")
+APPLICATION_STATUSES = (
+    "untracked", "new", "shortlisted", "applied", "assessment", "interview", "offer", "rejected",
+    "skipped", "withdrawn", "closed", "follow_up_due", "no_response",
+)  # fmt: skip
+
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_]{0,79}$")
 
 
@@ -73,6 +82,20 @@ class JobFilter:
     verified_within_days: int | None = None
     lifecycle: tuple[str, ...] = ()
     include_dismissed: bool = False
+    # JR-P2-02 / JR-P2-04
+    title: tuple[str, ...] = ()  # designations; similar titles count unless title_exact
+    title_exact: bool = False
+    experience_min: int | None = None  # the years you offer; overlaps what the job asks
+    experience_max: int | None = None
+    experience_stated: bool = False  # leave out jobs that state no experience
+    score_min: int | None = None
+    eligibility: tuple[str, ...] = ()
+    application_status: tuple[str, ...] = ()
+    company_tier: tuple[str, ...] = ()
+    location_fit: tuple[str, ...] = ()
+    source: tuple[str, ...] = ()
+    salary_min: int | None = None  # per year, in salary_currency
+    salary_currency: str | None = None
     extra: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     def to_json(self) -> dict[str, Any]:
@@ -82,7 +105,7 @@ class JobFilter:
             if f.name == "extra":
                 continue
             value = getattr(self, f.name)
-            if value in (None, (), False):
+            if value is None or value is False or value == ():  # 0 is a real value
                 continue
             if isinstance(value, tuple):
                 out[f.name] = list(value)
@@ -112,6 +135,12 @@ _LISTS: dict[str, tuple[tuple[str, ...] | None, int]] = {
     "skill": (None, 10),
     "band": (BANDS, 4),
     "lifecycle": (LIFECYCLE, 4),
+    "title": (None, 5),
+    "eligibility": (ELIGIBILITY, 3),
+    "application_status": (APPLICATION_STATUSES, 13),
+    "company_tier": (COMPANY_TIERS, 4),
+    "location_fit": (LOCATION_FIT, 6),
+    "source": (None, 50),
 }
 _INTS: dict[str, tuple[int, int]] = {
     "salary_usd_min": (0, 10_000_000),
@@ -119,7 +148,12 @@ _INTS: dict[str, tuple[int, int]] = {
     "relevance_min": (0, 100),
     "posted_within_days": (1, 365),
     "verified_within_days": (1, 90),
+    "experience_min": (0, 50),
+    "experience_max": (0, 50),
+    "score_min": (0, 100),
+    "salary_min": (0, 2_000_000_000),
 }
+_FLAGS = ("include_dismissed", "title_exact", "experience_stated")
 
 
 def _values(raw: Any) -> list[str]:
@@ -164,9 +198,13 @@ def parse(params: Mapping[str, Any], *, ignore: Iterable[str] = ()) -> JobFilter
             except ValueError:
                 problems[name] = "use employer ids"
                 continue
-        elif name == "skill":
+        elif name in ("skill", "source"):
             if any(not _SLUG.match(i) for i in items):
-                problems[name] = "use skill slugs such as spring_boot"
+                problems[name] = (
+                    "use skill slugs such as spring_boot"
+                    if name == "skill"
+                    else "use source keys such as greenhouse"
+                )
                 continue
         elif allowed is not None:
             bad = [i for i in items if i not in allowed]
@@ -217,13 +255,27 @@ def parse(params: Mapping[str, Any], *, ignore: Iterable[str] = ()) -> JobFilter
             problems["first_seen_after"] = "an RFC 3339 time such as 2026-12-01T00:00:00Z"
         else:
             values["first_seen_after"] = when if when.tzinfo else when.replace(tzinfo=UTC)
-    dismissed = params.get("include_dismissed")
-    if dismissed not in (None, "", []):
-        raw_flag = str(dismissed[-1] if isinstance(dismissed, list | tuple) else dismissed)
-        if raw_flag.lower() not in ("true", "false"):
-            problems["include_dismissed"] = "true or false"
+    for name in _FLAGS:
+        flag = params.get(name)
+        if flag in (None, "", []):
+            continue
+        raw_flag = str(flag[-1] if isinstance(flag, list | tuple) else flag).lower()
+        if raw_flag not in ("true", "false"):
+            problems[name] = "true or false"
         else:
-            values["include_dismissed"] = raw_flag.lower() == "true"
+            values[name] = raw_flag == "true"
+    currency = params.get("salary_currency")
+    if currency not in (None, "", []):
+        code = str(currency[-1] if isinstance(currency, list | tuple) else currency).upper()
+        if not _CURRENCY.match(code):
+            problems["salary_currency"] = "use a three-letter currency code"
+        else:
+            values["salary_currency"] = code
+    if values.get("salary_min") is not None and "salary_currency" not in values:
+        problems.setdefault("salary_currency", "say which currency salary_min is in")
+    years_min, years_max = values.get("experience_min"), values.get("experience_max")
+    if years_min is not None and years_max is not None and years_min > years_max:
+        problems["experience_max"] = "must not be below experience_min"
     low_pay, high_pay = values.get("salary_usd_min"), values.get("salary_usd_max")
     if low_pay is not None and high_pay is not None and low_pay > high_pay:
         problems["salary_usd_max"] = "must not be below salary_usd_min"

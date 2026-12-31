@@ -6,6 +6,19 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section B, step 2 — Full filters, designation and experience search (31 Dec 2026)
+
+### Added
+- Search by designation. "Senior Java Engineer" also finds similar titles in the same kind of role at a close level; "Only these exact words" turns that off.
+- Search by years of experience. A job counts when its range overlaps yours. Jobs that don't state experience stay, unless you hide them.
+- Pay, country, city, skill, level, employment type, company size, industry, "can you apply", application status and source filters on the Jobs screen. Company size means size only, never quality.
+- Every filter that is on shows as a chip you can remove; "Reset filters" clears them all.
+- Saved views: name a set of filters and open it again. They are the same saved searches that can send alerts.
+- The Jobs list shows the real number of matching jobs and "Show more jobs" instead of stopping at 200.
+
+### Changed
+- A filter you set yourself wins over the quick view's own rule (for example "Applied" inside Top matches).
+
 ## Section B, step 1 — One match score everywhere (31 Dec 2026)
 
 ### Changed

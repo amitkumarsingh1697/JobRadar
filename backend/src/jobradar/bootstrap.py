@@ -330,8 +330,10 @@ def build_services(settings: Settings | None = None) -> Services:
     if self_hosted and settings.role_family_gate:
         runs.use_title_gate(matching.title_gate)  # shared SaaS ingestion is never gated
     search = SearchService(
-        sessions, max_saved=PERSONAL_SAVED_SEARCHES if self_hosted else BETA.limit("saved_searches")
-    )  # fmt: skip
+        sessions,
+        max_saved=PERSONAL_SAVED_SEARCHES if self_hosted else BETA.limit("saved_searches"),
+        match_source=settings.match_source,
+    )
     resumes = ResumeService(
         sessions,
         settings.data_dir,
