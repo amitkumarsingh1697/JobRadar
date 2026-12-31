@@ -230,6 +230,12 @@ CAPABILITIES: tuple[Capability, ...] = (
         telegram=("ai",),
     ),
     Capability(
+        "own_sources", "Add your own job sources and single jobs", Layer.OPERATIONS, PERSONAL,
+        api=("/v2/sources/check", "/v2/sources", "/v2/sources/feeds",
+             "/v2/sources/feeds/{feed_id}", "/v2/sources/jobs"),
+        telegram=("addsource", "feeds"),
+    ),
+    Capability(
         "gmail_sync", "Gmail sync of job emails", Layer.OPERATIONS, PERSONAL,
         api=("/integrations/gmail", "/integrations/gmail/sync", "/integrations/gmail/filters",
              "/emails", "/emails/{email_id}", "/emails/{email_id}/accept",

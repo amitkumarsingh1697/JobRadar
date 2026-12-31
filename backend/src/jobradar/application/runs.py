@@ -105,7 +105,13 @@ from jobradar.infrastructure.db.models import (
 from jobradar.infrastructure.db.scope import mine as owned_by_scope
 from jobradar.infrastructure.db.session import transaction
 from jobradar.infrastructure.net.safe_fetch import FetchError, HTTPStatusError, SafeFetcher
-from jobradar.infrastructure.sources.base import BoardRef, RawPayload, SourceAdapter, SourceKind
+from jobradar.infrastructure.sources.base import (
+    BoardRef,
+    MaybeIdle,
+    RawPayload,
+    SourceAdapter,
+    SourceKind,
+)
 from jobradar.observability.logging import redact
 
 STAGES: tuple[tuple[str, str | None], ...] = (
@@ -361,6 +367,8 @@ class RunService:
                         "skipped",
                         f"not permitted: {verdict.reason}",
                     )
+                elif isinstance(adapter, MaybeIdle) and (reason := adapter.idle()):
+                    outcome.status, outcome.skip_reason = "skipped", reason
                 elif adapter.kind == SourceKind.ATS and not boards.get(key) and not fixture_loader:
                     outcome.status = "skipped"
                     outcome.skip_reason = "no verified company boards in the catalog"

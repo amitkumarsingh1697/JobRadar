@@ -297,6 +297,9 @@ uv run jobradar discover run | list | show <id> | approve <id> --as priority | r
 uv run jobradar prefs show | set freshness.flag_days 21 | history | export
 uv run jobradar profile import <file> | approve <revision> | show
 
+# Your own sources
+uv run jobradar feeds check <link> | add <link> [--company "Acme"] | list | pause|resume|remove <id>
+
 # Materials
 uv run jobradar materials llm                    # is the AI in use reachable?
 uv run jobradar ai status | use local|claude|openai|gemini|kimi|custom   # keys: web, Settings > AI

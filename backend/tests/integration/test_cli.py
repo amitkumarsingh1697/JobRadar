@@ -309,3 +309,12 @@ def test_ai_status_and_switch(cli: None) -> None:  # JR-P2-05
     refused = runner.invoke(app, ["ai", "use", "claude"])
     assert refused.exit_code == 2 and "Add a key" in refused.output
     assert "In use:" in invoke("ai", "use", "local")
+
+
+def test_own_feeds(cli: None) -> None:  # JR-P2-08
+    assert "manual: linkedin.com" in invoke("feeds", "check", "https://www.linkedin.com/jobs")
+    refused = runner.invoke(app, ["feeds", "add", "https://www.naukri.com/x"])
+    assert refused.exit_code == 2 and "alert emails" in refused.output
+    assert invoke("feeds", "list").strip() == ""
+    gone = runner.invoke(app, ["feeds", "remove", "00000000-0000-0000-0000-000000000001"])
+    assert gone.exit_code == 2 and "not_found" in gone.output

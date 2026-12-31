@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -17,6 +18,7 @@ from jobradar.bootstrap import Services
 from jobradar.infrastructure.crypto import init_data_key
 from jobradar.infrastructure.db.models import AuditEvent
 from jobradar.interfaces.api.app import create_app
+from tests.integration.helpers import fake_fetcher_factory
 from tests.integration.test_api import (  # noqa: F401
     _SAAS,
     ORIGIN,
@@ -26,6 +28,7 @@ from tests.integration.test_api import (  # noqa: F401
     svc,
 )
 from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
+from tests.unit.test_feeds import item, rss
 
 pytestmark = pytest.mark.integration
 API = "/api/v1"
@@ -586,3 +589,45 @@ def test_ai_provider_settings(owner: TestClient, app_svc: Services) -> None:  # 
     assert owner.delete(f"{v2}/providers/claude", headers=h).status_code == 200
     assert owner.delete(f"{v2}/providers/claude", headers=h).status_code == 404
     assert owner.get(f"{v2}/providers/claude/models").status_code == 409
+
+
+@pytest.mark.skipif(_SAAS, reason="personal edition only")
+def test_own_sources_and_single_jobs(owner: TestClient, app_svc: Services) -> None:  # JR-P2-08
+    v2, h = "/api/v2/sources", _headers(owner)
+    pages = {
+        "feeds.example/f": rss(item("Java Engineer at Acme")),
+        "one.example/job": b'<title>Dev</title><script type="application/ld+json">'
+        b'{"@type":"JobPosting","title":"Dev","hiringOrganization":{"name":"Acme"},'
+        b'"description":"Java and Spring"}</script>',
+    }
+
+    def web(request: httpx.Request) -> httpx.Response:
+        body = pages.get(request.headers["host"] + request.url.path)
+        kind = {"content-type": "text/html"}
+        return httpx.Response(200 if body else 404, content=body or b"", headers=kind)
+
+    app_svc.own_sources._fetcher_factory = fake_fetcher_factory(web)
+    app_svc.intake._fetcher_factory = fake_fetcher_factory(web)
+    body = {"url": "https://feeds.example/f"}
+    assert owner.post(v2, json=body).status_code == 403  # CSRF
+    checked = owner.post(f"{v2}/check", json=body, headers=h).json()["check"]
+    assert (checked["level"], checked["jobs"]) == ("partly", 1)
+    assert owner.get(f"{v2}/feeds").json() == {"feeds": []}  # a check adds nothing
+    assert owner.post(v2, json=body, headers=h).status_code == 201
+    assert owner.post(v2, json=body, headers=h).status_code == 409
+    refused = owner.post(v2, json={"url": "https://www.linkedin.com/jobs"}, headers=h)
+    assert refused.status_code == 422 and "alert emails" in refused.text
+    inside = owner.post(f"{v2}/check", json={"url": "http://127.0.0.1:8765/"}, headers=h)
+    assert inside.status_code == 422
+    (feed,) = owner.get(f"{v2}/feeds").json()["feeds"]
+    path = f"{v2}/feeds/{feed['id']}"
+    assert owner.patch(path, json={"paused": True}, headers=h).json()["feed"]["paused"] is True
+    assert owner.delete(path, headers=h).status_code == 200
+    assert owner.delete(path, headers=h).status_code == 404
+    # One job, by link and by text.
+    by_link = owner.post(f"{v2}/jobs", json={"url": "https://one.example/job"}, headers=h)
+    assert by_link.status_code == 201 and by_link.json()["job"]["is_new"] is True
+    text = {"title": "Lead", "company": "Globex", "text": "Java lead role in Pune"}
+    assert owner.post(f"{v2}/jobs", json=text, headers=h).status_code == 201
+    assert owner.post(f"{v2}/jobs", json={"text": "only text"}, headers=h).status_code == 422
+    assert owner.post(f"{v2}/jobs", json={}, headers=h).status_code == 422

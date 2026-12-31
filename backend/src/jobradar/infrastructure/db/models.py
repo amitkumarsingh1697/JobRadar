@@ -528,6 +528,25 @@ class CompanyBoard(Base):
     )
 
 
+class OwnFeed(Base):
+    """A public job feed the owner added (0036). Part of the installation, like
+    ``employer_source``: the jobs it brings are shared rows."""
+
+    __tablename__ = "own_feed"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(100))
+    url: Mapped[str] = mapped_column(Text)
+    url_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # How its items name the company, once known (domain/feeds.py); None: read each time.
+    style: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    company_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    last_checked_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_job_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+
+
 class PermissionReview(Base):
     """One permission decision for a provider or an employer source (compliance evidence)."""
 

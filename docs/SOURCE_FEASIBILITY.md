@@ -136,6 +136,9 @@ Snapshot: 2026-11-30. Every source below was checked against its own documentati
 
 Given today's evidence, the MVP's direct coverage is: Greenhouse + Ashby (+ Lever if the probe passes) for a curated company list, plus four remote boards (Himalayas, RemoteOK, Remotive, WWR), plus manual intake. Indian product companies on Greenhouse/Lever/Ashby are covered only if they are in the approved catalog. Large Indian employers on Workday, Naukri-only postings and LinkedIn-only postings are **not** covered until Gmail alerts (Phase 6). Expected weekly volume of tier-1 (remote USD, India allowed) Java lead roles is **unknown** and will be measured in Phase 1, not estimated here.
 
+## Sources the owner adds (JR-P2-08)
+A public RSS or Atom job feed the owner pastes is read when the site's robots.txt allows it, at most about once an hour. Careers pages are opened only to find a job board or feed they link to. Sites marked manual above stay manual: the check says so and points to alert emails or single jobs.
+
 ## Company discovery sources
 Company-discovery sources (hiring signals, ATS patterns and probes, official websites, Wikidata, Common Crawl, paid firmographics) have their own feasibility table in COMPANY_DISCOVERY.md §3.
 
