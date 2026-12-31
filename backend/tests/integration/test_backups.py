@@ -91,9 +91,11 @@ class BusyTools(PgTools):
             s.execute(text("INSERT INTO employer (id, name, normalized_name, status) VALUES "
                            "(gen_random_uuid(), :n, :n, 'approved')"), {"n": name})  # fmt: skip
 
-    def dump(self, target: Target, *, snapshot: str | None = None) -> bytes:
+    def dump(
+        self, target: Target, *, snapshot: str | None = None, without_rows: tuple[str, ...] = ()
+    ) -> bytes:
         self._add("just before")
-        data = super().dump(target, snapshot=snapshot)
+        data = super().dump(target, snapshot=snapshot, without_rows=without_rows)
         self._add("just after")
         return data
 
@@ -124,6 +126,33 @@ def test_a_backup_missing_rows_still_fails_and_names_the_table(
     result = svc.verify(CLI, made.name)
     assert not result.ok
     assert result.problems == ["row counts differ from the manifest (employer 1 instead of 5)"]
+
+
+def test_cached_source_pages_are_left_out_but_the_table_is_restored(
+    sessions: sessionmaker[Session], migrated: str, data_dir: Path
+) -> None:
+    pages = text("SELECT count(*) FROM raw_payload")
+    with sessions.begin() as s:
+        s.execute(text(
+            "INSERT INTO source_provider (key, display_name, enabled, feasibility, "
+            "adapter_version, capability, rate_policy, attribution_text, health, "
+            "consecutive_failures) VALUES ('pages_test', 'Pages', false, 'go', '1', '{}', '{}', "
+            "'', 'unknown', 0)"
+        ))  # fmt: skip
+        s.execute(text(
+            "INSERT INTO raw_payload (id, source_key, url, fetched_at, sha256, content_type, "
+            "body_gzip, size, expires_at) SELECT gen_random_uuid(), key, 'https://x.test', now(), "
+            "'abc', 'text/html', decode(repeat('ab', 10), 'hex'), 10, now() + interval '1 day' "
+            "FROM source_provider WHERE key = 'pages_test'"
+        ))  # fmt: skip
+    svc = make(sessions, migrated, data_dir)
+    made = svc.create(CLI)
+    assert svc.verify(CLI, made.name).ok
+    with sessions() as s:
+        assert s.scalar(pages) == 1  # the live cache is untouched
+    svc.restore(CLI, made.name)
+    with sessions() as s:
+        assert s.scalar(pages) == 0  # the table is there, empty
 
 
 def test_snapshot_names_are_checked() -> None:

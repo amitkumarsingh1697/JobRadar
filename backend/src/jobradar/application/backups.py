@@ -3,6 +3,7 @@
 A backup is one file, ``data/backups/jobradar-<UTC time>.jrbk``: a gzip'd tar holding a
 ``pg_dump -Fc`` of the database, the owner's own files (generated materials, the claim
 profile) and a manifest with row counts, all sealed with AES-256-GCM under the data key.
+Cached source pages (``raw_payload``) are left out: later searches fetch them again.
 The data key itself is never inside a backup: keep a private copy of
 ``data/secrets/data_key`` somewhere else, or the backups cannot be opened.
 
@@ -48,6 +49,9 @@ COUNT_TABLES = (  # "company" until 0014, "employer" after (ADR-V2-019); absent 
     "job", "company", "employer", "application", "application_event", "material", "schedule",
     "preference_revision", "profile_revision", "email_message", "run", "resume",
 )  # fmt: skip
+# Downloaded source pages: a 30-day cache nothing refers to, fetched again by later searches.
+# It was three quarters of a backup, which must stay under 2 GiB (the AES-GCM limit).
+CACHE_TABLES = ("raw_payload",)
 KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 4, 6
 
 
@@ -367,7 +371,7 @@ class BackupService:
             tables = _count(conn)
             value = conn.scalar(text("SELECT version_num FROM alembic_version"))
             try:  # the snapshot lives as long as this transaction
-                dump = self._tools.dump(target, snapshot=snapshot)
+                dump = self._tools.dump(target, snapshot=snapshot, without_rows=CACHE_TABLES)
             except PgToolError as exc:
                 raise BackupError(f"Database dump failed: {exc}") from None
         return dump, tables, str(value) if value is not None else None
