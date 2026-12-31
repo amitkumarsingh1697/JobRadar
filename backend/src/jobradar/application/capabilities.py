@@ -142,7 +142,9 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         "notifications", "Notification inbox and delivery settings", Layer.EVERYDAY, BOTH,
         api=("/notifications", "/notifications/{notification_id}/read",
-             "/notifications/read-all", "/preferences/notifications"),
+             "/notifications/read-all", "/preferences/notifications",
+             "/v2/round-up", "/v2/round-up/preview"),
+        telegram=("roundup",),
     ),
     Capability(
         "account", "Your account, profile and signed-in devices", Layer.EVERYDAY, BOTH,

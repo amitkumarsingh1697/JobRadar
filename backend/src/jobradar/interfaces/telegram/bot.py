@@ -198,7 +198,10 @@ class TelegramBotRunner:
                 text, buttons = self.dispatcher.job_card(str(p["job_id"]))
                 api.send_message(chat_id, "New match\n" + text, buttons=buttons)
             else:
-                api.send_message(chat_id, str(p.get("text") or ""), buttons=p.get("buttons"))
+                api.send_message(
+                    chat_id, str(p.get("text") or ""), buttons=p.get("buttons"),
+                    entities=p.get("entities"),
+                )  # fmt: skip
         except TelegramError as exc:
             if exc.code == 429:
                 self.s.notifications.defer(note.id, exc.retry_after or 5)

@@ -13,9 +13,10 @@ Rules kept here, so every screen says the same thing:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "INR": "₹", "JPY": "¥", "AUD": "A$",
            "CAD": "C$", "SGD": "S$"}  # fmt: skip
@@ -48,6 +49,11 @@ class Pay:
     fx_rate: Decimal | None = None  # units of ``currency`` per 1 USD
     fx_as_of: date | None = None
     fx_source: str | None = None
+
+
+def pay_of(row: Any) -> Pay:
+    """The display facts of a stored ``job_compensation`` row."""
+    return Pay(**{f.name: getattr(row, f.name) for f in fields(Pay)})
 
 
 def _unit(currency: str | None) -> tuple[str, str]:

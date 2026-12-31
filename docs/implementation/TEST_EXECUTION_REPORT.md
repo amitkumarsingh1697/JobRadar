@@ -5,6 +5,14 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## Section B, step 4 (job round-up) — 31 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, tsc, eslint | Pass | |
+| pytest, changed areas (round-up, Telegram, official bot, inbox, digests, migrations, editions) | Pass | Run locally; the full suite in both editions is the pull request's CI run |
+| Browser: change, save and preview the round-up | Pass | Chromium, 1200 and 390 px wide |
+
 ## Section B, step 3 (search profiles, Worth a look, Gmail retry) — 31 Dec 2026
 
 | Test | Result | Notes |

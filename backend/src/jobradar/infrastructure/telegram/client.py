@@ -148,12 +148,14 @@ class BotApi:
         text: str,
         *,
         buttons: list[list[dict[str, str]]] | None = None,
+        entities: list[dict[str, Any]] | None = None,
     ) -> int:
         result = self.call(
             "sendMessage",
             {
                 "chat_id": chat_id,
                 "text": text[:MAX_TEXT],
+                "entities": entities or None,
                 "reply_markup": {"inline_keyboard": buttons} if buttons else None,
                 "link_preview_options": {"is_disabled": True},
             },

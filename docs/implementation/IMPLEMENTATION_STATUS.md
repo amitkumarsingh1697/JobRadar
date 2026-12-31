@@ -1347,3 +1347,13 @@ Amit approved the plan for Section B (JR-P2-01 … 08) and Section C (JR-P3-01) 
 | Decisions | A job without stated pay is never "worth a look". Eligibility stays one verdict for every search. A role focus limits the list, it does not only rank it |
 | Tests | `integration/test_search_profiles.py`, `unit/test_search_lens.py`, `integration/test_gmail.py`, `frontend/src/features/searches/search.test.ts` |
 | Remaining | Mac deploy with migration 0031 after a verified backup |
+
+## 72. Section B — step 4: The job round-up (31 Dec 2026; migration 0032)
+
+| | |
+|---|---|
+| Objective | JR-P2-06: one useful message every six hours instead of one per job, with no repeats |
+| Implemented | `application/round_up.py`, run by the existing hourly digest task after saved searches (their jobs are then already announced). Settings per person in `round_up_setting`; `notification_item.reason` tells an announcement from a reminder. Jobs come from `SearchService.listing(where=...)`, so score, eligibility and duplicates are the Jobs screen's own. GET/PATCH `/api/v2/round-up`, GET `/api/v2/round-up/preview`, `/roundup` on Telegram. Titles are links through Telegram text entities, so no markup is ever parsed |
+| Decisions | New means found in the last 3 days and never announced, nor another listing of the same title at the same company. The clock moves on even when nothing is sent. Reminders stop 14 days after the announcement. Nobody linked to Telegram gets it in the web inbox. On the shared online bot the message has links but no buttons yet |
+| Tests | `integration/test_round_up.py`, `integration/test_telegram.py` |
+| Remaining | Mac deploy with migration 0032 after a verified backup |

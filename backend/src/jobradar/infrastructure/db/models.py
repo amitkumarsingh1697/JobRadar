@@ -68,6 +68,7 @@ USER_OWNED: frozenset[str] = frozenset(
         "data_export",
         "notification_preference",
         "notification_item",
+        "round_up_setting",
         "job_eligibility_override",
         "preference_revision",
         "profile_revision",
@@ -1615,7 +1616,39 @@ class NotificationItem(Base):
     )
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(SmallInteger)
-    __table_args__ = (Index("ix_notification_item_user_id_job_id", "user_id", "job_id"),)
+    # Announced, or a one-time reminder of a job announced before (0032, JR-P2-06)
+    reason: Mapped[str] = mapped_column(String(10), default="new", server_default=text("'new'"))
+    __table_args__ = (
+        Index("ix_notification_item_user_id_job_id", "user_id", "job_id"),
+        CheckConstraint("reason IN ('new','reminder')", name="reason"),
+    )
+
+
+class RoundUpSetting(Base):
+    """How one person gets the regular round-up of matching jobs (0032, JR-P2-06). No row
+    means the defaults: on, every six hours, 70 or more, quiet from 22:00 to 08:00."""
+
+    __tablename__ = "round_up_setting"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)
+    every_hours: Mapped[int] = mapped_column(SmallInteger, server_default=text("6"), default=6)
+    min_score: Mapped[int] = mapped_column(SmallInteger, server_default=text("70"), default=70)
+    quiet_start: Mapped[time | None] = mapped_column(
+        Time, nullable=True, server_default=text("'22:00'")
+    )
+    quiet_end: Mapped[time | None] = mapped_column(
+        Time, nullable=True, server_default=text("'08:00'")
+    )
+    reminders: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)
+    last_run_at: Mapped[datetime | None] = _ts(nullable=True)
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("every_hours BETWEEN 1 AND 24", name="every"),
+        CheckConstraint("min_score BETWEEN 0 AND 100", name="min_score"),
+        CheckConstraint("(quiet_start IS NULL) = (quiet_end IS NULL)", name="quiet_pair"),
+    )
 
 
 class NotificationPreference(Base):

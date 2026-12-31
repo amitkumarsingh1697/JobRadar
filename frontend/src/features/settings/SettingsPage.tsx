@@ -1,6 +1,7 @@
 import { DeliverySettings } from "./Delivery";
 import { OfficialTelegramPanel } from "./OfficialTelegram";
 import { PlanSettings } from "./Plan";
+import { RoundUpSettings } from "./RoundUp";
 import { SavedSearches } from "./SavedSearches";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -184,7 +185,7 @@ function Notifications({ prefs }: { prefs: Prefs | undefined }) {
     <div className="space-y-5">
       <Panel title="Telegram alerts">
         <Rows>
-          <BoolPref prefs={prefs} path="alerts.enabled" label="Send job alerts" hint="New jobs above the threshold are sent to your linked Telegram after each search." />
+          <BoolPref prefs={prefs} path="alerts.enabled" label="Send job alerts" hint="The switch for all job messages, the round-up included. With the round-up off, new jobs above the threshold are sent after each search." />
           <NumberPref prefs={prefs} path="alerts.min_priority" label="Alert when match is at least" min={0} max={100} suffix="/ 100" />
           <NumberPref prefs={prefs} path="alerts.max_per_run" label="Most alerts per search" min={0} max={50} suffix="jobs" />
           <BoolPref prefs={prefs} path="alerts.run_summaries" label="Search summaries" hint="A short message when each search or company discovery finishes." />
@@ -309,6 +310,7 @@ export function SettingsPage() {
           <Matching prefs={p} />
         ) : current === "notifications" ? (
           <div className="space-y-5">
+            {caps.has("notifications") && <RoundUpSettings />}
             <Notifications prefs={p} />
             {caps.has("job_search") && <SavedSearches telegram={caps.has("own_telegram_bot")} />}
             {caps.has("notifications") && <DeliverySettings />}
