@@ -1,7 +1,7 @@
 import { keepPreviousData, QueryClient, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, ApiError, type Query, v2 } from "./api";
 import { DEFAULT_BRAND, offered } from "./capabilities";
-import type { Account, AiNotice, ConsentState, Application, DataExport, DeliverySetting, DeviceSession, InboxItem, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, JobDetailV2, JobPostings, Material, Me, Run, SavedSearch, Schedule, Source, Task } from "./types";
+import type { Account, AiNotice, ConsentState, Application, DataExport, DeliverySetting, RoundUpSetting, DeviceSession, InboxItem, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, JobDetailV2, JobPostings, Material, Me, Run, SavedSearch, Schedule, Source, Task } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,6 +21,7 @@ export const keys = {
   exports: ["exports"] as const,
   inbox: ["inbox"] as const,
   delivery: ["delivery"] as const,
+  roundUp: ["roundUp"] as const,
   consents: ["consents"] as const,
   brand: ["brand"] as const,
   jobs: (q: Query) => ["jobs", q] as const,
@@ -242,6 +243,9 @@ export const useInbox = () =>
 
 export const useDeliverySettings = () =>
   useQuery({ queryKey: keys.delivery, queryFn: () => api.get<{ items: DeliverySetting[]; channels: string[] }>("/preferences/notifications") });
+
+export const useRoundUp = () =>
+  useQuery({ queryKey: keys.roundUp, queryFn: () => v2.get<{ round_up: RoundUpSetting }>("/round-up").then((r) => r.round_up) });
 
 export const useExports = () =>
   useQuery({ queryKey: keys.exports, queryFn: () => api.get<{ items: DataExport[] }>("/me/exports").then((r) => r.items) });

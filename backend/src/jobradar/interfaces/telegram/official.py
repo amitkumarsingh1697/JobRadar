@@ -291,7 +291,10 @@ class OfficialDelivery:
                     card = self.search.detail(str(note.payload.get("job_id")))
                     api.send_message(chat_id, "New match\n" + job_line(card))
                 elif note.kind == "text":
-                    api.send_message(chat_id, str(note.payload.get("text") or "")[:4000])
+                    api.send_message(
+                        chat_id, str(note.payload.get("text") or "")[:4000],
+                        entities=note.payload.get("entities"),
+                    )  # fmt: skip
                 else:  # files go to the web app in SaaS
                     self.notifications.mark_failed(note.id, "not sent by the official bot",
                                                    final=True)  # fmt: skip

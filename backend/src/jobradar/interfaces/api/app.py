@@ -178,6 +178,15 @@ class DeliverySettingsIn(_Body):
     items: list[DeliverySettingIn] = Field(min_length=1, max_length=20)
 
 
+class RoundUpIn(_Body):
+    enabled: bool | None = None
+    every_hours: int | None = Field(default=None, ge=1, le=24)
+    min_score: int | None = Field(default=None, ge=0, le=100)
+    quiet_start: dt_time | None = None
+    quiet_end: dt_time | None = None
+    reminders: bool | None = None
+
+
 class ConsentIn(_Body):
     kind: str = Field(max_length=30)
     granted: bool
@@ -1105,6 +1114,22 @@ def create_app(services: Services) -> FastAPI:
         cursor: Annotated[str | None, Query(max_length=200)] = None,
     ) -> dict[str, Any]:
         return _page(search.saved_jobs(limit=limit, cursor=cursor))
+
+    @app.get(f"{API2}/round-up")
+    def round_up(session: Owner) -> dict[str, Any]:
+        return {"round_up": jsonable_encoder(services.round_up.settings())}
+
+    @app.patch(f"{API2}/round-up")
+    def update_round_up(body: RoundUpIn, session: Owner) -> dict[str, Any]:
+        sent = body.model_dump(exclude_unset=True)
+        changes = {k: v for k, v in sent.items() if v is not None or k.startswith("quiet_")}
+        return {"round_up": jsonable_encoder(services.round_up.update(changes))}
+
+    @app.get(f"{API2}/round-up/preview")
+    def round_up_preview(session: Owner) -> dict[str, Any]:
+        """What the next round-up would say now. Sends nothing."""
+        found = services.round_up.preview()
+        return {"text": found.text if found else None}
 
     @app.get(f"{API2}/saved-searches")
     def list_saved_searches(session: Owner) -> dict[str, Any]:

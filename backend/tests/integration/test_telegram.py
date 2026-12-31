@@ -86,8 +86,11 @@ class FakeBot:
         self._check("getUpdates")
         return self.updates.pop(0) if self.updates else []
 
-    def send_message(self, chat_id: int, text: str, *, buttons: Any = None) -> int:
+    def send_message(
+        self, chat_id: int, text: str, *, buttons: Any = None, entities: Any = None
+    ) -> int:
         self.calls.append(("sendMessage", (chat_id, text, buttons)))
+        self.entities = entities or getattr(self, "entities", None)
         self._check("sendMessage")
         return len(self.calls)
 
@@ -488,6 +491,21 @@ def test_preferences_from_telegram_hide_salary(svc: Services) -> None:
     assert "Unknown preference" in _texts(d.handle(_msg("/prefs set nope.x 1")))
 
 
+def test_round_up_from_telegram(svc: Services) -> None:  # JR-P2-06
+    _link(svc)
+    d = Dispatcher(svc)
+    assert "every 6 hours, matches of 70 or more, quiet 22:00 to 08:00" in _texts(
+        d.handle(_msg("/roundup"))
+    )
+    assert "every 12 hours" in _texts(d.handle(_msg("/roundup every 12")))
+    assert "80 or more" in _texts(d.handle(_msg("/roundup min 80")))
+    assert "reminders off" in _texts(d.handle(_msg("/roundup reminders off")))
+    assert "Usage" in _texts(d.handle(_msg("/roundup every never")))
+    assert "Nothing new" in _texts(d.handle(_msg("/roundup now")))
+    assert "off" in _texts(d.handle(_msg("/roundup off")))
+    assert not svc.round_up.settings().enabled
+
+
 def test_companies_from_telegram(svc: Services) -> None:
     from jobradar.application.company_registry import company_for
     from jobradar.infrastructure.db.session import transaction
@@ -588,6 +606,8 @@ def test_run_summary_and_alerts_are_queued_once(
     pending = notes.pending()
     assert [p.kind for p in pending] == ["text", "job_alert", "job_alert"]
     assert "New matches scoring 70 or more: 2" in pending[0].payload["text"]
+    notes.use_round_up(lambda: True)  # they wait for the round-up instead
+    assert notes.run_finished(_run_view().id) == 1
 
 
 def test_alerts_respect_preferences(svc: Services, sessions: sessionmaker[Session]) -> None:
@@ -658,6 +678,15 @@ def test_loop_connects_answers_and_sends_the_outbox(svc: Services, bots: Bots) -
     runner.step()
     assert ("getUpdates", 8) in bot.calls  # offset moved past the last update
     assert bot.sent().count("Queued hello") == 1  # delivered exactly once
+
+
+def test_loop_sends_links_in_the_round_up(svc: Services, bots: Bots) -> None:
+    _link(svc)
+    links = [{"type": "text_link", "offset": 0, "length": 4, "url": "https://jobs.example.test"}]
+    svc.notifications.enqueue("text", "roundup:1", {"text": "Java", "entities": links})
+    runner = _runner(svc, bots)
+    assert runner.step() is True
+    assert bots.made[-1].entities == links
 
 
 def test_loop_sends_documents_and_job_alerts(svc: Services, bots: Bots) -> None:

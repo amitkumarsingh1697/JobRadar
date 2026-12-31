@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import json
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -181,16 +182,18 @@ class SearchService:
         limit: int = 50,
         cursor: str | None = None,
         lens: Lens | None = None,
+        where: Sequence[ColumnElement[bool]] = (),
     ) -> Listing:
         """The Jobs screen's list (JR-P2-04): every filter on the server, best match or
         newest first, in the same shape and with the same score as every other list,
-        unless ``lens`` (a saved search's focus and weights) scores them its own way."""
+        unless ``lens`` (a saved search's focus and weights) scores them its own way.
+        ``where`` adds conditions of the caller's own (the round-up's)."""
         if sort not in ("score", "recent"):
             raise ValidationFailedError("sort must be 'score' or 'recent'")
         limit = max(1, min(limit, MAX_LISTING))
         offset = _uncursor(cursor)
         with self._sessions() as session:
-            matching = self._query(session, f, lens=lens)[0].cte("matching")
+            matching = self._query(session, f, lens=lens)[0].where(*where).cte("matching")
             total = session.scalar(select(func.count()).select_from(matching)) or 0
             elig, decided_by, salary = _effective(session, self._new_match)
             score, band = self._score(lens)
@@ -576,21 +579,7 @@ class SearchService:
                 raise NotFoundError("No such job.")
             card = _cards(session, [jid])[0]
             pay = [
-                salary_display.describe(
-                    salary_display.Pay(
-                        component=c.component,
-                        amount_min=c.amount_min,
-                        amount_max=c.amount_max,
-                        currency=c.currency,
-                        period=c.period,
-                        disclosure_type=c.disclosure_type,
-                        usd_annual_min=c.usd_annual_min,
-                        usd_annual_max=c.usd_annual_max,
-                        fx_rate=c.fx_rate,
-                        fx_as_of=c.fx_as_of,
-                        fx_source=c.fx_source,
-                    )
-                )
+                salary_display.describe(salary_display.pay_of(c))
                 for c in session.scalars(
                     select(JobCompensation)
                     .where(JobCompensation.job_id == jid)

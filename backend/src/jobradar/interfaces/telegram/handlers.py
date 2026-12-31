@@ -88,6 +88,7 @@ COMMANDS: list[tuple[str, str]] = [
     ("emails", "Job emails: /emails [action|review|processed|interview|rejection|alert]"),
     ("email", "One email: /email <id> [yes|no|undo|done|kind <kind>|<status> <job id>]"),
     ("gmail", "Gmail status; /gmail sync to check now"),
+    ("roundup", "Job round-up; /roundup now, on, off, every 6, min 70"),
     ("unlink", "Unlink this Telegram account"),
     ("help", "All commands"),
 ]
@@ -290,6 +291,7 @@ class Dispatcher:
             "emails": self._emails,
             "email": self._email,
             "gmail": self._gmail,
+            "roundup": self._roundup,
             "unlink": self._unlink,
         }
 
@@ -918,6 +920,37 @@ class Dispatcher:
             f"{result.rows} ranked jobs",
         )  # fmt: skip
         ctx.say("Preparing the spreadsheet…")
+
+    def _roundup(self, ctx: _Ctx, args: str) -> None:
+        usage = "/roundup [now | on | off | every <hours> | min <score> | reminders on|off]"
+        word, _, rest = args.strip().lower().partition(" ")
+        service = self.s.round_up
+        if word == "now":
+            if service.send() is None:
+                ctx.say("Nothing new to tell you right now.")
+            return
+        if word in ("on", "off"):
+            service.update({"enabled": word == "on"})
+        elif word in ("every", "min"):
+            number = rest.split(" ", 1)[0].rstrip("h")
+            if not number.isdigit():
+                raise ValidationFailedError(f"Usage: {usage}")
+            service.update({"every_hours" if word == "every" else "min_score": int(number)})
+        elif word == "reminders" and rest in ("on", "off"):
+            service.update({"reminders": rest == "on"})
+        elif word:
+            raise ValidationFailedError(f"Usage: {usage}")
+        s = service.settings()
+        quiet = (f", quiet {s.quiet_start:%H:%M} to {s.quiet_end:%H:%M}"
+                 if s.quiet_start and s.quiet_end else "")  # fmt: skip
+        ctx.say(
+            f"Job round-up: every {s.every_hours} hours, matches of {s.min_score} or more{quiet}, "
+            f"reminders {'on' if s.reminders else 'off'}."
+            if s.enabled
+            else "Job round-up is off. New matches come after each search instead."
+        )
+        if not word:
+            ctx.say(f"Change it: {usage}")
 
     def _unlink(self, ctx: _Ctx, args: str) -> None:
         self.s.telegram.unlink(ctx.actor)

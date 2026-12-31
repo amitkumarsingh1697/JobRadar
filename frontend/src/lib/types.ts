@@ -361,6 +361,16 @@ export interface InboxItem {
 
 export type NotifyKind = "instant_alert" | "daily_digest" | "weekly_digest" | "application_reminder" | "source_issue" | "account";
 
+export interface RoundUpSetting {
+  enabled: boolean;
+  every_hours: number;
+  min_score: number;
+  quiet_start: string | null;
+  quiet_end: string | null;
+  reminders: boolean;
+  last_run_at: string | null;
+}
+
 export interface DeliverySetting {
   channel: "telegram";
   kind: NotifyKind;

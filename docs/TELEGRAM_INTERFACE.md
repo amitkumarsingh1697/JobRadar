@@ -18,6 +18,7 @@ Telegram and the web UI are two equal interfaces to one product. Neither is a re
 | 1.2 | Schedules: create, modify, pause, resume, cancel | `/schedules` list with inline buttons; "every morning at 9 AM" → parsed to cron, echoed back, confirm | No |
 | 1.3 | View runs (active, completed, failed, scheduled) | `/runs` paginated; tap a run for its stage table and per-source counts | No |
 | 1.4 | Progress + completion/failure notifications | Outbox-driven messages; progress edits one message rather than spamming | No |
+| 1.6 | Job round-up: on, off, how often, lowest match, reminders, send now | `/roundup` | No |
 | 1.5 | Dashboard, stats, insights | `/dashboard`: text summary + a PNG chart rendered server-side (matplotlib) | No |
 | 2.1 | Search, filter, rank, shortlist | `/jobs` with filter chips as inline buttons; natural language ("Java Lead roles from the last 24 hours") | No |
 | 2.2 | Full job details | `/job <id>`: header card, then description sections split at paragraph boundaries into ≤ 3,500-character messages | No |

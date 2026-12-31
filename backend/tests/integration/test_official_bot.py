@@ -58,7 +58,9 @@ class FakeBot:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
-    def send_message(self, chat_id: int, text: str, *, buttons: Any = None) -> int:
+    def send_message(
+        self, chat_id: int, text: str, *, buttons: Any = None, entities: Any = None
+    ) -> int:
         self.calls.append(("send", {"chat_id": chat_id, "text": text, "buttons": buttons}))
         return len(self.calls)
 
@@ -377,7 +379,7 @@ def test_alerts_and_commands_reach_only_the_linked_chat(
     with user_scope(asha):
         official.notifications.enqueue("text", "t2", {"text": "Again"})
 
-    def blocked(chat_id: int, text: str, *, buttons: Any = None) -> int:
+    def blocked(chat_id: int, text: str, **_: Any) -> int:
         raise TelegramError(403, "Forbidden: bot was blocked by the user")
 
     bot.send_message = blocked  # type: ignore[method-assign]

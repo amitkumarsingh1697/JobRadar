@@ -56,6 +56,7 @@ from jobradar.application.resumes import PERSONAL_LIMITS, SAAS_LIMITS, ResumeSer
 from jobradar.application.retention import RetentionService
 from jobradar.application.review import ReviewService
 from jobradar.application.roles import RoleService
+from jobradar.application.round_up import RoundUpService
 from jobradar.application.runs import RunService
 from jobradar.application.schedules import ScheduleService
 from jobradar.application.search import SearchService
@@ -113,6 +114,7 @@ class Services:
     shadow: ShadowService
     worker: Worker  # started only by the server process (`jobradar api`)
     telegram: TelegramService
+    round_up: RoundUpService
     telegram_links: TelegramLinkService  # SaaS: the official bot's account links
     official_bot: Callable[[], BotApi] | None  # SaaS: a client for the official bot, if set
     notifications: NotificationService
@@ -342,6 +344,20 @@ def build_services(settings: Settings | None = None) -> Services:
     )
     account_data = AccountDataService(sessions, settings.data_dir, resumes)
     digests = DigestService(sessions, search, notifications)
+    round_up = RoundUpService(
+        sessions,
+        search,
+        notifications,
+        explain=matching.explain,
+        allowed=lambda: preferences.current().prefs.alerts.enabled,
+    )
+    notifications.use_round_up(lambda: round_up.settings().enabled)
+
+    def job_messages() -> dict[str, Any]:  # hourly; saved searches first, so theirs win
+        return {
+            **dataclasses.asdict(digests.run()),
+            "round_up": dataclasses.asdict(round_up.run()),
+        }
 
     def account_upkeep() -> dict[str, Any]:
         erased = [] if self_hosted else accounts.purge_due(account_data.purge_user)
@@ -394,9 +410,10 @@ def build_services(settings: Settings | None = None) -> Services:
             shadow=shadow,
             matching=matching,
             account_upkeep=account_upkeep,
-            digests=lambda: dataclasses.asdict(digests.run()),
+            digests=job_messages,
         ),
         telegram=telegram,
+        round_up=round_up,
         telegram_links=telegram_links,
         official_bot=official_bot,
         notifications=notifications,

@@ -6,6 +6,16 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section B, step 4 — The job round-up (31 Dec 2026)
+
+### Added
+- One Telegram message with your best new matches every six hours, never between 22:00 and 08:00, and only when there is something to say. Each job shows title (a link), company, place, match, pay, age and why it matches, with Apply, Save, Applied and Dismiss buttons.
+- Each job is announced once. Listings of the same title at one company count as one job. A job you haven't touched is brought up once more after three days if it is still open, at most three per message.
+- Settings → Notifications: hours between messages, lowest match, quiet times, reminders and a preview. In Telegram: `/roundup`, `/roundup now`, `/roundup every 12`, `/roundup min 80`, `/roundup off`.
+
+### Changed
+- While the round-up is on, a finished search no longer sends one message per job. Turn it off to get those back. "Send job alerts" off stops both.
+
 ## Section B, step 3 — Search profiles and "Worth a look" (31 Dec 2026)
 
 ### Added

@@ -67,7 +67,7 @@ INBOX_LIMIT = 100
 
 def category(kind: str, key: str) -> str:
     """The settings kind a queued message belongs to."""
-    if kind == "job_alert" or key.startswith("digest:instant:"):
+    if kind == "job_alert" or key.startswith(("digest:instant:", "roundup:")):
         return "instant_alert"
     if key.startswith("digest:daily:"):
         return "daily_digest"
@@ -83,9 +83,11 @@ def category(kind: str, key: str) -> str:
 def _category_clause(cat: str) -> ColumnElement[bool]:
     key = Notification.dedupe_key
     other = ~key.like("email:%") & ~key.like("reminder:%") & ~key.like("run:%")
-    other &= ~key.like("digest:%") & (Notification.kind != "job_alert")
+    other &= ~key.like("digest:%") & ~key.like("roundup:%") & (Notification.kind != "job_alert")
     return {
-        "instant_alert": (Notification.kind == "job_alert") | key.like("digest:instant:%"),
+        "instant_alert": (Notification.kind == "job_alert")
+        | key.like("digest:instant:%")
+        | key.like("roundup:%"),
         "daily_digest": key.like("digest:daily:%"),
         "weekly_digest": key.like("digest:weekly:%"),
         "application_reminder": key.like("email:%") | key.like("reminder:%"),
@@ -167,6 +169,11 @@ class NotificationService:
         self._exports = exports
         self._preferences = preferences
         self._now = clock
+        self._round_up: Callable[[], bool] = lambda: False
+
+    def use_round_up(self, active: Callable[[], bool]) -> None:
+        """While the round-up is on, new matches wait for it instead of one message each."""
+        self._round_up = active
 
     # --------------------------------------------------------------- producers
 
@@ -178,11 +185,13 @@ class NotificationService:
         *,
         channel: str = "telegram",
         job_ids: Sequence[uuid.UUID] = (),
+        reminded_ids: Sequence[uuid.UUID] = (),
     ) -> bool:
         """Queue one message. Returns False when this key was queued before.
 
         ``channel="web"`` puts it in the in-app inbox only. ``job_ids`` records which jobs
-        it carried (``notification_item``), so they are not announced again.
+        it carried (``notification_item``), so they are not announced again;
+        ``reminded_ids`` are jobs announced before that it reminded of.
         """
         now = self._now()
         with transaction(self._sessions) as session:
@@ -209,13 +218,16 @@ class NotificationService:
                 .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])
                 .returning(Notification.id)
             )
-            if created is not None and job_ids and uid is not None:
-                known = set(session.scalars(select(Job.id).where(Job.id.in_(list(job_ids)))))
+            carried = [*((j, "new") for j in job_ids), *((j, "reminder") for j in reminded_ids)]
+            if created is not None and carried and uid is not None:
+                ids = [j for j, _ in carried]
+                known = set(session.scalars(select(Job.id).where(Job.id.in_(ids))))
                 rows = [
-                    {"notification_id": created, "job_id": j, "user_id": uid, "position": i}
-                    for i, j in enumerate(job_ids)
+                    {"notification_id": created, "job_id": j, "user_id": uid, "position": i,
+                     "reason": reason}
+                    for i, (j, reason) in enumerate(carried)
                     if j in known
-                ]
+                ]  # fmt: skip
                 if rows:
                     session.execute(
                         pg_insert(NotificationItem).values(rows).on_conflict_do_nothing()
@@ -280,7 +292,7 @@ class NotificationService:
             if failed:
                 lines.append("Sources with errors: " + ", ".join(failed[:8]))
             queued += self.text(f"run:{run_id}:summary", "\n".join(lines))
-        for r in fresh:
+        for r in () if self._round_up() else fresh:
             queued += self.enqueue("job_alert", f"alert:{r['job_id']}", {"job_id": r["job_id"]},
                                    job_ids=[uuid.UUID(str(r["job_id"]))])  # fmt: skip
         return queued
