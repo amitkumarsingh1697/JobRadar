@@ -6,6 +6,13 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Fix — "Backup restore test failed" alerts on good backups (31 Dec 2026)
+
+### Fixed
+- A backup taken while a search or mail sync was saving rows was reported as broken. The row counts were read after the database dump finished, so they included rows the dump did not hold. The dump, the counts and the schema revision now come from one database snapshot.
+- A real mismatch now names the table and both numbers in the alert.
+- Backups no longer include cached source pages (`raw_payload`, kept 30 days and fetched again by later searches). They made up most of a 1.4 GB backup that was growing towards the 2 GiB encryption limit, where backups would have stopped working.
+
 ## Section A complete (19 Dec 2026)
 
 ### Documentation

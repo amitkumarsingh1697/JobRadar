@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from sqlalchemy.engine import make_url
 
 _NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$")
+_SNAPSHOT = re.compile(r"^[0-9A-Fa-f]+(?:-[0-9A-Fa-f]+){1,3}$")  # pg_export_snapshot()
 
 
 class PgToolError(Exception):
@@ -131,10 +132,21 @@ class PgTools:
             raise PgToolError(tail.replace(env.get("PGPASSWORD", "\0") or "\0", "***"))
         return done.stdout
 
-    def dump(self, target: Target) -> bytes:
-        cmd, env = self._command(
-            "pg_dump", target, ["-Fc", "--no-owner", "--no-privileges", "-d", target.database]
-        )
+    def dump(
+        self, target: Target, *, snapshot: str | None = None, without_rows: tuple[str, ...] = ()
+    ) -> bytes:
+        """A custom-format dump; with ``snapshot``, of exactly what that snapshot sees.
+        Tables in ``without_rows`` are dumped empty (structure only)."""
+        args = ["-Fc", "--no-owner", "--no-privileges", "-d", target.database]
+        if snapshot is not None:
+            if not _SNAPSHOT.match(snapshot):
+                raise PgToolError("bad snapshot name")
+            args = [f"--snapshot={snapshot}", *args]
+        for table in without_rows:
+            if not _NAME.match(table):
+                raise PgToolError("bad table name")
+            args = [f"--exclude-table-data=public.{table}", *args]
+        cmd, env = self._command("pg_dump", target, args)
         data = self._run(cmd, env)
         if not data.startswith(b"PGDMP"):
             raise PgToolError("pg_dump did not return a custom-format archive")

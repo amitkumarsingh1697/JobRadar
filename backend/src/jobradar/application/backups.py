@@ -3,6 +3,7 @@
 A backup is one file, ``data/backups/jobradar-<UTC time>.jrbk``: a gzip'd tar holding a
 ``pg_dump -Fc`` of the database, the owner's own files (generated materials, the claim
 profile) and a manifest with row counts, all sealed with AES-256-GCM under the data key.
+Cached source pages (``raw_payload``) are left out: later searches fetch them again.
 The data key itself is never inside a backup: keep a private copy of
 ``data/secrets/data_key`` somewhere else, or the backups cannot be opened.
 
@@ -48,6 +49,9 @@ COUNT_TABLES = (  # "company" until 0014, "employer" after (ADR-V2-019); absent 
     "job", "company", "employer", "application", "application_event", "material", "schedule",
     "preference_revision", "profile_revision", "email_message", "run", "resume",
 )  # fmt: skip
+# Downloaded source pages: a 30-day cache nothing refers to, fetched again by later searches.
+# It was three quarters of a backup, which must stay under 2 GiB (the AES-GCM limit).
+CACHE_TABLES = ("raw_payload",)
 KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 4, 6
 
 
@@ -107,16 +111,12 @@ class BackupService:
     def create(self, actor: Actor, *, prune: bool = True) -> BackupResult:
         key = self._key()
         target = self._target()
-        try:
-            dump = self._tools.dump(target)
-        except PgToolError as exc:
-            raise BackupError(f"Database dump failed: {exc}") from None
-        tables = self._counts()
+        dump, tables, revision = self._dump(target)
         files = self._files()
         manifest = {
             "format": 1,
             "created_at": self._now().isoformat(),
-            "revision": self._revision(),
+            "revision": revision,
             "tables": tables,
             "db_sha256": hashlib.sha256(dump).hexdigest(),
             "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
@@ -219,8 +219,7 @@ class BackupService:
                     probe.dispose()
                 if revision != manifest.get("revision"):
                     problems.append("schema revision differs from the manifest")
-                if tables != manifest.get("tables"):
-                    problems.append("row counts differ from the manifest")
+                problems += _count_problems(manifest.get("tables") or {}, tables)
         except Exception as exc:
             problems.append(f"restore test could not run: {type(exc).__name__}")
         finally:
@@ -359,10 +358,23 @@ class BackupService:
             return target
         return target.on_server(int(number) // 10000 if number else None)
 
-    def _revision(self) -> str | None:
+    def _dump(self, target: Target) -> tuple[bytes, dict[str, int], str | None]:
+        """Dump, row counts and schema revision, all of one moment.
+
+        Searches and mail syncs keep saving rows during a dump. Counting outside its
+        snapshot would record rows the dump does not hold, and the restore test would
+        then report a good backup as broken.
+        """
         with self._sessions() as session:
-            value = session.scalar(text("SELECT version_num FROM alembic_version"))
-        return str(value) if value is not None else None
+            conn = session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            snapshot = str(conn.scalar(text("SELECT pg_export_snapshot()")))
+            tables = _count(conn)
+            value = conn.scalar(text("SELECT version_num FROM alembic_version"))
+            try:  # the snapshot lives as long as this transaction
+                dump = self._tools.dump(target, snapshot=snapshot, without_rows=CACHE_TABLES)
+            except PgToolError as exc:
+                raise BackupError(f"Database dump failed: {exc}") from None
+        return dump, tables, str(value) if value is not None else None
 
 
 def _count(conn: Any) -> dict[str, int]:
@@ -372,6 +384,15 @@ def _count(conn: Any) -> dict[str, int]:
         if exists:
             out[table] = int(conn.scalar(text(f'SELECT count(*) FROM "{table}"')))  # noqa: S608
     return out
+
+
+def _count_problems(expected: dict[str, int], found: dict[str, int]) -> list[str]:
+    differ = [
+        f"{table} {found.get(table, 'missing')} instead of {expected.get(table, 'none')}"
+        for table in sorted(expected.keys() | found.keys())
+        if expected.get(table) != found.get(table)
+    ]
+    return [f"row counts differ from the manifest ({', '.join(differ)})"] if differ else []
 
 
 def _pack(dump: bytes, files: dict[str, bytes], manifest: dict[str, Any]) -> bytes:
