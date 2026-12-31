@@ -767,6 +767,19 @@ def test_apply_assist_from_telegram(svc: Services) -> None:
     assert "o application link" in _texts(d.handle(_msg(f"/assist {job[:8]}")))
     assert "No apply assist" in _texts(d.handle(_msg(f"/assist {job[:8]} stop")))
     assert "Usage" in _texts(d.handle(_msg("/assist")))
+    assert "no saved answers" in _texts(d.handle(_msg("/answers")))
+    svc.answers.save(CLI, topic="notice_period", answer="60 days")
+    assert "Notice period: 60 days" in _texts(d.handle(_msg("/answers")))
+
+    # After a window closed: "Not yet" changes nothing, "Yes" records it.
+    ref = uuid.UUID(job).hex
+    assert d.handle(_cb(f"sb:{ref}:n", cid="n1"))[0].text == "Okay, it stays as it is."
+    assert svc.tracker.get(job).applied_at is None
+    assert d.handle(_cb(f"sb:{ref}:y", cid="y1"))[0].text == "Marked as applied"
+    assert "reference GH-42" in _texts(d.handle(_msg(f"/submitted {job[:8]} GH-42")))
+    app = svc.tracker.get(job)
+    assert (app.status, app.applied_via, app.applied_reference) == ("applied", "form", "GH-42")
+    assert "no application link" in d.handle(_cb(f"ap:{ref}:{'0' * 16}", cid="a1"))[0].text
 
 
 # ----------------------------------------------- interim other postings (DEC-10.10)

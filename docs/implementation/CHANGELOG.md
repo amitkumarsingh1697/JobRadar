@@ -6,6 +6,17 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section C, part 1 — Saved answers, application review and tracking (31 Dec 2026)
+
+### Added
+- Saved answers under Profile: notice period, current and expected pay, relocation, permission to work and sponsorship (per country), total experience, how you heard about the job, and any question in its exact words. What your profile already says is offered to check and save; nothing is used before that.
+- A review page for every job under Application & resume. It shows each document, field and answer with where it comes from, and lists every question that stays blank and why. Greenhouse forms publish their questions, so those are shown before anything opens. You can change an answer for one job.
+- "Approve and open on my Mac" fills in exactly what you approved. If a document, answer or detail changes afterwards, it has to be approved again. On Telegram, `/assist` shows the same review with an Approve button.
+- When the form window closes, JobRadar asks whether you submitted it. Date, how, and confirmation number can be recorded and corrected (`/submitted` on Telegram), and the employer's confirmation email shows next to them.
+
+### Unchanged
+- JobRadar never presses Submit, never passes a CAPTCHA or sign-in, never answers personal questions or declarations, and never marks a job as applied because a form was opened or filled.
+
 ## Section B, step 4 — The job round-up (31 Dec 2026)
 
 ### Added

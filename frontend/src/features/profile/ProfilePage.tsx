@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError, errorMessage, upload } from "@/lib/api";
 import { shortDate } from "@/lib/format";
 import { useCapabilities } from "@/lib/queries";
+import { SavedAnswersPanel } from "./SavedAnswers";
 import { Completeness, CoverLetterPanel, ExpectedSalaryPanel, PersonalPanel, ProfessionalPanel, SearchPrefsPanel, useDetails } from "./DetailsPanels";
 import type { ApplyResult, CareerProfile, CareerSkill, HeaderField, ProfileLink, Resume } from "./types";
 
@@ -691,6 +692,7 @@ export function ProfilePage() {
       <h2 className="eyebrow pt-2">Job search</h2>
       <SearchPrefsPanel />
       <ExpectedSalaryPanel />
+      {caps.has("apply_assist") && <SavedAnswersPanel />}
       <h2 className="eyebrow pt-2">Application documents</h2>
       {caps.has("resumes") && <Resumes />}
       {d && <CoverLetterPanel key={`cl-${d.cover_letter_updated_at}`} details={d} />}

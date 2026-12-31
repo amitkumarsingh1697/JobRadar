@@ -8,6 +8,7 @@ the owner (Telegram) when the form is ready or when it needs them.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import shutil
 import threading
@@ -27,11 +28,13 @@ from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.profile_details import chosen_name
+from jobradar.domain.answers import Answer
 from jobradar.domain.apply_assist import (
     ACTIVE_STATUSES,
     AssistRefused,
     AssistStatus,
     Contact,
+    FieldFill,
     FillPlan,
     fill_plan,
     target_for,
@@ -115,6 +118,18 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+@dataclass(frozen=True, slots=True)
+class Approved:
+    """Exactly what the owner approved on the review page (JR-P3-01)."""
+
+    resume_id: str
+    cover_letter_id: str | None
+    answers: tuple[FieldFill, ...] = ()
+    if_asked: tuple[Answer, ...] = ()
+    left_blank: tuple[str, ...] = ()
+    job_countries: tuple[str, ...] = ()
+
+
 class ApplyAssistService:
     def __init__(
         self,
@@ -131,9 +146,19 @@ class ApplyAssistService:
         self._browser = browser
         self._notify = notify
         self._notify_file = notify_file
+        self._ask: Callable[[AssistView], object] | None = None
+        self._approved: Callable[[str], Approved] | None = None
         self._lock = threading.Lock()
         self._stops: dict[str, threading.Event] = {}
         self._threads: dict[str, threading.Thread] = {}
+
+    def ask_when_closed(self, ask: Callable[[AssistView], object]) -> None:
+        """Called when a form window closes, to ask whether the owner submitted it."""
+        self._ask = ask
+
+    def require_approval(self, approved: Callable[[str], Approved]) -> None:
+        """Open a form only with what the owner approved; ``approved`` raises otherwise."""
+        self._approved = approved
 
     # ------------------------------------------------------------ queries
 
@@ -224,6 +249,13 @@ class ApplyAssistService:
             raise ValidationFailedError(
                 "apply assist is off. Turn it on in Settings → Apply assist first."
             )
+        go = self._approved(job_id) if self._approved is not None else None
+        if go is not None:
+            if (resume_id or go.resume_id) != go.resume_id or (
+                cover_letter_id and cover_letter_id != go.cover_letter_id
+            ):
+                raise ValidationFailedError("that isn't the document you approved")
+            resume_id, cover_letter_id = go.resume_id, go.cover_letter_id
         with self._lock, transaction(self._sessions) as session:
             if self._threads:
                 raise ConflictError(
@@ -253,20 +285,7 @@ class ApplyAssistService:
                 if cover_letter_id
                 else None
             )
-            profile = session.scalar(
-                select(ProfileRevision)
-                .where(ProfileRevision.status == "approved")
-                .order_by(ProfileRevision.revision.desc())
-                .limit(1)
-            )
-            if profile is None:
-                raise ValidationFailedError("approve your profile first (Resume Studio)")
-            try:
-                contact = Contact.from_profile(
-                    _with_details(session, dict((profile.data or {}).get("contact") or {}))
-                )
-            except AssistRefused as exc:
-                raise ValidationFailedError(str(exc)) from exc
+            contact = contact_of(session)
             resume_path = self._file(session, resume)
             letter_path = self._file(session, letter) if letter is not None else None
             row = ApplyAssistRun(
@@ -306,6 +325,11 @@ class ApplyAssistService:
             plan = fill_plan(
                 target, contact, str(resume_copy), str(letter_copy) if letter_copy else None
             )
+            if go is not None:
+                plan = dataclasses.replace(
+                    plan, fields=plan.fields + go.answers, if_asked=go.if_asked,
+                    skipped=plan.skipped + go.left_blank, job_countries=go.job_countries,
+                )  # fmt: skip
             view = _view(session, row)
         stop = threading.Event()
         self._stops[assist_id] = stop
@@ -424,6 +448,8 @@ class ApplyAssistService:
             view = self._set(assist_id, **values)
             if view.status == AssistStatus.FAILED.value:
                 self._tell(view)
+            elif self._ask is not None:
+                self._ask(view)  # never assume: opening or filling is not applying
         except Exception as exc:  # the owner must hear about any failure
             log.warning("apply_assist.failed", assist=assist_id, error=redact(str(exc)))
             view = self._set(
@@ -540,9 +566,28 @@ def _view(session: Session, row: ApplyAssistRun) -> AssistView:
     )
 
 
+def contact_of(session: Session) -> Contact:
+    """The contact details a form gets, from the approved profile and the Profile page."""
+    profile = session.scalar(
+        select(ProfileRevision)
+        .where(ProfileRevision.status == "approved")
+        .order_by(ProfileRevision.revision.desc())
+        .limit(1)
+    )
+    if profile is None:
+        raise ValidationFailedError("approve your profile first (Resume Studio)")
+    try:
+        return Contact.from_profile(
+            _with_details(session, dict((profile.data or {}).get("contact") or {}))
+        )
+    except AssistRefused as exc:
+        raise ValidationFailedError(str(exc)) from exc
+
+
 def _with_details(session: Session, contact: dict[str, Any]) -> dict[str, Any]:
     """The profile file's contact block, with the name, phone and city edited on the
-    Profile page taking precedence (JR-P1-05). CTC and notice period are never used."""
+    Profile page taking precedence (JR-P1-05). CTC and notice period are never read here:
+    a form gets them only from an answer the owner saved (application/apply_prep.py)."""
     uid = scoped_user_id(session)
     if uid is None:
         return contact

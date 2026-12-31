@@ -11,7 +11,8 @@ What lives where, so nothing is entered twice:
 * Current designation and company are read from the current role in Experience.
 
 CTC and notice period are private: only the signed-in owner can read them through this
-service. They are never sent to an AI model and Apply Assist never fills them in. They
+service. They are never sent to an AI model, and Apply Assist never reads them:
+a form gets them only from an answer the owner saved and approved (JR-P3-01). They
 are not changes to the matching profile, so saving them does not bump the profile version
 or rescore jobs.
 """

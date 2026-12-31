@@ -5,8 +5,9 @@ Rules (spec §8 and rule 8), enforced here so every interface behaves the same:
 - Only company application forms on Greenhouse, Lever and Ashby. Every other site,
   including LinkedIn, Naukri, Indeed and Instahyre whose terms forbid automation, is
   refused with a reason.
-- Only identity fields, links, and the resume and cover letter the owner reviewed are
-  filled. Screening questions are left for the owner.
+- Only identity fields, links, the resume and cover letter the owner reviewed, and answers
+  the owner saved are filled, and only after the owner approved every value on the review
+  page (JR-P3-01). A question without such an answer is left for the owner.
 - Nothing is ever submitted: a fill plan has no submit step, and the browser adapter
   has no code that presses a submit control. The owner checks the page and submits.
 - A CAPTCHA, a sign-in wall or any other access control stops the assist; it is never
@@ -20,6 +21,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
+
+from jobradar.domain.answers import Answer
 
 
 class Ats(StrEnum):
@@ -132,6 +135,7 @@ def target_for(url: str | None) -> Target:
 class FieldKind(StrEnum):
     TEXT = "text"
     FILE = "file"
+    CHOICE = "choice"  # one of the options the form lists
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +156,9 @@ class FillPlan:
     target: Target
     fields: tuple[FieldFill, ...]
     skipped: tuple[str, ...] = ()  # profile details the form wants but we don't have
+    # Approved answers for questions only seen once the form is open (Lever, Ashby).
+    if_asked: tuple[Answer, ...] = ()
+    job_countries: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,6 +332,58 @@ def fill_plan(
             "cover_letter", "Cover letter", cover_letter_path, (), ("cover letter",), FieldKind.FILE
         )
     return FillPlan(target, tuple(fields), tuple(skipped))
+
+
+# ------------------------------------------------- questions a Greenhouse form asks
+
+_GH_FIELD = re.compile(r"^[A-Za-z0-9_]{1,80}$")
+_GH_IDENTITY = frozenset({"first_name", "last_name", "email", "phone", "resume", "resume_text",
+                          "cover_letter", "cover_letter_text", "location"})  # fmt: skip
+MAX_QUESTIONS = 60
+
+
+def greenhouse_ref(target: Target) -> tuple[str, str] | None:
+    """(board, job id) of a Greenhouse form, to read its questions from the public API."""
+    parts = urlsplit(target.form_url)
+    if target.ats is not Ats.GREENHOUSE or ".eu." in (parts.hostname or ""):
+        return None
+    m = re.fullmatch(r"/([A-Za-z0-9_-]{1,80})/jobs/(\d{1,20})/?", parts.path)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def greenhouse_questions(payload: Any) -> list[dict[str, Any]]:
+    """The form's own questions as [{key, question, required, kind, options}]. ``kind`` is
+    text, choice, or other (files, several choices): those stay with the owner."""
+    out: list[dict[str, Any]] = []
+    rows = payload.get("questions") if isinstance(payload, dict) else None
+    for row in rows if isinstance(rows, list) else []:
+        fields = row.get("fields") if isinstance(row, dict) else None
+        first = fields[0] if isinstance(fields, list) and fields else None
+        if not isinstance(first, dict):
+            continue
+        name = str(first.get("name") or "")
+        label = " ".join(str(row.get("label") or "").split())[:500]
+        if not label or not _GH_FIELD.match(name.removesuffix("[]")) or name in _GH_IDENTITY:
+            continue
+        kind = {"input_text": "text", "textarea": "text", "multi_value_single_select": "choice"
+                }.get(str(first.get("type")), "other")  # fmt: skip
+        if first.get("type") == "input_hidden":
+            continue
+        values = first.get("values")
+        options = [str(v["label"])[:200] for v in (values if isinstance(values, list) else [])
+                   if isinstance(v, dict) and v.get("label")][:100]  # fmt: skip
+        out.append(
+            {
+                "key": name.removesuffix("[]"),
+                "question": label,
+                "required": bool(row.get("required")),
+                "kind": kind,
+                "options": options,
+            }
+        )
+        if len(out) >= MAX_QUESTIONS:
+            break
+    return out
 
 
 # ---------------------------------------------------------------- page checks

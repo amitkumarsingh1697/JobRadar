@@ -69,6 +69,8 @@ USER_OWNED: frozenset[str] = frozenset(
         "notification_preference",
         "notification_item",
         "round_up_setting",
+        "application_answer",
+        "application_prep",
         "job_eligibility_override",
         "preference_revision",
         "profile_revision",
@@ -1089,7 +1091,14 @@ class Application(Base):
     status_changed_at: Mapped[datetime] = _ts(server_default=func.now())
     applied_at: Mapped[datetime | None] = _ts(nullable=True)
     follow_up_at: Mapped[datetime | None] = _ts(nullable=True)
+    # How the user sent it and the confirmation number, both typed by them (0033)
+    applied_via: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    applied_reference: Mapped[str | None] = mapped_column(String(200), nullable=True)
     __table_args__ = (
+        CheckConstraint(
+            "applied_via IN ('form','email','company_site','job_board','referral','other')",
+            name="applied_via",
+        ),
         CheckConstraint(
             "status IN ('new','shortlisted','applied','assessment','interview','offer','rejected',"
             "'skipped','withdrawn','closed','follow_up_due','no_response')",
@@ -1802,6 +1811,56 @@ class ApplyAssistRun(Base):
         CheckConstraint("ats IN ('greenhouse','lever','ashby')", name="ats"),
         Index("ix_apply_assist_run_job_id", "job_id"),
     )
+
+
+class ApplicationAnswer(Base):
+    """One answer to a common application question, in the user's own words (0033)."""
+
+    __tablename__ = "application_answer"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = _owner()
+    topic: Mapped[str | None] = mapped_column(String(40), nullable=True)  # domain/answers.TOPICS
+    question: Mapped[str] = mapped_column(String(500))
+    question_key: Mapped[str] = mapped_column(String(500))  # topic:<key>, or the plain wording
+    answer: Mapped[str] = mapped_column(Text)
+    country_code: Mapped[str | None] = mapped_column(CHAR(2), nullable=True)
+    created_at: Mapped[datetime] = _ts(server_default=func.now())
+    updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        Index("ux_application_answer_question", "user_id", "question_key",
+              text("coalesce(country_code, '')"), unique=True),
+    )  # fmt: skip
+
+
+class ApplicationPrep(Base):
+    """The application being prepared for one job (0033). ``approved_fingerprint`` names the
+    exact values the user approved: any later change makes the approval stale."""
+
+    __tablename__ = "application_prep"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job.id", ondelete="CASCADE"), primary_key=True
+    )
+    resume_material_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("material.id", ondelete="SET NULL"), nullable=True
+    )
+    cover_letter_material_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("material.id", ondelete="SET NULL"), nullable=True
+    )
+    no_cover_letter: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("false"), default=False
+    )
+    answers: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    questions: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    questions_at: Mapped[datetime | None] = _ts(nullable=True)
+    approved_fingerprint: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    approved_at: Mapped[datetime | None] = _ts(nullable=True)
+    updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (Index("ix_application_prep_job_id", "job_id"),)
 
 
 # ---------------------------------------------------------------- v2: task queue (0016c)

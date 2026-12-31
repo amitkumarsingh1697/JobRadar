@@ -1,0 +1,26 @@
+<!doctype html><html><body>
+<h1>Platform Engineer</h1>
+<form id="application_form" action="https://boards.greenhouse.io/acme/sent" method="post">
+  <label for="first_name">First Name *</label><input id="first_name" type="text">
+  <label for="last_name">Last Name *</label><input id="last_name" type="text">
+  <label for="email">Email *</label><input id="email" type="text">
+  <label for="resume">Resume/CV</label><input id="resume" type="file">
+  <label for="question_1">What is your notice period? *</label><input id="question_1" type="text">
+  <label for="question_2">Are you legally authorized to work in India? *</label>
+  <input id="question_2" type="text" role="combobox" aria-expanded="false">
+  <div id="list" role="listbox" hidden>
+    <div role="option">Yes</div><div role="option">No</div>
+  </div>
+  <div id="picked"></div>
+  <label for="question_3">Willing to relocate?</label>
+  <select id="question_3"><option></option><option>Yes</option><option>No</option></select>
+  <label for="question_4">Why Acme? *</label><textarea id="question_4"></textarea>
+  <label for="question_5">Gender *</label><select id="question_5"><option></option><option>Yes</option></select>
+  <button type="submit">Submit Application</button>
+</form>
+<script>
+const box = document.getElementById('question_2'), list = document.getElementById('list');
+box.addEventListener('click', () => { list.hidden = false; });
+list.addEventListener('click', e => { box.value = e.target.textContent; list.hidden = true; });
+</script>
+</body></html>

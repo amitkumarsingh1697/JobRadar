@@ -510,3 +510,38 @@ def test_company_directory_api(owner: TestClient, app_svc: Services) -> None:
     assert _post(owner, "/companies/directory/Q43/track", {}).status_code == 404
     assert _post(owner, "/companies/directory/x;drop/track", {}).status_code in (404, 422)
     assert owner.get(f"{API}/companies/directory", params={"tier": 9}).status_code == 422
+
+
+@pytest.mark.personal
+def test_application_review_and_submission_api(owner: TestClient, app_svc: Services) -> None:
+    job, v2 = _job(app_svc), API.replace("v1", "v2")
+    h = _headers(owner)
+    url = f"{v2}/jobs/{job}/application"
+    r = owner.get(url).json()["review"]
+    assert r["route"] == "manual" and "no application link" in r["route_note"]
+    assert owner.get(f"{v2}/jobs/{uuid.uuid4()}/application").status_code == 404
+    assert owner.patch(url, json={"answers": {"x": "y"}}, headers=h).status_code == 422
+    assert owner.patch(url, json={"extra": 1}, headers=h).status_code == 422
+    approve = f"{url}/approve"
+    assert owner.post(approve, json={"fingerprint": "x"}, headers=h).status_code == 422
+    assert owner.post(approve, json={"fingerprint": r["fingerprint"]}, headers=h).status_code == 422
+
+    made = owner.post(f"{v2}/answers", json={"topic": "notice_period", "answer": "60 days"},
+                      headers=h)  # fmt: skip
+    assert made.status_code == 201
+    got = owner.get(f"{v2}/answers").json()
+    assert got["answers"][0]["answer"] == "60 days" and len(got["topics"]) == 8
+    one = f"{v2}/answers/{made.json()['answer']['id']}"
+    assert owner.delete(one, headers=h).status_code == 204
+    assert owner.delete(one, headers=h).status_code == 404
+
+    sent = owner.post(f"{v2}/jobs/{job}/submission", json={"via": "email", "reference": "R-1"},
+                      headers=h).json()["application"]  # fmt: skip
+    assert (sent["status"], sent["applied_via"], sent["applied_reference"]) == (
+        "applied",
+        "email",
+        "R-1",
+    )
+    assert (
+        owner.post(f"{v2}/jobs/{job}/submission", json={"via": "x"}, headers=h).status_code == 422
+    )

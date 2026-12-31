@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -24,6 +25,7 @@ from jobradar.infrastructure.db.models import (
     Application,
     ApplicationEvent,
     Company,
+    EmailMessage,
     Job,
     JobMatch,
 )
@@ -31,6 +33,8 @@ from jobradar.infrastructure.db.scope import mine, scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 
 MAX_NOTE = 2000
+APPLIED_VIA = ("form", "email", "company_site", "job_board", "referral", "other")
+BEFORE_APPLYING = ("new", "shortlisted", "skipped")
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +57,9 @@ class ApplicationView:
     follow_up_at: datetime | None
     apply_url: str | None
     history: list[StatusEventView]
+    applied_via: str | None = None
+    applied_reference: str | None = None
+    acknowledgement: dict[str, Any] | None = None  # the email that confirmed it
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +148,48 @@ class TrackerService:
             )
             return StatusChange(_view(session, jid), changed=True, duplicate_request=False)
 
+    def record_submission(
+        self,
+        actor: Actor,
+        job_id: str,
+        *,
+        applied_at: datetime | None = None,
+        via: str | None = None,
+        reference: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ApplicationView:
+        """The user says they sent this application: when, how, and the confirmation number.
+        Called again it corrects those facts; a later stage (interview …) is kept."""
+        now = datetime.now(UTC)
+        if applied_at is not None:
+            if applied_at.tzinfo is None:
+                raise ValidationFailedError("the date must include a timezone")
+            if not now - timedelta(days=730) <= applied_at <= now + timedelta(days=1):
+                raise ValidationFailedError("The date must be within the last two years.")
+        if via is not None and via not in APPLIED_VIA:
+            raise ValidationFailedError(f"via is one of: {', '.join(APPLIED_VIA)}")
+        ref = " ".join((reference or "").split()) or None
+        if ref is not None and len(ref) > 200:
+            raise ValidationFailedError("The reference is at most 200 characters.")
+        current = self.get(job_id)
+        if current.applied_at is None or current.status in BEFORE_APPLYING:
+            self.set_status(actor, job_id, "applied", idempotency_key=idempotency_key)
+        jid = _uuid(job_id)
+        with transaction(self._sessions) as session:
+            app = _application(session, jid, for_update=True)
+            if app is None:
+                raise NotFoundError("application not found")
+            if applied_at is not None:
+                app.applied_at = min(applied_at, now)
+            if via is not None:
+                app.applied_via = via
+            if reference is not None:
+                app.applied_reference = ref
+            session.flush()
+            audit.record(session, actor, "application.submission_recorded", "job", str(jid),
+                         via=app.applied_via)  # fmt: skip
+            return _view(session, jid)
+
     def get(self, job_id: str) -> ApplicationView:
         with self._sessions() as session:
             return _view(session, _uuid(job_id))
@@ -226,7 +275,26 @@ def _view(session: Session, jid: uuid.UUID) -> ApplicationView:
         app.follow_up_at,
         job.apply_url,
         history,
+        app.applied_via,
+        app.applied_reference,
+        _acknowledgement(session, jid),
     )
+
+
+def _acknowledgement(session: Session, jid: uuid.UUID) -> dict[str, Any] | None:
+    """The first email that says this application arrived, matched by the Gmail sync."""
+    row = session.scalar(
+        select(EmailMessage)
+        .where(EmailMessage.job_id == jid, mine(session, EmailMessage.user_id),
+               EmailMessage.kind == "application_received",
+               EmailMessage.review_state != "dismissed")
+        .order_by(EmailMessage.received_at)
+        .limit(1)
+    )  # fmt: skip
+    if row is None:
+        return None
+    return {"subject": row.subject, "received_at": row.received_at,
+            "sender": row.sender_name or row.sender_domain}  # fmt: skip
 
 
 def _uuid(value: str) -> uuid.UUID:
