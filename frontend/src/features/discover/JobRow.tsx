@@ -59,7 +59,7 @@ export const JobRow = forwardRef<HTMLDivElement, Props>(function JobRow({ job, s
       )}
     >
       {selected && <span className="absolute inset-y-0 left-0 w-0.5 bg-accent" aria-hidden />}
-      <ScoreRing score={job.priority} className="mt-0.5" />
+      <ScoreRing score={job.priority} band={job.band} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
           <p className="min-w-0 flex-1 truncate text-base font-medium text-fg" title={job.title}>

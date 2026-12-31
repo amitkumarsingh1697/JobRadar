@@ -212,6 +212,7 @@ def build_services(settings: Settings | None = None) -> Services:
         settings.data_dir,
         llm if settings.llm_enabled else None,
         tailor_cover_letters=settings.llm_cover_letters,
+        match_source=settings.match_source,
     )
     schedules = ScheduleService(sessions)
     plan = PERSONAL_PLAN if self_hosted else BETA
@@ -324,6 +325,8 @@ def build_services(settings: Settings | None = None) -> Services:
         family_gate=settings.role_family_gate,
         max_required_years=settings.experience_max_years,
     )
+    if settings.match_source == "new":  # new jobs get their match score with the evaluation
+        evaluation.use_matching(matching.run_unscored)
     if self_hosted and settings.role_family_gate:
         runs.use_title_gate(matching.title_gate)  # shared SaaS ingestion is never gated
     search = SearchService(

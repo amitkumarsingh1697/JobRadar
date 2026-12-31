@@ -33,8 +33,9 @@ export const POSTED_OPTIONS = [
 ] as const;
 
 export const MIN_OPTIONS = [
-  { value: 80, label: "80+ (strong)" },
-  { value: 65, label: "65+ (good)" },
+  { value: 80, label: "80+" },
+  { value: 70, label: "70+" },
+  { value: 60, label: "60+" },
   { value: 50, label: "50+" },
 ] as const;
 

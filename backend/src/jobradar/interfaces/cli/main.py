@@ -590,10 +590,20 @@ def jobs_explain(job_id: str) -> None:
     """Why a job is eligible, uncertain or rejected, and how it was scored."""
     try:
         e = services().evaluation.explain(job_id)
+        match = services().matching.explain(uuid.UUID(job_id))
     except AppError as exc:
         _fail(exc)
         return
     typer.echo(f"{e.title} — {e.company}")
+    if match is not None:
+        typer.echo(
+            f"Match score: {match['rank_score']:.0f} ({match['band']}), "
+            f"{match['eligibility'].replace('_', ' ')}"
+        )
+        for r in match["reasons"]:
+            typer.echo(f"  {r['tone']}: {r['text']}")
+        typer.echo("")
+        typer.echo("Older rules (kept for reference; lists use the match score above):")
     for note in e.notes:
         typer.secho(f"! {note}", fg=typer.colors.YELLOW)
     typer.echo(f"Eligibility: {e.eligibility.upper()}")

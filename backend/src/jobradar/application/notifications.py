@@ -247,7 +247,7 @@ class NotificationService:
         )
 
     def run_finished(self, run_id: str) -> int:
-        """A run summary plus alerts for new high-priority jobs. Returns messages queued."""
+        """A run summary plus alerts for new, well-matching jobs. Returns messages queued."""
         alerts = self._preferences.current().prefs.alerts
         if not alerts.enabled:
             return 0
@@ -275,7 +275,7 @@ class NotificationService:
                 lines = [
                     f"Job search finished: {view.status}",
                     f"Jobs seen: {totals.get('normalized', 0)} · kept: {totals.get('retained', 0)}",
-                    f"Matches at priority {alerts.min_priority:g}+: {len(fresh)}",
+                    f"New matches scoring {alerts.min_priority:g} or more: {len(fresh)}",
                 ]
             if failed:
                 lines.append("Sources with errors: " + ", ".join(failed[:8]))

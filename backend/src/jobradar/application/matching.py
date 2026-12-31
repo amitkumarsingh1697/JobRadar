@@ -207,6 +207,28 @@ class MatchService:
         result.eligibility, result.bands = dict(elig), dict(bands)
         return result
 
+    def run_unscored(self, job_ids: Iterable[uuid.UUID]) -> int:
+        """Score those of ``job_ids`` that have no published match yet. Returns how many
+        were scored. New jobs get their score at once instead of with the next rescore."""
+        ids = list(dict.fromkeys(job_ids))
+        missing: list[uuid.UUID] = []
+        with self._sessions() as session, session.begin():
+            if scoped_user_id(session) is None:
+                return 0
+            for start in range(0, len(ids), BATCH):
+                chunk = ids[start : start + BATCH]
+                scored = set(
+                    session.scalars(
+                        select(JobMatch.job_id).where(
+                            mine(session, JobMatch.user_id),
+                            JobMatch.job_id.in_(chunk),
+                            JobMatch.scoring_version.startswith("m"),
+                        )
+                    )
+                )
+                missing += [j for j in chunk if j not in scored]
+        return self.run(missing).jobs if missing else 0
+
     def title_gate(self) -> Callable[[str], bool] | None:
         """JR_ROLE_FAMILY_GATE: a title check for the scope's user, or None when it is off,
         there is no user, or no family is approved yet (then every title is kept)."""
@@ -221,6 +243,11 @@ class MatchService:
         if not candidate.approved:
             return None
         return lambda title: m.title_in_families(t, candidate, title)
+
+    def explain(self, job_id: uuid.UUID) -> dict[str, Any] | None:
+        """``show`` when the matching is what the lists show, else None (the caller then
+        explains the old evaluator's score)."""
+        return self.show(job_id) if self._publish else None
 
     def show(self, job_id: uuid.UUID) -> dict[str, Any] | None:
         """The newest stored match of one job, with its explanation as sentences."""
@@ -244,6 +271,9 @@ class MatchService:
                 "salary_status": row.salary_status, "role_families": list(row.role_families),
                 "explanation": [m.render(x) for x in row.explanation if x["key"] in m.TEMPLATES],
                 "gaps": list(row.gaps),
+                "reasons": [{"text": m.render(x), "tone": m.tone(x["key"], x.get("params"))}
+                            for x in row.explanation if x["key"] in m.TEMPLATES],
+                "score_parts": _score_parts(row),
             }  # fmt: skip
 
     # ---------------------------------------------------------------- compare
@@ -611,6 +641,23 @@ def _shown(
         "profile_version": c.profile_version,
         "prefs_revision": w.prefs_revision,
         "computed_at": now,
+    }
+
+
+def _score_parts(row: JobMatchScore) -> dict[str, Any]:
+    """How the match score is built: the role fit's parts and the two shares."""
+    coverage = float(row.coverage)
+    fit = m.UNKNOWN_RELEVANCE if row.relevance is None else float(row.relevance)
+    return {
+        "role_fit": round(fit * coverage + m.UNKNOWN_RELEVANCE * (1 - coverage), 1),
+        "role_fit_share": m.RELEVANCE_SHARE,
+        "preferences": float(row.preference_fit),
+        "preferences_share": round(1 - m.RELEVANCE_SHARE, 2),
+        "components": [
+            {"key": k, "weight": w, "score": None if v is None else round(100 * float(v), 1)}
+            for k, w in m.WEIGHTS.items()
+            for v in [(row.components or {}).get(k)]
+        ],
     }
 
 

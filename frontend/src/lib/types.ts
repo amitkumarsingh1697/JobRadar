@@ -54,6 +54,27 @@ export interface Job {
   eligibility_source?: "you" | "matching" | "v1";
   /** JR-P1-06: how the pay compares with your expected salary (matching only). */
   salary_status?: string | null;
+  /** How well the job fits the profile (matching only). */
+  band?: MatchBand | null;
+}
+
+export type MatchBand = "strong" | "good" | "partial" | "weak";
+
+/** What the match score means, on GET /jobs/{id}; null when the old evaluator is in use. */
+export interface MatchExplanation {
+  rank_score: number;
+  band: MatchBand;
+  confidence: "high" | "medium" | "low";
+  relevance: number | null;
+  coverage: number;
+  reasons: { text: string; tone: "good" | "concern" | "blocker" | "info" }[];
+  score_parts: {
+    role_fit: number;
+    role_fit_share: number;
+    preferences: number;
+    preferences_share: number;
+    components: { key: string; weight: number; score: number | null }[];
+  };
 }
 
 /** GET /api/v2/jobs/{id}/eligibility (JR-P1-01). */
@@ -223,6 +244,7 @@ export interface JobDetail {
   job: Job;
   posting: Posting;
   explanation: Explanation;
+  match?: MatchExplanation | null;
   application: Application | null;
   materials: Material[];
 }
@@ -394,6 +416,8 @@ export interface Me {
   session: Session;
   mode: "self_hosted" | "saas";
   brand: Brand;
+  /** "new": the per-user matching scores jobs; "v1": the old evaluator does. */
+  match_source?: "new" | "v1";
   capabilities: { key: string; layer: CapabilityLayer }[];
 }
 

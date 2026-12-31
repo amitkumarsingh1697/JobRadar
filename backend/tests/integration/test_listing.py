@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application.actor import Actor
 from jobradar.bootstrap import Services, build_services
 from jobradar.config.settings import Settings
+from tests.integration.people import wants_jobs_in
 
 pytestmark = pytest.mark.integration
 CLI = Actor.cli()
@@ -20,7 +21,9 @@ CLI = Actor.cli()
 @pytest.fixture
 def svc(sessions: sessionmaker[Session], migrated: str, tmp_path: Path) -> Services:
     settings = Settings(database_url=migrated, data_dir=tmp_path / "data", llm_enabled=False)  # type: ignore[arg-type]
-    return build_services(settings)
+    services = build_services(settings)
+    wants_jobs_in(services, "IN", "DE")
+    return services
 
 
 def _add(svc: Services, title: str, company: str, city: str, n: int = 0) -> str:

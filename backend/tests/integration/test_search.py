@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.bootstrap import Services
 from jobradar.infrastructure.db.models import JobMatch
+from tests.integration.people import wants_jobs_in
 from tests.integration.test_api import CLI, _headers, _login
 from tests.integration.test_api import client as client  # noqa: PLC0414 (fixture)
 from tests.integration.test_api import svc as svc  # noqa: PLC0414 (fixture)
@@ -28,6 +29,7 @@ def _add(svc: Services, title: str, company: str, text_: str, location: str) -> 
 
 
 def _jobs(svc: Services) -> dict[str, str]:
+    wants_jobs_in(svc, "IN", "DE")
     return {
         "java": _add(svc, "Senior Java Engineer", "Acme",
                      "Build payment services with Java, Spring Boot and Kafka.", "Bengaluru, India"),

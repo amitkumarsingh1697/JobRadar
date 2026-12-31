@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from jobradar import bootstrap
 from jobradar.config.settings import Settings
 from jobradar.interfaces.cli.main import app
+from tests.integration.people import wants_jobs_in
 
 pytestmark = pytest.mark.integration
 runner = CliRunner()
@@ -100,6 +101,7 @@ def test_prefs_commands(cli: None, tmp_path: Path) -> None:
 
 
 def test_intake_explain_status_export_report(cli: None, fixtures_dir: Path, tmp_path: Path) -> None:
+    wants_jobs_in(bootstrap.services(), "IN")
     added = invoke(
         "intake",
         "text",
@@ -115,7 +117,12 @@ def test_intake_explain_status_export_report(cli: None, fixtures_dir: Path, tmp_
     jid = _job_id(added)
     explain = invoke("jobs", "explain", jid)
     assert "Eligibility: ELIGIBLE" in explain and "location tier: 3" in explain
-    assert "Fitness:" in explain and "Priority:" in explain and "Confidence:" in explain
+    assert (
+        "Match score:" in explain
+        and "Fitness:" in explain
+        and "Priority:" in explain
+        and "Confidence:" in explain
+    )
     assert "applied" in invoke("jobs", "status", jid, "applied", "--note", "via referral")
     assert "unchanged" in invoke("jobs", "status", jid, "applied")
     assert "applied" in invoke("applications", "list")

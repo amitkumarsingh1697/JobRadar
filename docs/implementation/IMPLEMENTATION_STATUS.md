@@ -1317,3 +1317,14 @@ M5 plan (V2-5), one pull request each: **M5.1** export and deletion (0020); **M5
 | Implemented | [SECTION_A_REPORT.md](SECTION_A_REPORT.md): root causes, fixes, migrations 0027–0030, tests, Mac state, limitations. Fix PR #100 (stale-run recovery, India query split) deployed on the Mac 15 Dec |
 | Tests | Docs only |
 | Remaining | Section B assessment and Section C discussion wait for the owner; an urgent task comes first |
+
+## 69. Section B — step 1: One match score everywhere (31 Dec 2026)
+
+Amit approved the plan for Section B (JR-P2-01 … 08) and Section C (JR-P3-01) on 31 Dec 2026. Build order: 1 one match score, 2 full filters with designation and experience search, 3 search profiles and "Worth a look", 4 six-hourly Telegram message, 5 saved answers, review page and application tracking, 6 more Gmail accounts and email drafts, 7 AI provider settings, 8 custom sources. Standing decisions: the person always presses Submit; email applications become Gmail drafts, never sends; the AI stays local unless a key is added; Upwork and Yahoo are left out.
+
+| | |
+|---|---|
+| Objective | Since M3.4d eligibility came from the matching, but the number, order, minimum-score filter and Telegram alerts still read v1 `job.priority`. Search profiles, filters and digests need one score to build on |
+| Implemented | `runs.effective_score(new_match)` gives the score and band beside `_effective`; `list_jobs`, `get_job`, `JobFilters.min_priority`, `ExportService.rows` and `run_report`, and `MaterialsService.top_jobs` use it. Only `job_match` rows written by the matching (`scoring_version` `m…`) count; an unscored job has no score (sorted last) rather than one from the other scale. `EvaluationService.use_matching` scores jobs the matching has not seen as part of the evaluation (`MatchService.run_unscored`), so a run's export and alerts have it; a failure there is logged and never fails a run, and the full rescore still follows. `MatchService.explain` adds reasons with a tone and `score_parts`; GET `/api/v1/jobs/{id}` returns it as `match`, `JobView` gains `band`, `/auth/me` gains `match_source`. API names stay (`priority`, `min_priority`). Telegram `/why` and `jobs explain` lead with it. Settings → Match score is an explanation; the v1 weight editors show only with `JR_MATCH_SOURCE=v1` |
+| Tests | `integration/test_one_score.py` (order, minimum, export, report, v1 way back, new jobs scored at once, a matching failure, the parts add up), `frontend/src/lib/vocab.test.ts`; existing list tests now give their person a location, because the matching rules out every office for someone who chose none |
+| Remaining | Mac deploy after a verified backup, with the before/after of the top 20. Hold back from the candidate instance's Mac copy until after the first week of January 2027 |

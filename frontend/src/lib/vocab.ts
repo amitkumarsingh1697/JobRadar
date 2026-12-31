@@ -92,6 +92,11 @@ export const COMPONENT_LABEL: Record<string, string> = {
   freshness: "Freshness",
   eligibility: "Eligibility",
   company: "Company",
+  core_skills: "Skills",
+  role_alignment: "Role",
+  seniority_experience: "Level",
+  technical_depth: "Technical depth",
+  education_certs: "Education",
 };
 
 export const SOURCE_LABEL: Record<string, string> = {
@@ -143,8 +148,21 @@ export function locationFit(job: Pick<Job, "location_tier" | "india_eligibility"
   }
 }
 
-export function matchBand(score: number | null | undefined): { label: string; tone: Tone } {
-  if (score === null || score === undefined) return { label: "Not scored", tone: "neutral" };
+const BAND: Record<string, { label: string; tone: Tone }> = {
+  strong: { label: "Strong match", tone: "success" },
+  good: { label: "Good match", tone: "accent" },
+  partial: { label: "Fair match", tone: "neutral" },
+  weak: { label: "Weak match", tone: "neutral" },
+};
+
+/**
+ * The words and colour for a match score. The matching's own band wins (it reads how well
+ * the job fits the profile); the score alone decides only for the old evaluator's jobs.
+ */
+export function matchBand(score: number | null | undefined, band?: string | null): { label: string; tone: Tone } {
+  if (score === null || score === undefined) return { label: "Not scored yet", tone: "neutral" };
+  const named = band ? BAND[band] : undefined;
+  if (named) return named;
   if (score >= 80) return { label: "Strong match", tone: "success" };
   if (score >= 65) return { label: "Good match", tone: "accent" };
   return { label: "Fair match", tone: "neutral" };

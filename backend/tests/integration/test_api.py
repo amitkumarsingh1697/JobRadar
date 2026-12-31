@@ -26,6 +26,7 @@ from jobradar.bootstrap import Services, build_services
 from jobradar.config.settings import Mode, Settings
 from jobradar.infrastructure.db.models import AuditEvent, OwnerAccount, WebSession
 from jobradar.interfaces.api.app import create_app
+from tests.integration.people import wants_jobs_in
 
 pytestmark = pytest.mark.integration
 # SaaS cookies are Secure (and __Host- prefixed), so the SaaS leg talks https.
@@ -299,6 +300,7 @@ def test_writes_need_the_csrf_token_and_a_same_origin(client: TestClient, svc: S
 
 def test_jobs_dashboard_and_detail(client: TestClient, svc: Services) -> None:
     _login(client, svc)
+    wants_jobs_in(svc, "IN")
     job = _job(svc)
     jobs = client.get("/api/v1/jobs", params={"eligibility": "eligible"}).json()["items"]
     assert [j["id"] for j in jobs] == [job]
@@ -307,6 +309,9 @@ def test_jobs_dashboard_and_detail(client: TestClient, svc: Services) -> None:
     detail = client.get(f"/api/v1/jobs/{job}").json()
     assert detail["job"]["company"] == "Acme"
     assert detail["explanation"]["eligibility"] == "eligible"
+    # One score: the detail, the list and the explanation of the match show the same one.
+    assert detail["match"]["rank_score"] == detail["job"]["priority"] == jobs[0]["priority"]
+    assert detail["match"]["band"] == detail["job"]["band"] == jobs[0]["band"]
     assert detail["application"]["status"] == "new" and detail["materials"] == []
     summary = client.get("/api/v1/dashboard/summary").json()
     assert summary["top_jobs"][0]["id"] == job

@@ -6,6 +6,16 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section B, step 1 — One match score everywhere (31 Dec 2026)
+
+### Changed
+- Every job now has one match score. Home, the Jobs list, job details, Telegram, alerts, exports, run reports and draft batches all show and rank by the matching's score. Until now they showed the old evaluator's number while "can I apply" already came from the matching.
+- Numbers and order change: the two scores are on different scales. The words (Strong, Good, Fair, Weak) come from the matching too.
+- New jobs get their score during the search itself, so alerts and the automatic export use it. A job that is not scored yet shows "–" and sorts last, instead of borrowing the old number.
+- A job's Analysis tab, `/why` in Telegram and `jobradar jobs explain` explain this score: what fits, what to watch out for, and how the number adds up.
+- Settings → Match score explains the score and points to Profile. The old weights there no longer changed anything you see.
+- Way back: `JR_MATCH_SOURCE=v1` still brings the old scores, their weights and their explanation back.
+
 ## Fix — "Backup restore test failed" alerts on good backups (31 Dec 2026)
 
 ### Fixed

@@ -219,7 +219,7 @@ export function CompanyDetailPage() {
                 {jobs.data!.map((j) => (
                   <li key={j.id}>
                     <Link to={`/jobs/${j.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
-                      <ScoreRing score={j.priority} />
+                      <ScoreRing score={j.priority} band={j.band} />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium text-fg">{j.title}</div>
                         <div className="truncate text-xs text-muted">

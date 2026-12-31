@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -411,7 +412,7 @@ class Dispatcher:
         lines = [
             f"{j.title}",
             f"{j.company} · {place}",
-            f"Priority {_score(j.priority)} · {j.eligibility} · India: {j.india_eligibility}",
+            f"Match {_score(j.priority)} · {j.eligibility} · India: {j.india_eligibility}",
             f"Your status: {status} · #{short(j.id)}" + (" · FIXTURE" if j.is_fixture else ""),
         ]
         if j.also_posted:
@@ -462,6 +463,9 @@ class Dispatcher:
         ctx.say(self.explain(job_id))
 
     def explain(self, job_id: str) -> str:
+        match = self.s.matching.explain(uuid.UUID(job_id))
+        if match is not None:
+            return self._explain_match(job_id, match)
         x = self.s.evaluation.explain(job_id)
         fit = "unknown" if x.fitness is None else f"{x.fitness:.0f}"
         lines = [
@@ -481,6 +485,24 @@ class Dispatcher:
             ]
         if x.gaps:
             lines += ["Gaps:", *[f"  - {g}" for g in x.gaps[:6]]]
+        return "\n".join(lines)
+
+    def _explain_match(self, job_id: str, match: dict[str, Any]) -> str:
+        j = self.s.runs.get_job(job_id)
+        by_you = " (your decision)" if j.eligibility_source == "you" else ""
+        fit = "unknown" if match["relevance"] is None else f"{match['relevance']:.0f}"
+        lines = [
+            f"{j.title} · {j.company}",
+            f"Match {_score(j.priority)} of 100 · {j.eligibility}{by_you}",
+            f"Profile fit {fit}, judged on {match['coverage']:.0%} of the usual evidence · "
+            f"Preferences {match['preference_fit']:.0f}",
+        ]
+        for heading, tones in (("Why it matches:", ("good",)),
+                               ("Watch out:", ("blocker", "concern")),
+                               ("Also:", ("info",))):  # fmt: skip
+            texts = [r["text"] for r in match["reasons"] if r["tone"] in tones]
+            if texts:
+                lines += [heading, *[f"  - {t[:250]}" for t in texts[:6]]]
         return "\n".join(lines)
 
     def _set_status(

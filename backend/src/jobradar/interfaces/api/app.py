@@ -1132,6 +1132,7 @@ def create_app(services: Services) -> FastAPI:
             "session": jsonable_encoder(session),
             "mode": mode.value,
             "brand": brand.public(),
+            "match_source": services.settings.match_source,
             "capabilities": [
                 {"key": c.key, "layer": c.layer.value}
                 for c in capabilities.offered(
@@ -1221,6 +1222,8 @@ def create_app(services: Services) -> FastAPI:
                 "job": view,
                 "posting": services.runs.get_posting(str(job_id)),
                 "explanation": services.evaluation.explain(str(job_id)),
+                # What the match score means (None with JR_MATCH_SOURCE=v1 or not scored).
+                "match": services.matching.explain(job_id),
                 "application": application,
                 "materials": services.materials.list_materials(str(job_id)),
             }

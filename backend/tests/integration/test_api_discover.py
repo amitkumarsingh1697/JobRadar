@@ -17,6 +17,7 @@ from jobradar.bootstrap import Services, build_services
 from jobradar.config.settings import Mode, Settings
 from jobradar.infrastructure.db.models import Job
 from jobradar.interfaces.api.app import create_app
+from tests.integration.people import wants_jobs_in
 from tests.integration.test_api import ORIGIN
 
 pytestmark = pytest.mark.integration
@@ -67,6 +68,7 @@ def _job(svc: Services, title: str, company: str, text: str, location: str) -> s
 
 @pytest.fixture
 def two_jobs(svc: Services) -> tuple[str, str]:
+    wants_jobs_in(svc, "IN")
     noida = _job(
         svc,
         "Senior Java Engineer",

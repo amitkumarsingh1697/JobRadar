@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application import audit
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.errors import NotFoundError, ValidationFailedError
+from jobradar.application.runs import _effective, _with_verdicts, effective_score
 from jobradar.domain.claims import Claim, Profile, ProfileError, parse_profile
 from jobradar.domain.materials import (
     LAYOUTS,
@@ -170,8 +171,10 @@ class MaterialsService:
         *,
         pages: Callable[[Path], int | None] = page_count,
         tailor_cover_letters: bool = False,
+        match_source: str = "v1",
     ) -> None:
         self._sessions = sessions
+        self._new_match = match_source == "new"  # rank by the same score as the lists
         # Off by default: in live evaluation the owner's own cover-letter paragraphs read
         # better than an 8B model's, which repeated them or stretched the links between
         # facts. Resume tailoring stays on.
@@ -618,18 +621,24 @@ class MaterialsService:
             return _material_view(session, row)
 
     def top_jobs(self, limit: int) -> list[str]:
-        """The highest-priority eligible jobs, one per company, for an evaluation batch."""
+        """The best-matching eligible jobs, one per company, for an evaluation batch."""
         with self._sessions() as session:
+            elig, _source, _salary = _effective(session, self._new_match)
+            score, _band = effective_score(self._new_match)
             rows = session.execute(
-                select(Job.id, Job.company_id)
-                .where(
-                    Job.is_fixture.is_(False),
-                    Job.eligibility == "eligible",
-                    Job.closed_at.is_(None),
-                    Job.description_text != "",
+                _with_verdicts(
+                    session,
+                    select(Job.id, Job.company_id)
+                    .where(
+                        Job.is_fixture.is_(False),
+                        elig == "eligible",
+                        Job.closed_at.is_(None),
+                        Job.description_text != "",
+                    )
+                    .order_by(score.desc().nulls_last(), Job.first_seen_at.desc())
+                    .limit(limit * 10),
+                    self._new_match,
                 )
-                .order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
-                .limit(limit * 10)
             ).all()
         picked: list[str] = []
         companies: set[uuid.UUID] = set()
