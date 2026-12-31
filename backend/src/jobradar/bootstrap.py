@@ -349,7 +349,10 @@ def build_services(settings: Settings | None = None) -> Services:
     account_data = AccountDataService(sessions, settings.data_dir, resumes)
     digests = DigestService(sessions, search, notifications)
     answers = AnswerService(sessions)
-    apply_prep = ApplyPrepService(sessions, answers, fetcher=fetcher, explain=matching.explain)
+    apply_prep = ApplyPrepService(
+        sessions, answers, data_dir=settings.data_dir, gmail=gmail if self_hosted else None,
+        fetcher=fetcher, explain=matching.explain,
+    )  # fmt: skip
     apply_assist.require_approval(apply_prep.approved)
     apply_assist.ask_when_closed(notifications.ask_submitted)
     round_up = RoundUpService(

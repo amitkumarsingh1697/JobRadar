@@ -225,7 +225,7 @@ export const useEmails = (view: "action" | "review" | "processed") =>
   });
 
 export const useGmail = () =>
-  useQuery({ enabled: useCapabilities().has("gmail_sync"), queryKey: keys.gmail, queryFn: () => api.get<{ gmail: GmailStatus }>("/integrations/gmail").then((r) => r.gmail) });
+  useQuery({ enabled: useCapabilities().has("gmail_sync"), queryKey: keys.gmail, queryFn: () => api.get<{ accounts: GmailStatus[] }>("/integrations/gmail").then((r) => r.accounts) });
 
 /** The public sign-in facts (edition, legal versions). Also sets the CSRF cookie. */
 export const usePublicAuth = () =>

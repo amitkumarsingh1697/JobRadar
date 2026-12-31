@@ -6,6 +6,20 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section B, step 6, and Section C, part 2 — More Gmail accounts, applications by email (31 Dec 2026)
+
+### Added
+- Up to five Gmail accounts. Each one syncs on its own, so an account with an expired sign-in or a bad connection never stops the others. Settings, `/gmail`, `jobradar gmail status` and the health check show every account; filters and Disconnect work per account.
+- When a posting without a supported form asks for applications by email, the review page shows that email: the address the posting gives (with its own words around it, and a warning when it isn't on the company's website domain), the subject, the message and the resume to attach. The message is your reviewed cover letter, or two plain sentences without one. You can change the wording.
+- "Approve and save as a Gmail draft" puts it in your Drafts with the resume attached. This needs `jobradar gmail connect --drafts` once. Without it, copy the email and download the resume. `/assist` on Telegram does the same.
+
+### Changed
+- `gmail connect` with a new address adds an account; it used to replace the only one.
+- After you record an application, the job stays open instead of moving to the next one in the list.
+
+### Unchanged
+- JobRadar has no code that sends email, picks only addresses the posting itself gives, and never marks a job as applied because a draft was saved.
+
 ## Section C, part 1 — Saved answers, application review and tracking (31 Dec 2026)
 
 ### Added

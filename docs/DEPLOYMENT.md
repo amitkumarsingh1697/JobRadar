@@ -82,7 +82,7 @@ Alternatives (documented, not default): WireGuard directly; Cloudflare Tunnel + 
 
 ## 9. Gmail setup (Phase 6 preview)
 - Create a dedicated Google Cloud project. On the OAuth consent screen choose user type **Personal** when the alerts arrive in a personal Gmail account (verified: limits authorization to the creating account, no 7-day token expiry, no unverified-app screen; one-time irreversible choice). Choose **Internal** for a Workspace account.
-- Enable the Gmail API. Create an OAuth client (Desktop or Web with loopback redirect). Scope `https://www.googleapis.com/auth/gmail.readonly` only.
+- Enable the Gmail API. Create an OAuth client (Desktop or Web with loopback redirect). Scope `https://www.googleapis.com/auth/gmail.readonly`, plus `gmail.compose` only if application emails should be saved as drafts.
 - JobRadar runs the consent flow from Settings → Integrations and stores the refresh token encrypted with `jr_data_key`.
 - If Personal type is unavailable, the fallback is External + Testing, which **expires every 7 days** (verified). The UI then warns and shows a re-consent reminder. This is acceptable only temporarily.
 

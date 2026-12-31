@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
@@ -761,7 +762,12 @@ def test_apply_assist_from_telegram(svc: Services) -> None:
     d = Dispatcher(svc)
     assert "/assist" in _texts(d.handle(_msg("/help")))
     assert "No documents" in _texts(d.handle(_msg(f"/reviewed {job[:8]}")))
+    with svc.tracker._sessions.begin() as s:  # test-only shortcut
+        s.execute(text("UPDATE job SET apply_url = 'https://jobs.lever.co/acme/1' WHERE id = :j"),
+                  {"j": job})  # fmt: skip
     assert "pply assist is off" in _texts(d.handle(_msg(f"/assist {job[:8]}")))
+    with svc.tracker._sessions.begin() as s:
+        s.execute(text("UPDATE job SET apply_url = NULL WHERE id = :j"), {"j": job})
     svc.preferences.set_value(CLI, "apply_assist.enabled", "true")
     # A job pasted as text has no application link, so there is nothing to open.
     assert "o application link" in _texts(d.handle(_msg(f"/assist {job[:8]}")))
@@ -780,6 +786,52 @@ def test_apply_assist_from_telegram(svc: Services) -> None:
     app = svc.tracker.get(job)
     assert (app.status, app.applied_via, app.applied_reference) == ("applied", "form", "GH-42")
     assert "no application link" in d.handle(_cb(f"ap:{ref}:{'0' * 16}", cid="a1"))[0].text
+
+
+class _EmailPrep:
+    """An application by email, as the review service would return it."""
+
+    def __init__(self, job: str, accounts: list[str]) -> None:
+        self.job, self.accounts, self.calls = job, accounts, []  # type: ignore[var-annotated]
+
+    def review(self, job_id: str) -> Any:
+        return SimpleNamespace(
+            job_id=self.job, title="Java Engineer", company="Acme", route="email", blockers=[],
+            fingerprint="a" * 16,
+            email=SimpleNamespace(
+                to="hr@acme.example", subject="Application for Java Engineer", body="Dear Team,",
+                attachment="Me-Resume.docx", accounts=self.accounts, draft_in="me@example.com",
+                addresses=[SimpleNamespace(email="hr@acme.example", why="The posting asks.",
+                                           warning="Check it's genuine.")],
+            ),
+        )  # fmt: skip
+
+    def approve(self, _actor: Any, job_id: str, fingerprint: str) -> Any:
+        self.calls.append(("approve", fingerprint))
+        return self.review(job_id)
+
+    def save_draft(self, _actor: Any, job_id: str) -> Any:
+        self.calls.append(("draft", job_id))
+        return self.review(job_id)
+
+
+def test_email_application_from_telegram(svc: Services) -> None:
+    _link(svc)
+    job = _job(svc)
+    prep = _EmailPrep(job, ["me@example.com"])
+    d = Dispatcher(dataclasses.replace(svc, apply_prep=prep))  # type: ignore[arg-type]
+    shown = d.handle(_msg(f"/assist {job[:8]}"))  # works with apply assist off: no window opens
+    said = _texts(shown)
+    assert "To: hr@acme.example" in said and "Dear Team," in said and "genuine" in said
+    data = f"ap:{uuid.UUID(job).hex}:{'a' * 16}"
+    assert data in str(shown)
+    done = d.handle(_cb(data, cid="e1"))
+    assert "Drafts folder of me@example.com" in _texts(done) and "never sends it" in _texts(done)
+    assert prep.calls == [("approve", "a" * 16), ("draft", job)]
+    assert svc.tracker.get(job).applied_at is None
+    prep.accounts = []  # nowhere to save it: text to copy, no button
+    shown = d.handle(_msg(f"/assist {job[:8]}"))
+    assert "copy this" in _texts(shown) and "ap:" not in str(shown)
 
 
 # ----------------------------------------------- interim other postings (DEC-10.10)

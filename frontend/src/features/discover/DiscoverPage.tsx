@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Inbox, Play, SearchX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
@@ -8,8 +9,8 @@ import { useRunNow } from "@/features/automation/useRunNow";
 import { useSetStatus } from "@/features/jobs/useSetStatus";
 import { errorMessage } from "@/lib/api";
 import { discoverSince } from "@/lib/local";
-import { useJobCounts, useJobList } from "@/lib/queries";
-import type { Job } from "@/lib/types";
+import { keys, useJobCounts, useJobList } from "@/lib/queries";
+import type { Job, JobDetail } from "@/lib/types";
 import { useMedia } from "@/lib/useMedia";
 import { FilterBar } from "./FilterBar";
 import { activeFilterCount, clearFilters, parseDiscover, serializeDiscover, toApiQuery, type DiscoverState } from "./filters";
@@ -27,6 +28,7 @@ function isTyping(t: EventTarget | null): boolean {
 
 export function DiscoverPage() {
   const { jobId } = useParams();
+  const qc = useQueryClient();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const wide = useMedia("(min-width: 1024px)");
@@ -68,8 +70,9 @@ export function DiscoverPage() {
     }
     if (!wide || list.length === 0) return;
     if (!jobId) select(list[0]!.id, true);
-    else if (wasListed) select(list[Math.min(lastIndex.current, list.length - 1)]!.id, true);
-  }, [jobs.isSuccess, jobs.isPlaceholderData, list, jobId, wide, select]);
+    // Keep a job you just applied for open, so you see what was recorded.
+    else if (wasListed && qc.getQueryData<JobDetail>(keys.job(jobId))?.application?.status !== "applied") select(list[Math.min(lastIndex.current, list.length - 1)]!.id, true);
+  }, [jobs.isSuccess, jobs.isPlaceholderData, list, jobId, wide, select, qc]);
 
   const toggleSave = useCallback(
     (job: Job) =>

@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage, v2 } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import type { ApplicationReview, ReviewItem } from "@/lib/types";
+import { ApplicationEmail, type EmailChanges } from "./ApplicationEmail";
 import { blankRequired } from "./applicationReview";
 
 const ATS_LABEL = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby" } as const;
@@ -17,6 +18,7 @@ interface Changes {
   resume_id?: string;
   cover_letter_id?: string | null;
   answers?: Record<string, string | null>;
+  email?: EmailChanges;
 }
 
 const url = (jobId: string) => `/jobs/${encodeURIComponent(jobId)}/application`;
@@ -52,6 +54,21 @@ export function ApplicationReviewPanel({ jobId, busy, opening, onOpen }: { jobId
     },
   });
 
+  const draft = useMutation({
+    mutationFn: async (fingerprint: string) => {
+      await v2.post(`${url(jobId)}/approve`, { fingerprint });
+      return v2.post<{ review: ApplicationReview }>(`${url(jobId)}/draft`).then((r) => r.review);
+    },
+    onSuccess: (r) => {
+      store(r);
+      toast.success("Saved in your Gmail drafts", { description: "It has not been sent. Check it in Gmail and send it yourself." });
+    },
+    onError: (e) => {
+      toast.error("The draft was not saved", { description: errorMessage(e) });
+      void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+
   if (review.isPending) return <Skeleton className="h-40" />;
   if (review.isError) return <p className="text-sm text-danger">Couldn't prepare this application: {errorMessage(review.error)}</p>;
   const r = review.data;
@@ -64,7 +81,9 @@ export function ApplicationReviewPanel({ jobId, busy, opening, onOpen }: { jobId
         <p className="text-fg">
           {form
             ? `This is everything the ${r.ats ? ATS_LABEL[r.ats] : "application"} form will get. Check it, then approve it.`
-            : `This one you fill in yourself: ${r.route_note ?? "there is no supported form"}.`}
+            : r.email
+              ? "This posting asks for applications by email. Here is the email, ready for you to check."
+              : `This one you fill in yourself: ${r.route_note ?? "there is no supported form"}.`}
         </p>
         <Button variant="ghost" size="sm" icon={<RefreshCw />} loading={refresh.isPending} onClick={() => refresh.mutate()}>
           Check again
@@ -80,7 +99,7 @@ export function ApplicationReviewPanel({ jobId, busy, opening, onOpen }: { jobId
         </div>
       )}
 
-      {form && (
+      {(form || r.email) && (
         <Section title="Documents">
           {r.resumes.length > 0 && (
             <Row label="Resume">
@@ -96,7 +115,7 @@ export function ApplicationReviewPanel({ jobId, busy, opening, onOpen }: { jobId
           <Row label="Cover letter">
             {r.cover_letters.length > 0 ? (
               <NativeSelect aria-label="Cover letter" value={r.cover_letter_id ?? ""} onChange={(e) => change.mutate({ cover_letter_id: e.target.value || null })}>
-                <option value="">Don't attach one</option>
+                <option value="">{form ? "Don't attach one" : "Use a short message instead"}</option>
                 {r.cover_letters.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
@@ -108,6 +127,18 @@ export function ApplicationReviewPanel({ jobId, busy, opening, onOpen }: { jobId
             )}
           </Row>
         </Section>
+      )}
+
+      {r.email && (
+        <ApplicationEmail
+          key={`${r.email.to}:${r.email.edited}`}
+          review={r}
+          email={r.email}
+          saving={change.isPending}
+          approving={draft.isPending}
+          onChange={(email, done) => change.mutate({ email }, { onSuccess: done })}
+          onApprove={() => draft.mutate(r.fingerprint)}
+        />
       )}
 
       {r.fields.length > 0 && (
@@ -139,7 +170,7 @@ export function ApplicationReviewPanel({ jobId, busy, opening, onOpen }: { jobId
       )}
 
       {form && !r.questions_known && <p className="text-muted">This form doesn't publish its questions, so others may come up. They stay blank for you.</p>}
-      {r.emails.length > 0 && <p className="text-muted">The posting also gives this address for applications: {r.emails.join(", ")}</p>}
+      {!r.email && r.emails.length > 0 && <p className="text-muted">The posting also gives this address for applications: {r.emails.join(", ")}</p>}
       <p className="text-xs text-faint">
         Answers come from{" "}
         <Link to="/profile#saved-answers" className="text-fg hover:underline">

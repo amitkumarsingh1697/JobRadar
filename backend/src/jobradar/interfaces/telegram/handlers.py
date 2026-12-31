@@ -640,16 +640,24 @@ class Dispatcher:
             view = self.s.apply_assist.stop(ctx.actor, ready.active.id)
             ctx.say(f"Apply assist stopped ({view.status}).")
             return
-        if not self.s.apply_assist.readiness(job_id).enabled:
+        ready = self.s.apply_assist.readiness(job_id)
+        if ready.allowed and not ready.enabled:
             raise ValidationFailedError(
                 "apply assist is off. Turn it on in Settings → Apply assist first."
             )
         r = self.s.apply_prep.review(job_id)
-        if r.route != "form":
+        if r.route == "manual":
             raise ValidationFailedError(r.route_note or "This job has no form to fill.")
         if r.blockers:
             raise ValidationFailedError(r.blockers[0])
         ref = uuid.UUID(r.job_id).hex
+        if r.email is not None:
+            # Approve on the phone only what the phone shows in full.
+            whole = len(text := email_text(r)) <= 3900
+            buttons = [[{"text": "Approve and save as a Gmail draft",
+                         "callback_data": f"ap:{ref}:{r.fingerprint}"}]]  # fmt: skip
+            ctx.say(text[:3900], buttons if r.email.accounts and whole else None)
+            return
         ctx.say(
             review_text(r)[:3900],
             [[{"text": "Approve and open on my Mac",
@@ -657,7 +665,17 @@ class Dispatcher:
         )  # fmt: skip
 
     def _open_form(self, ctx: _Ctx, job_id: str, fingerprint: str) -> str:
-        self.s.apply_prep.approve(ctx.actor, job_id, fingerprint)
+        r = self.s.apply_prep.approve(ctx.actor, job_id, fingerprint)
+        if r.email is not None:
+            r = self.s.apply_prep.save_draft(ctx.actor, job_id)
+            where = r.email.draft_in if r.email else "Gmail"
+            ctx.say(
+                f"The email for {r.title} at {r.company} is in the Drafts folder of "
+                f"{where}, with your resume attached. {self.brand} never sends it: "
+                "open Gmail, check it and press Send yourself. After that, tell me with "
+                f"/submitted {r.job_id[:8]}"
+            )
+            return "Draft saved"
         view = self.s.apply_assist.start(ctx.actor, job_id)
         ctx.say(
             f"Opening the {view.ats.title()} application form for {view.job_title} at "
@@ -794,11 +812,13 @@ class Dispatcher:
             ctx.say(f"Checking Gmail… (task {task.id[:8]})")
             return
         st = self.s.gmail.status()
-        lines = [f"Gmail: {st.status}" + (f" ({st.email})" if st.email else "")]
-        if st.last_sync_at:
-            lines.append(f"Last check: {_when(st.last_sync_at)}, {st.last_sync_count} new")
-        if st.last_error:
-            lines.append(f"Problem: {st.last_error}")
+        lines = []
+        for a in self.s.gmail.accounts() or [st]:
+            lines.append(f"Gmail: {a.status}" + (f" ({a.email})" if a.email else ""))
+            if a.last_sync_at:
+                lines.append(f"Last check: {_when(a.last_sync_at)}, {a.last_sync_count} new")
+            if a.last_error:
+                lines.append(f"Problem: {a.last_error}")
         lines.append(f"To review: {st.pending_review}")
         ctx.say("\n".join(lines))
 
@@ -1102,6 +1122,21 @@ def review_text(r: Any) -> str:
     if not r.questions_known:
         lines += ["", "This form doesn't publish its questions, so others may come up."]
     lines += ["", "Change anything in the web app: the job, then Application & resume."]
+    return "\n".join(lines)
+
+
+def email_text(r: Any) -> str:
+    """The application email as one message."""
+    e = r.email
+    chosen = next(a for a in e.addresses if a.email == e.to)
+    lines = [f"Check your application email: {r.title} at {r.company}", "",
+             f"To: {e.to}", chosen.why]  # fmt: skip
+    if chosen.warning:
+        lines.append(chosen.warning)
+    lines += [f"Subject: {e.subject}", f"Attached: {e.attachment}", "", e.body, ""]
+    if not e.accounts:
+        lines.append("No Gmail account lets me save drafts, so copy this and attach your resume.")
+    lines.append("Change anything in the web app: the job, then Application & resume.")
     return "\n".join(lines)
 
 

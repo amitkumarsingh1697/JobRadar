@@ -1367,4 +1367,15 @@ Amit approved the plan for Section B (JR-P2-01 … 08) and Section C (JR-P3-01) 
 | Decisions | The approval is a fingerprint of the form address, documents, fields and answers. Permission to work and sponsorship are saved per country and never used for another. A choice is picked only when one option says exactly the saved answer. Personal questions and declarations are never answered, even when saved. Audit entries name the question, never the answer. No AI writes any answer |
 | Limits | Radio buttons, tick boxes, several-choice questions and extra files stay with the user. Greenhouse's EU boards and Lever and Ashby don't publish questions before the form opens |
 | Tests | `unit/test_answers.py`, `integration/test_apply_prep.py` (two with a real browser), `integration/test_api_writes.py`, `integration/test_telegram.py`, `frontend/src/features/jobs/applicationReview.test.ts` |
-| Remaining | Email route and Gmail drafts (part 2). Mac deploy with migration 0033 after a verified backup |
+| Remaining | Mac deploy with migration 0033 after a verified backup |
+
+## 74. Section B step 6 and Section C part 2 — Gmail accounts and applications by email (31 Dec 2026; migration 0034)
+
+| | |
+|---|---|
+| Objective | JR-P2-07 (second Gmail account first) and JR-P3-01 for postings that take applications by email |
+| Implemented | `gmail_account` holds several rows, one per address; `email_message.account_id`, unique with `provider_id`. `GmailService.accounts/sync/_sync_account`: `SyncResult.failed` and `expired` name the accounts that failed. `domain/application_email.py` picks addresses, writes subject and body, and builds the MIME message. `ApplyPrepService` has the route `email`, the fingerprint covers address, subject, body and resume, and `save_draft` needs a current approval. `GmailApi.save_draft` (`POST`/`PUT /drafts`). `application_prep.email` keeps the user's wording, `draft` the saved draft |
+| Decisions | Google has no narrower scope for drafts than `gmail.compose`, which also permits sending; it is asked for only with `--drafts`, reading works without it, and a test fails if the client ever contains a send path. A form, when there is one, wins over an email address. An address counts only when the posting links it, asks for applications next to it, or it is a hiring mailbox. Saving again replaces the same draft. Outlook waits until it is needed; Yahoo is left out |
+| Limits | Google sign-in still runs on the Mac. A changed draft in Gmail is overwritten if the email is approved and saved again. LinkedIn, Naukri, Hirist and Wellfound come only from alert emails and pasted jobs |
+| Tests | `unit/test_application_email.py`, `integration/test_gmail.py` (accounts and drafts), `integration/test_apply_prep.py`, `integration/test_telegram.py`, `integration/test_api_writes.py`, `frontend/src/features/jobs/applicationReview.test.ts` |
+| Remaining | Mac deploy with migration 0034 after a verified backup. Trying the Google app "In production", which would end the 7-day sign-in, is the owner's step in Google Cloud |

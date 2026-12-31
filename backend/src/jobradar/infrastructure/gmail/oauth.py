@@ -1,7 +1,8 @@
 """Google OAuth for an installed (Desktop) app: loopback redirect + PKCE.
 
 The owner creates their own OAuth client in their own Google Cloud project and gives
-JobRadar its JSON file. Only the read-only Gmail scope is ever requested. Tokens and the
+JobRadar its JSON file. The read-only Gmail scope is requested, plus the drafts scope when
+the owner asks for it. Tokens and the
 client secret never appear in exceptions or logs from here.
 """
 
@@ -22,6 +23,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import httpx
 
 SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+# Google words this one "Manage drafts and send emails": there is no narrower scope for
+# drafts. JobRadar has no code that sends, and asks for it only on request.
+DRAFT_SCOPE = "https://www.googleapis.com/auth/gmail.compose"
 AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URI = "https://oauth2.googleapis.com/token"  # noqa: S105 (an endpoint URL)
 REVOKE_URI = "https://oauth2.googleapis.com/revoke"
@@ -96,18 +100,20 @@ def pkce_pair() -> tuple[str, str]:
 
 
 def authorization_url(
-    client: OAuthClient, redirect_uri: str, state: str, challenge: str, login_hint: str = ""
-) -> str:
+    client: OAuthClient, redirect_uri: str, state: str, challenge: str, login_hint: str = "",
+    *, drafts: bool = False,
+) -> str:  # fmt: skip
     params = {
         "client_id": client.client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
-        "scope": SCOPE,
+        "scope": f"{SCOPE} {DRAFT_SCOPE}" if drafts else SCOPE,
         "state": state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
         "access_type": "offline",
-        "prompt": "consent",  # always returns a refresh token
+        # consent always returns a refresh token; the account is chosen every time
+        "prompt": "consent select_account",
         "include_granted_scopes": "false",
     }
     if login_hint:

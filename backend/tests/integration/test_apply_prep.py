@@ -6,7 +6,10 @@ import json
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
+from email import message_from_bytes
+from email.policy import default
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -17,6 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application.answers import AnswerService
 from jobradar.application.apply_prep import ApplyPrepService
 from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
+from jobradar.application.gmail import SavedDraft
 from jobradar.application.tracker import TrackerService
 from jobradar.domain.apply_assist import greenhouse_questions
 from jobradar.infrastructure.browser.apply_browser import FillOutcome
@@ -300,3 +304,109 @@ def test_real_browser_answers_questions_seen_only_on_the_page(prep: Prep, tmp_pa
     assert {"What is your notice period?", "Are you legally authorized to work in India?",
             "Willing to relocate?"} <= set(view.filled)  # fmt: skip
     assert {"Why Acme?", "Gender"} <= set(view.left_for_you)
+
+
+# ------------------------------------------------------- applications by email (part 2)
+
+POSTING = (
+    "Build payment services in Java. We are hiring now.\n"
+    "Send your CV to careers@acme.example with the job title in the subject.\n"
+    "Questions about privacy: privacy@acme.example. Our office manager is ravi@acme.example."
+)
+
+
+class FakeGmail:
+    def __init__(self, *, drafts: bool) -> None:
+        self.can_draft = drafts
+        self.saved: list[tuple[bytes, Any]] = []
+
+    def accounts(self) -> list[Any]:
+        return [SimpleNamespace(email="me@example.com", can_draft=self.can_draft,
+                                status="connected")]  # fmt: skip
+
+    def save_draft(self, actor: Any, raw: bytes, *, replace: Any = None) -> SavedDraft:
+        self.saved.append((raw, replace))
+        return SavedDraft("d1", 1, "me@example.com")
+
+
+def _by_email(prep: Prep, gmail: FakeGmail, apply_url: str = "https://acme.example/jobs/7") -> None:
+    prep.service = ApplyPrepService(
+        prep.setup.sessions, prep.answers, data_dir=prep.setup.data, gmail=gmail,  # type: ignore[arg-type]
+        clock=lambda: prep.now,
+    )  # fmt: skip
+    with transaction(prep.setup.sessions) as s:
+        s.execute(update(Job).where(Job.id == prep.job)
+                  .values(apply_url=apply_url, description_text=POSTING))  # fmt: skip
+
+
+def test_email_application_is_reviewed_then_saved_as_a_draft(prep: Prep) -> None:
+    gmail = FakeGmail(drafts=True)
+    _by_email(prep, gmail)
+    prep.setup.reviewed_resume()
+    r = prep.service.review(prep.job)
+    assert r.route == "email" and r.email is not None and not r.blockers
+    assert [a.email for a in r.email.addresses] == ["careers@acme.example"]  # not a person's
+    assert "Send your CV to careers@acme.example" in (r.email.addresses[0].context or "")
+    assert r.title in r.email.subject and r.company in r.email.body
+    assert "My resume is attached." in r.email.body and r.email.accounts == ["me@example.com"]
+    with pytest.raises(ValidationFailedError, match="approve this email first"):
+        prep.service.save_draft(ACTOR, prep.job)
+
+    for bad in ({"to": "boss@else.example"}, {"subject": "x" * 201}):
+        with pytest.raises(ValidationFailedError):
+            prep.service.update(ACTOR, prep.job, {"email": bad})
+    r = prep.service.update(ACTOR, prep.job, {"email": {
+        "subject": "Java role\nBcc: x@evil.example", "body": "Hello,\n\nPlease see my resume."}})  # fmt: skip
+    assert r.email is not None and r.email.edited
+    prep.service.approve(ACTOR, prep.job, r.fingerprint)
+    r = prep.service.save_draft(ACTOR, prep.job)
+    assert r.email is not None and r.email.draft_current and r.email.draft_in == "me@example.com"
+    msg = message_from_bytes(gmail.saved[0][0], policy=default)
+    assert msg["To"] == "careers@acme.example" and msg["Bcc"] is None and msg["From"] is None
+    assert msg["Subject"] == "Java role Bcc: x@evil.example"
+    files = list(msg.iter_attachments())
+    assert [f.get_filename() for f in files] == [r.email.attachment]
+    assert files[0].get_content()[:2] == b"PK"  # the real document
+    assert "Please see my resume." in msg.get_body().get_content()  # type: ignore[union-attr]
+    # Saving a draft is not applying.
+    assert TrackerService(prep.setup.sessions).get(prep.job).applied_at is None
+
+    # Changed again: approve again, and the same draft is replaced.
+    r = prep.service.update(ACTOR, prep.job, {"email": {"subject": None, "body": None}})
+    assert r.email and not r.email.edited and not r.approved and not r.email.draft_current
+    prep.service.approve(ACTOR, prep.job, r.fingerprint)
+    prep.service.save_draft(ACTOR, prep.job)
+    assert gmail.saved[1][1] == (1, "d1")
+    with prep.setup.sessions() as s:
+        log = json.dumps([e.details for e in s.scalars(select(AuditEvent))], default=str)
+    assert "Please see my resume" not in log and "careers@" not in log
+
+
+def test_reviewed_cover_letter_becomes_the_email(prep: Prep) -> None:
+    _by_email(prep, FakeGmail(drafts=False), "mailto:jobs@acme.example?subject=Ref%20JR-7")
+    prep.setup.reviewed_resume()
+    letter = prep.setup.materials.generate(ACTOR, prep.job, "cover_letter", tailor=False)
+    prep.setup.materials.mark_reviewed(ACTOR, letter.id)
+    r = prep.service.review(prep.job)
+    assert r.email is not None and r.email.to == "jobs@acme.example" and r.email.accounts == []
+    assert r.email.subject == "Ref JR-7"  # the link's own wording
+    assert r.email.body.startswith("Dear Hiring Team,") and len(r.email.body) > 200
+    r = prep.service.update(ACTOR, prep.job, {"cover_letter_id": None})
+    assert r.email is not None and len(r.email.body) < 400
+
+
+def test_no_email_route_without_an_address_or_with_a_form(prep: Prep) -> None:
+    gmail = FakeGmail(drafts=True)
+    _by_email(prep, gmail)
+    prep.setup.reviewed_resume()
+    with transaction(prep.setup.sessions) as s:
+        s.execute(update(Job).where(Job.id == prep.job).values(description_text="Java."))
+    r = prep.service.review(prep.job)
+    assert r.route == "manual" and r.email is None
+    with pytest.raises(ValidationFailedError, match="by email"):
+        prep.service.save_draft(ACTOR, prep.job)
+    with pytest.raises(ValidationFailedError, match="by email"):
+        prep.service.update(ACTOR, prep.job, {"email": {"subject": "x"}})
+    _by_email(prep, gmail, GREENHOUSE)
+    r = prep.service.review(prep.job)
+    assert r.route == "form" and r.email is None and r.emails == ["careers@acme.example"]

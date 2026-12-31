@@ -6,17 +6,23 @@ with the reason. ``approve`` records exactly those values (a fingerprint), and a
 only be opened with what was approved: change an answer, a document or the profile, and it
 has to be approved again. Approving opens nothing and sends nothing, and neither opening
 nor filling a form ever marks a job as applied.
+
+A posting without a supported form may ask for applications by email. The review then
+shows that email (address from the posting, subject, body, attached resume); once
+approved it can be saved as a Gmail draft. JobRadar never sends it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import json
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -26,9 +32,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from jobradar.application import audit
 from jobradar.application.actor import Actor
 from jobradar.application.answers import AnswerService
-from jobradar.application.apply_assist import RESUME_KINDS, Approved, contact_of
+from jobradar.application.apply_assist import (
+    RESUME_KINDS,
+    Approved,
+    contact_of,
+    file_stem,
+    material_file,
+)
 from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
+from jobradar.application.gmail import GmailService
 from jobradar.domain import answers as rules
+from jobradar.domain import application_email as mail
 from jobradar.domain.apply_assist import (
     AssistRefused,
     FieldFill,
@@ -39,10 +53,10 @@ from jobradar.domain.apply_assist import (
     greenhouse_ref,
     target_for,
 )
-from jobradar.domain.contacts import posted_contacts
 from jobradar.infrastructure.db.models import (
     ApplicationPrep,
     Company,
+    CompanyDomain,
     Job,
     JobCompensation,
     JobLocation,
@@ -81,11 +95,27 @@ class Item:
 
 
 @dataclass(frozen=True, slots=True)
+class EmailPart:
+    """The application email, for a posting that asks for one."""
+
+    to: str
+    addresses: list[mail.Address]  # the posting's own; no other address can be chosen
+    subject: str
+    body: str
+    edited: bool  # you changed the wording
+    attachment: str | None  # the resume's file name
+    accounts: list[str]  # Gmail accounts that let JobRadar save a draft
+    draft_in: str | None = None  # the account the draft was saved in
+    draft_saved_at: datetime | None = None
+    draft_current: bool = False  # the saved draft says exactly this
+
+
+@dataclass(frozen=True, slots=True)
 class Review:
     job_id: str
     title: str
     company: str
-    route: str  # form | manual
+    route: str  # form | email | manual
     route_note: str | None
     ats: str | None
     form_url: str | None
@@ -105,6 +135,7 @@ class Review:
     fingerprint: str
     approved: bool
     approved_at: datetime | None
+    email: EmailPart | None = None
 
 
 class ApplyPrepService:
@@ -113,12 +144,16 @@ class ApplyPrepService:
         sessions: sessionmaker[Session],
         answers: AnswerService,
         *,
+        data_dir: Path | None = None,
+        gmail: GmailService | None = None,
         fetcher: Callable[[], SafeFetcher] | None = None,
         explain: Callable[[uuid.UUID], dict[str, Any] | None] = lambda _id: None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._sessions = sessions
         self._answers = answers
+        self._data_dir = data_dir
+        self._gmail = gmail
         self._fetcher = fetcher
         self._explain = explain
         self._now = clock
@@ -132,6 +167,9 @@ class ApplyPrepService:
 
     def _review(self, jid: uuid.UUID) -> Review:
         saved = self._answers.all()
+        gmails = [a.email or "" for a in self._gmail.accounts()
+                  if a.can_draft and a.status in ("connected", "unreachable")
+                  ] if self._gmail else []  # fmt: skip
         with self._sessions() as session:
             job, company = _job(session, jid)
             prep = _prep(session, jid)
@@ -156,6 +194,7 @@ class ApplyPrepService:
             covered: set[str] = set()
             if resume is None:
                 blockers.append("Mark a resume for this job as reviewed first.")
+            contact = None
             try:
                 contact = contact_of(session)
             except ValidationFailedError as exc:
@@ -181,24 +220,52 @@ class ApplyPrepService:
                 for a in _usable(saved, countries)
             ]  # fmt: skip
             stated = _not_stated(session, job)
-            emails = [c.email for c in posted_contacts(job.description_text, job.apply_url)
-                      if c.kind == "hr"]  # fmt: skip
+            addresses = mail.application_addresses(
+                job.description_text, job.apply_url, company, _domains(session, job.company_id)
+            )
+            email = None
+            if target is None and addresses:
+                content = next((m.content for m in docs if letter and str(m.id) == letter.id), None)
+                own_words = dict(prep.email or {}) if prep else {}
+                known_to = {a.email for a in addresses}
+                email = EmailPart(
+                    to=own_words["to"] if own_words.get("to") in known_to else addresses[0].email,
+                    addresses=addresses,
+                    subject=own_words.get("subject")
+                    or mail.subject_for(job.title, contact, job.apply_url),
+                    body=own_words.get("body")
+                    or mail.body_for(job.title, company, contact, content),
+                    edited=bool(own_words.get("subject") or own_words.get("body")),
+                    attachment=f"{file_stem(contact.name)}-Resume.docx"
+                    if contact and resume else None,
+                    accounts=gmails,
+                )  # fmt: skip
         match = self._explain(jid) or {}
         gaps = [r["text"] for r in match.get("reasons", []) if r["tone"] == "concern"][:6]
-        print_ = _fingerprint(target, resume, letter, fields + asked + if_asked)
+        print_ = (
+            _fingerprint(target, resume, letter, fields + asked + if_asked) if email is None
+            else _digest([email.to, email.subject, email.body, resume.id if resume else None])
+        )  # fmt: skip
+        if email is not None and prep is not None and prep.draft:
+            email = dataclasses.replace(
+                email, draft_in=prep.draft.get("email"),
+                draft_saved_at=datetime.fromisoformat(prep.draft["saved_at"]),
+                draft_current=prep.draft.get("fingerprint") == print_,
+            )  # fmt: skip
         approved = bool(prep and not blockers and prep.approved_fingerprint == print_)
         return Review(
             job_id=str(jid), title=job.title, company=company,
-            route="form" if target else "manual", route_note=route_note,
+            route="form" if target else "email" if email else "manual", route_note=route_note,
             ats=target.ats.value if target else None,
             form_url=target.form_url if target else None,
-            posting_url=job.apply_url or job.canonical_url, emails=emails,
+            posting_url=job.apply_url or job.canonical_url, emails=[a.email for a in addresses],
             resumes=resumes, cover_letters=letters,
             resume_id=resume.id if resume else None,
             cover_letter_id=letter.id if letter else None,
             fields=fields, questions=asked, questions_known=known, if_asked=if_asked,
             not_stated=stated, gaps=gaps, blockers=blockers, fingerprint=print_,
             approved=approved, approved_at=prep.approved_at if prep and approved else None,
+            email=email,
         )  # fmt: skip
 
     # ----------------------------------------------------------------- changes
@@ -222,6 +289,8 @@ class ApplyPrepService:
                 row.no_cover_letter = wanted is None
             if changes.get("answers"):
                 row.answers = _merge_answers(dict(row.answers), changes["answers"], known)
+            if changes.get("email"):
+                row.email = _merge_email(dict(row.email or {}), changes["email"], now_.email)
             row.updated_at = self._now()
             audit.record(session, actor, "application.prepared", "job", str(jid),
                          fields=sorted(changes))  # fmt: skip
@@ -231,7 +300,7 @@ class ApplyPrepService:
         """Approve exactly what the user is looking at. Nothing is opened or sent."""
         jid = _uuid(job_id)
         now_ = self._review(jid)
-        if now_.route != "form":
+        if now_.route == "manual":
             raise ValidationFailedError(_sentence(now_.route_note or "This job has no form."))
         if now_.blockers:
             raise ValidationFailedError(now_.blockers[0])
@@ -242,6 +311,41 @@ class ApplyPrepService:
             row.approved_fingerprint, row.approved_at = fingerprint, self._now()
             audit.record(session, actor, "application.approved", "job", str(jid),
                          fingerprint=fingerprint)  # fmt: skip
+        return self._review(jid)
+
+    def save_draft(self, actor: Actor, job_id: str) -> Review:
+        """Save the approved email in Gmail's Drafts, replacing the one saved before.
+
+        It is not sent and the job is not marked as applied: both are the user's to do."""
+        jid = _uuid(job_id)
+        r = self._review(jid)
+        if r.email is None:
+            raise ValidationFailedError("This job doesn't take applications by email.")
+        if r.blockers:
+            raise ValidationFailedError(r.blockers[0])
+        if not r.approved or r.resume_id is None:
+            raise ValidationFailedError("Check and approve this email first.")
+        if self._gmail is None or self._data_dir is None:
+            raise ValidationFailedError("Gmail isn't available here. Copy the email instead.")
+        with self._sessions() as session:
+            resume = session.get(Material, uuid.UUID(r.resume_id))
+            if resume is None:
+                raise NotFoundError("resume not found")
+            path = material_file(session, self._data_dir, resume)
+            prep = _prep(session, jid)
+            old = dict(prep.draft) if prep is not None and prep.draft else None
+        raw = mail.build_message(r.email.to, r.email.subject, r.email.body,
+                                 [(r.email.attachment or path.name, path)])  # fmt: skip
+        saved = self._gmail.save_draft(
+            actor, raw, replace=(int(old["account_id"]), str(old["id"])) if old else None
+        )
+        with transaction(self._sessions) as session:
+            row = _ensure(session, jid)
+            row.draft = {"id": saved.id, "account_id": saved.account_id, "email": saved.email,
+                         "fingerprint": r.fingerprint,
+                         "saved_at": self._now().isoformat()}  # fmt: skip
+            audit.record(session, actor, "application.draft_saved", "job", str(jid),
+                         fingerprint=r.fingerprint)  # fmt: skip
         return self._review(jid)
 
     def approved(self, job_id: str) -> Approved:
@@ -335,6 +439,41 @@ def _question(
     return item(reply.answer.text, "Your saved answer", None)
 
 
+def _merge_email(
+    current: dict[str, str], new: dict[str, str | None], email: EmailPart | None
+) -> dict[str, str]:
+    """Your wording of the email; an empty value goes back to the prepared one."""
+    if email is None:
+        raise ValidationFailedError("This job doesn't take applications by email.")
+    limits = {"to": 320, "subject": mail.MAX_SUBJECT, "body": mail.MAX_BODY}
+    for key, value in new.items():
+        if key not in limits:
+            raise ValidationFailedError("Only the address, subject and body can be changed.")
+        text = (value or "").strip()
+        if key != "body":
+            text = mail.one_line(text)
+        if len(text) > limits[key]:
+            raise ValidationFailedError(f"The {key} is at most {limits[key]:,} characters.")
+        if key == "to" and text and text not in {a.email for a in email.addresses}:
+            raise ValidationFailedError("Pick an address the posting itself gives.")
+        if text:
+            current[key] = text
+        else:
+            current.pop(key, None)
+    return current
+
+
+def _domains(session: Session, company_id: uuid.UUID) -> list[str]:
+    """The company's own web domains (never a job board's)."""
+    known = session.scalars(
+        select(CompanyDomain.domain).where(
+            CompanyDomain.company_id == company_id, CompanyDomain.role != "apply"
+        )
+    ).all()
+    main = session.scalar(select(Company.domain).where(Company.id == company_id))
+    return sorted({*known, *([main] if main else [])})
+
+
 def _merge_answers(
     current: dict[str, str], new: dict[str, str | None], known: dict[str, Item]
 ) -> dict[str, str]:
@@ -368,6 +507,10 @@ def _fingerprint(
         docs,
         [[i.key, i.question, i.value] for i in items],
     ]
+    return _digest(facts)
+
+
+def _digest(facts: list[Any]) -> str:
     return hashlib.sha256(json.dumps(facts, ensure_ascii=False).encode()).hexdigest()[:16]
 
 

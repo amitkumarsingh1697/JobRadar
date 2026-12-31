@@ -59,9 +59,9 @@ export function JobMaterials({ jobId, materials }: { jobId: string; materials: M
           const busy = busyKind === kind;
           const cov = latest ? coverage(latest) : null;
           return (
-            <li key={kind} className="flex items-center gap-3 px-3 py-2.5">
+            <li key={kind} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
               <FileText className="size-4 shrink-0 text-muted" aria-hidden />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-40 flex-1">
                 <p className="text-sm font-medium text-fg">{KIND_LABEL[kind]}</p>
                 <p className="truncate text-xs text-faint">
                   {latest

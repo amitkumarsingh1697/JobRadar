@@ -115,7 +115,8 @@ export function ApplyAssist({ jobId, app }: { jobId: string; app: Application | 
   const active = r.active;
   const busy = !!active && !active.finished_at && LIVE.has(active.status);
 
-  if (!r.enabled)
+  // A job without a form needs no browser window, so its review doesn't wait for the switch.
+  if (!r.enabled && r.allowed)
     return (
       <p className="text-sm text-muted">
         Apply assist is off. When it's on, it opens this job's application form in a browser window on your Mac, fills in the values you approved, and stops. You always check the form
