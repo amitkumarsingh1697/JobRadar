@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { Skeleton } from "@/components/ui/skeleton";
+import { describeFilters } from "@/features/discover/describe";
 import { errorMessage, v2 } from "@/lib/api";
 import type { SavedSearch } from "@/lib/types";
 
@@ -21,9 +22,8 @@ export const ALERT_LABEL: Record<SavedSearch["alert_mode"], string> = {
 /** Plain words for a saved search's filters, e.g. "“java” · good matches or better". */
 export function describe(s: Pick<SavedSearch, "filters" | "min_band">): string {
   const parts: string[] = [];
-  const q = s.filters.q;
-  if (typeof q === "string" && q) parts.push(`“${q}”`);
-  for (const [k, v] of Object.entries(s.filters)) if (k !== "q") parts.push(`${k.replace(/_/g, " ")}: ${Array.isArray(v) ? v.join(", ") : String(v)}`);
+  const filters = describeFilters(s.filters);
+  if (filters !== "All jobs") parts.push(filters);
   if (s.min_band) parts.push(s.min_band === "strong" ? "strong matches only" : `${s.min_band} matches or better`);
   return parts.join(" · ") || "All jobs";
 }

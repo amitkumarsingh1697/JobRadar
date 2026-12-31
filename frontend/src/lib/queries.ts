@@ -1,7 +1,7 @@
-import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, ApiError, type Query, v2 } from "./api";
 import { DEFAULT_BRAND, offered } from "./capabilities";
-import type { Account, AiNotice, ConsentState, Application, DataExport, DeliverySetting, DeviceSession, InboxItem, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, JobDetailV2, JobPostings, Material, Me, Run, Schedule, Source, Task } from "./types";
+import type { Account, AiNotice, ConsentState, Application, DataExport, DeliverySetting, DeviceSession, InboxItem, PublicAuth, Brand, DashboardSummary, Email, GmailStatus, Job, JobCounts, JobDetail, JobDetailV2, JobPostings, Material, Me, Run, SavedSearch, Schedule, Source, Task } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,6 +24,7 @@ export const keys = {
   consents: ["consents"] as const,
   brand: ["brand"] as const,
   jobs: (q: Query) => ["jobs", q] as const,
+  jobList: (q: Query) => ["jobs", "list", q] as const,
   jobsAll: ["jobs"] as const,
   job: (id: string) => ["job", id] as const,
   jobV2: (id: string) => ["jobV2", id] as const,
@@ -83,6 +84,39 @@ export const useJobs = (q: Query) =>
     queryFn: () => api.get<{ items: Job[] }>("/jobs", q).then((r) => r.items),
     placeholderData: keepPreviousData,
   });
+
+export interface JobPage {
+  items: Job[];
+  total: number;
+  next_cursor: string | null;
+}
+
+/** The Jobs screen's list: filtered on the server, a page at a time. */
+export const useJobList = (q: Query) =>
+  useInfiniteQuery({
+    queryKey: keys.jobList(q),
+    queryFn: ({ pageParam }) => v2.get<JobPage>("/jobs/list", { ...q, limit: 100, cursor: pageParam || undefined }),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    placeholderData: keepPreviousData,
+  });
+
+export interface FilterOption {
+  value: string;
+  label: string;
+  count: number;
+}
+
+/** What the filter menus offer, from the jobs you have. */
+export const useJobOptions = () =>
+  useQuery({
+    queryKey: ["jobOptions"],
+    queryFn: () => v2.get<{ options: Record<"country" | "city" | "skill" | "industry" | "employment_type", FilterOption[]> }>("/jobs/options").then((r) => r.options),
+    staleTime: 5 * 60_000,
+  });
+
+export const useSavedSearches = () =>
+  useQuery({ queryKey: ["savedSearches"], queryFn: () => v2.get<{ saved_searches: SavedSearch[] }>("/saved-searches").then((r) => r.saved_searches) });
 
 export const useJob = (id: string | undefined) =>
   useQuery({

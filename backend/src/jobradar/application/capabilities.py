@@ -130,7 +130,8 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         "job_search", "Search jobs, save or hide them, and keep saved searches",
         Layer.EVERYDAY, BOTH,
-        api=("/v2/jobs/search", "/v2/jobs/{job_id}", "/v2/jobs/{job_id}/save",
+        api=("/v2/jobs/search", "/v2/jobs/list", "/v2/jobs/options",
+             "/v2/jobs/{job_id}", "/v2/jobs/{job_id}/save",
              "/v2/jobs/{job_id}/dismiss", "/v2/jobs/{job_id}/postings",
              "/v2/jobs/{job_id}/eligibility",
              "/v2/feed", "/v2/feed/sections", "/v2/feed/facets", "/v2/feed/seen",

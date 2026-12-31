@@ -455,6 +455,11 @@ def _core(words: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(out)
 
 
+def core_words(normalized: str) -> tuple[str, ...]:
+    """A normalized title's words without level words and trailing noise."""
+    return _core(tuple(normalized.split()))
+
+
 def classify(
     title: str,
     skills: list[SkillHit] | None = None,

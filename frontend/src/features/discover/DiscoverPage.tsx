@@ -8,7 +8,7 @@ import { useRunNow } from "@/features/automation/useRunNow";
 import { useSetStatus } from "@/features/jobs/useSetStatus";
 import { errorMessage } from "@/lib/api";
 import { discoverSince } from "@/lib/local";
-import { useJobCounts, useJobs } from "@/lib/queries";
+import { useJobCounts, useJobList } from "@/lib/queries";
 import type { Job } from "@/lib/types";
 import { useMedia } from "@/lib/useMedia";
 import { FilterBar } from "./FilterBar";
@@ -40,9 +40,9 @@ export function DiscoverPage() {
 
   const state = useMemo(() => parseDiscover(params), [params]);
   const query = useMemo(() => toApiQuery(state, since), [state, since]);
-  const jobs = useJobs(query);
+  const jobs = useJobList(query);
   const counts = useJobCounts(since);
-  const list = useMemo(() => jobs.data ?? [], [jobs.data]);
+  const list = useMemo(() => jobs.data?.pages.flatMap((p) => p.items) ?? [], [jobs.data]);
 
   const search = params.toString();
   const select = useCallback(
@@ -123,7 +123,7 @@ export function DiscoverPage() {
     );
   else if (list.length === 0)
     body = filtered ? (
-      <EmptyState icon={SearchX} title="No jobs match these filters" action={<Button onClick={() => setState(clearFilters(state))}>Clear filters</Button>} />
+      <EmptyState icon={SearchX} title="No jobs match these filters" action={<Button onClick={() => setState(clearFilters(state))}>Reset filters</Button>} />
     ) : counts.data?.all === 0 ? (
       <EmptyState
         icon={Inbox}
@@ -141,11 +141,23 @@ export function DiscoverPage() {
         {state.view === "top" ? "New jobs show up after the next search." : "Try another view."}
       </EmptyState>
     );
-  else body = <JobList jobs={list} selectedId={jobId} since={since} onSelect={(id) => select(id)} onToggleSave={toggleSave} />;
+  else
+    body = (
+      <>
+        <JobList jobs={list} selectedId={jobId} since={since} onSelect={(id) => select(id)} onToggleSave={toggleSave} />
+        {jobs.hasNextPage && (
+          <div className="p-4 text-center">
+            <Button variant="secondary" loading={jobs.isFetchingNextPage} onClick={() => void jobs.fetchNextPage()}>
+              Show more jobs
+            </Button>
+          </div>
+        )}
+      </>
+    );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <FilterBar state={state} onChange={setState} counts={counts.data} resultCount={jobs.data?.length} loading={jobs.isFetching} />
+      <FilterBar state={state} onChange={setState} counts={counts.data} resultCount={jobs.data?.pages[0]?.total} loading={jobs.isFetching} onOpenView={setState} />
       <div className="flex min-h-0 flex-1">
         <div className="min-h-0 w-full overflow-y-auto border-border lg:w-[380px] lg:shrink-0 lg:border-r xl:w-[440px]">{body}</div>
         {wide && <div className="min-h-0 min-w-0 flex-1 bg-bg">{jobId ? <JobDetailPanel key={jobId} jobId={jobId} className="h-full" /> : <EmptyDetail />}</div>}

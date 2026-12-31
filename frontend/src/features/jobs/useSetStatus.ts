@@ -1,7 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/lib/api";
-import { keys } from "@/lib/queries";
+import { keys, type JobPage } from "@/lib/queries";
 import type { AppStatus, Application, Job, JobDetail } from "@/lib/types";
 import { STATUS_LABEL } from "@/lib/vocab";
 
@@ -36,8 +36,10 @@ export function useSetStatus() {
   const qc = useQueryClient();
 
   const patchCaches = (jobId: string, status: AppStatus) => {
-    qc.setQueriesData<Job[]>({ queryKey: keys.jobsAll }, (rows) =>
-      rows?.map((j) => (j.id === jobId ? { ...j, application_status: status } : j)),
+    const patch = (rows: Job[]) => rows.map((j) => (j.id === jobId ? { ...j, application_status: status } : j));
+    // Short lists hold plain rows; the Jobs screen holds pages.
+    qc.setQueriesData<Job[] | InfiniteData<JobPage>>({ queryKey: keys.jobsAll }, (data) =>
+      !data ? data : Array.isArray(data) ? patch(data) : { ...data, pages: data.pages.map((p) => ({ ...p, items: patch(p.items) })) },
     );
     qc.setQueryData<JobDetail>(keys.job(jobId), (d) =>
       d
