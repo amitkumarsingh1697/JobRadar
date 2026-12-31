@@ -6,6 +6,12 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Fix — "Backup restore test failed" alerts on good backups (31 Dec 2026)
+
+### Fixed
+- A backup taken while a search or mail sync was saving rows was reported as broken. The row counts were read after the database dump finished, so they included rows the dump did not hold. The dump, the counts and the schema revision now come from one database snapshot.
+- A real mismatch now names the table and both numbers in the alert.
+
 ## Section A complete (19 Dec 2026)
 
 ### Documentation

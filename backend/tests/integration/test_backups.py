@@ -79,6 +79,60 @@ def test_create_is_encrypted_private_and_verifiable(
     assert left == 0
 
 
+class BusyTools(PgTools):
+    """pg_dump while a search is running: a new row is committed right after the dump."""
+
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        super().__init__()
+        self._sessions = sessions
+
+    def _add(self, name: str) -> None:
+        with self._sessions.begin() as s:
+            s.execute(text("INSERT INTO employer (id, name, normalized_name, status) VALUES "
+                           "(gen_random_uuid(), :n, :n, 'approved')"), {"n": name})  # fmt: skip
+
+    def dump(self, target: Target, *, snapshot: str | None = None) -> bytes:
+        self._add("just before")
+        data = super().dump(target, snapshot=snapshot)
+        self._add("just after")
+        return data
+
+
+def test_backup_taken_while_jobs_are_being_saved_still_restores(
+    sessions: sessionmaker[Session], migrated: str, data_dir: Path
+) -> None:
+    svc = BackupService(sessions, migrated, data_dir, lambda: KEY, BusyTools(sessions),
+                        clock=lambda: NOW)  # fmt: skip
+    made = svc.create(CLI)
+    result = svc.verify(CLI, made.name)
+    assert result.ok, result.problems
+    assert result.tables == made.tables and made.tables["employer"] == 1  # one moment in time
+    assert _job_count(sessions) == 3
+
+
+def test_a_backup_missing_rows_still_fails_and_names_the_table(
+    sessions: sessionmaker[Session], migrated: str, data_dir: Path
+) -> None:
+    svc = make(sessions, migrated, data_dir)
+    made = svc.create(CLI)
+    dump, files, manifest = svc._open(svc.all()[0])
+    manifest["tables"]["employer"] = 5
+    sealed = KEY.seal_bytes(_pack(dump, files, manifest), "jobradar-backup-v1")
+    (data_dir / "backups" / made.name).write_bytes(
+        MAGIC + sealed.key_id.encode() + sealed.nonce + sealed.ciphertext
+    )
+    result = svc.verify(CLI, made.name)
+    assert not result.ok
+    assert result.problems == ["row counts differ from the manifest (employer 1 instead of 5)"]
+
+
+def test_snapshot_names_are_checked() -> None:
+    target = Target.from_url("postgresql://jr@127.0.0.1:1/db")
+    for bad in ("", "x; rm -rf /", "--file=/tmp/x"):
+        with pytest.raises(PgToolError, match="bad snapshot name"):
+            PgTools().dump(target, snapshot=bad)
+
+
 def test_wrong_key_damage_and_foreign_files_fail_cleanly(
     sessions: sessionmaker[Session], migrated: str, data_dir: Path
 ) -> None:
