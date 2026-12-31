@@ -6,6 +6,16 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section B, step 3 — Search profiles and "Worth a look" (31 Dec 2026)
+
+### Added
+- A saved search can have its own kinds of roles, its own idea of a good match (skills, kind of role, level and years, leadership, and pay, place and work mode can count more, less or not at all) and its own alert score. Its list is scored that way; every other list keeps the normal match score.
+- Run now, edit, duplicate, pause and delete for each saved search, on the Jobs screen and under Settings → Notifications. A copy starts without alerts, and resuming a paused search does not send the backlog.
+- "Worth a look" on the Jobs screen: strong matches (80 or more) that state pay up to 30% under your minimum, when the company is large or mid-size, you follow it, or the role is a step up. Each job says why. Both limits are under Profile → Expected salary. Company size says how big a company is, never how good.
+
+### Fixed
+- Gmail stopped syncing for good after one lost connection. The hourly sync now tries again by itself, and after a gap of more than two days it reads further back so no job email is missed.
+
 ## Section B, step 2 — Full filters, designation and experience search (31 Dec 2026)
 
 ### Added

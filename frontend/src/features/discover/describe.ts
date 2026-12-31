@@ -17,6 +17,7 @@ const LISTS: Record<string, (v: string) => string> = {
 /** A saved filter set in plain words, e.g. "Senior Java Engineer · 8–12 years · 70+ match". */
 export function describeFilters(f: Record<string, unknown>): string {
   const parts: string[] = [];
+  if (f.worth_a_look === true) parts.push("worth a look");
   const num = (k: string) => (typeof f[k] === "number" ? (f[k] as number) : null);
   if (typeof f.q === "string" && f.q) parts.push(`“${f.q}”`);
   for (const [key, value] of Object.entries(f)) {

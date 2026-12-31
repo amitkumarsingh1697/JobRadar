@@ -5,6 +5,16 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## Section B, step 3 (search profiles, Worth a look, Gmail retry) — 31 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, tsc, eslint | Pass | |
+| pytest, `JR_MODE=self_hosted` | 2,169 passed, 2 skipped | Five shards, one database each |
+| pytest, `JR_MODE=saas` | CI | Run by the pull request |
+| vitest | **78 passed** | |
+| Browser check (Chromium) | Pass, no page errors | Worth a look, created a search with its own weights, ran it |
+
 ## Section B, step 2 (filters, designation, experience) — 31 Dec 2026
 
 | Test | Result | Notes |

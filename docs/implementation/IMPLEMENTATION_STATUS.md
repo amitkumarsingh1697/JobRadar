@@ -1337,3 +1337,13 @@ Amit approved the plan for Section B (JR-P2-01 … 08) and Section C (JR-P3-01) 
 | Implemented | `domain/designation.py` reads a title as role families plus a level range (no new taxonomy). `JobFilter` gains `title`, `title_exact`, `experience_min/max`, `experience_stated`, `score_min`, `eligibility`, `application_status`, `company_tier`, `location_fit`, `source`, `salary_min` with a required `salary_currency`. `SearchService.listing` and `.options` back GET `/api/v2/jobs/list` (total, cursor) and `/api/v2/jobs/options`. Pay in another currency is compared through the newest stored rate; a job without published pay never passes a pay filter. The Jobs screen uses the new list; saved views are `saved_search` rows, so there is no second concept. No migration |
 | Tests | `integration/test_job_list_filters.py`, `unit/test_designation.py`, `frontend/src/features/discover/filters.test.ts` |
 | Remaining | Mac deploy after a verified backup. v1 `/jobs` stays for older callers |
+
+## 71. Section B — step 3: Search profiles and "Worth a look" (31 Dec 2026; migration 0031)
+
+| | |
+|---|---|
+| Objective | JR-P2-01 and JR-P2-03 without a second "search" concept and without scoring every job once per search |
+| Implemented | `saved_search` gains `paused`, `role_focus`, `weights`, `min_score`, `last_run_at`. `domain/search_lens.py` holds the focus and weights; `SearchService._score(lens)` re-weighs the stored `job_match_score.components` in SQL, so a search is never stale and nothing is rescored. With equal weights the formula gives the match score itself (tested). `search_id` on GET `/api/v2/jobs/list`; POST `/api/v2/saved-searches/{id}/run` and `/duplicate`. Digests use the same list and lens. `application/worth_look.py` is one SQL clause plus its reasons, behind the `worth_a_look` filter; limits are `user_search_preference.worth_look_pct` and `worth_look_min_score`. `GmailService.is_connected` includes `unreachable`, and a sync after a two-day gap reads up to `MAX_SYNC` |
+| Decisions | A job without stated pay is never "worth a look". Eligibility stays one verdict for every search. A role focus limits the list, it does not only rank it |
+| Tests | `integration/test_search_profiles.py`, `unit/test_search_lens.py`, `integration/test_gmail.py`, `frontend/src/features/searches/search.test.ts` |
+| Remaining | Mac deploy with migration 0031 after a verified backup |

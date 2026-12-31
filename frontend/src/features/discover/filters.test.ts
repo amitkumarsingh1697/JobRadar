@@ -56,6 +56,25 @@ describe("the API query", () => {
   });
 });
 
+describe("saved searches and worth a look", () => {
+  const id = "0f0e1d2c-3b4a-4c5d-8e6f-7a8b9c0d1e2f";
+
+  it("an open saved search scores the list and survives a reload", () => {
+    const s = parse(`search=${id}&q=java`);
+    expect(serializeDiscover(s).toString()).toBe(`search=${id}&q=java`);
+    expect(toApiQuery(s, "").search_id).toBe(id);
+    expect(toSavedFilters(s)).not.toHaveProperty("search_id");
+    expect(parse("search=../../etc").search).toBeNull();
+    expect(clearFilters(s).search).toBeNull();
+  });
+
+  it("worth a look is its own view, saved and opened again", () => {
+    const s = parse("view=worth");
+    expect(toApiQuery(s, "")).toMatchObject({ worth_a_look: true, application_status: ["untracked"] });
+    expect(fromSavedFilters(toSavedFilters(s))).toMatchObject({ state: { view: "worth" }, hidden: [] });
+  });
+});
+
 describe("saved views", () => {
   it("open with the same filters they were saved with", () => {
     const s = parse(FULL.replace("view=new&sort=recent&", ""));

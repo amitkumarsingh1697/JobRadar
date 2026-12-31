@@ -29,6 +29,8 @@ export interface SearchPrefs {
   salary_flex_pct: number | null;
   salary_negotiable: boolean | null;
   include_undisclosed_salary: boolean;
+  worth_look_pct?: number;
+  worth_look_min_score?: number;
 }
 
 export interface LocationPref {
@@ -94,6 +96,9 @@ export interface SalaryForm {
   component: string;
   flex: string;
   negotiable: boolean;
+  /** "Worth a look": how far below the minimum (0 turns it off), and from which match score. */
+  worthPct: string;
+  worthScore: string;
 }
 
 export function salaryForm(s: SearchPrefs | null | undefined): SalaryForm {
@@ -105,6 +110,8 @@ export function salaryForm(s: SearchPrefs | null | undefined): SalaryForm {
     component: s?.salary_floor_component ?? "base",
     flex: s?.salary_flex_pct != null ? String(s.salary_flex_pct) : "0",
     negotiable: s?.salary_negotiable ?? false,
+    worthPct: String(s?.worth_look_pct ?? 30),
+    worthScore: String(s?.worth_look_min_score ?? 80),
   };
 }
 
@@ -119,11 +126,16 @@ export function salaryBody(f: SalaryForm): { body: Record<string, unknown> } | {
   if (!/^[A-Za-z]{3}$/.test(f.currency)) return { error: "Currency is a 3-letter code, like INR or USD." };
   const flex = Number(f.flex);
   if (!Number.isInteger(flex) || flex < 0 || flex > 50) return { error: "Flexibility is a whole percentage from 0 to 50." };
+  const [worthPct, worthScore] = [Number(f.worthPct || NaN), Number(f.worthScore || NaN)];
+  if (!Number.isInteger(worthPct) || worthPct < 0 || worthPct > 50) return { error: "Worth a look: use a whole percentage from 0 to 50." };
+  if (!Number.isInteger(worthScore) || worthScore < 0 || worthScore > 100) return { error: "Worth a look: the match score is from 0 to 100." };
+  const worth = { worth_look_pct: worthPct, worth_look_min_score: worthScore };
   if (min === null) {
-    return { body: { salary_floor_amount: null, salary_floor_currency: null, salary_floor_period: null, salary_target_amount: null, salary_flex_pct: null, salary_negotiable: f.negotiable } };
+    return { body: { ...worth, salary_floor_amount: null, salary_floor_currency: null, salary_floor_period: null, salary_target_amount: null, salary_flex_pct: null, salary_negotiable: f.negotiable } };
   }
   return {
     body: {
+      ...worth,
       salary_floor_amount: min,
       salary_floor_currency: f.currency.toUpperCase(),
       salary_floor_period: f.period,

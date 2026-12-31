@@ -16,14 +16,14 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from jobradar.application.dto import JobView
 from jobradar.application.notifications import NotificationService
-from jobradar.application.search import SearchService
+from jobradar.application.search import SearchService, lens_of
 from jobradar.domain import job_filter as jf
 from jobradar.infrastructure.db.models import AppUser, SavedSearch
 from jobradar.infrastructure.db.scope import mine, user_scope
@@ -67,10 +67,9 @@ class DigestResult:
     jobs: int
 
 
-def _line(card: dict[str, Any]) -> str:
-    employer = (card.get("employer") or {}).get("name") or "Unknown company"
-    band = (card.get("match") or {}).get("band")
-    return f"• {card['title']} — {employer}" + (f" ({band} match)" if band else "")
+def _line(job: JobView) -> str:
+    score = f" (match {round(job.priority)})" if job.priority is not None else ""
+    return f"• {job.title} — {job.company}{score}"
 
 
 class DigestService:
@@ -108,7 +107,9 @@ class DigestService:
         with self._sessions() as session:
             rows = session.scalars(
                 select(SavedSearch).where(
-                    mine(session, SavedSearch.user_id), SavedSearch.alert_mode != "none"
+                    mine(session, SavedSearch.user_id),
+                    SavedSearch.alert_mode != "none",
+                    SavedSearch.paused.is_(False),
                 )
             ).all()
             due = [r for r in rows if is_due(r.alert_mode, r.last_alert_at, now, tz)]
@@ -124,12 +125,14 @@ class DigestService:
         except jf.FilterError:
             f = jf.parse({})
         f = dataclasses.replace(
-            f, first_seen_after=since, band=f.band or bands_at_least(row.min_band)
+            f,
+            first_seen_after=since,
+            band=f.band or bands_at_least(row.min_band),
+            score_min=max(f.score_min or 0, row.min_score or 0) or None,
         )
-        cards = self._search.search(f, limit=MAX_JOBS * 3).items
-        ids = [uuid.UUID(c["job_id"]) for c in cards]
-        seen = self._notes.announced(ids)
-        fresh = [c for c in cards if uuid.UUID(c["job_id"]) not in seen][:MAX_JOBS]
+        jobs = self._search.listing(f, limit=MAX_JOBS * 3, lens=lens_of(row)).items
+        seen = self._notes.announced([uuid.UUID(j.id) for j in jobs])
+        fresh = [j for j in jobs if uuid.UUID(j.id) not in seen][:MAX_JOBS]
         with transaction(self._sessions) as session:
             session.execute(
                 update(SavedSearch).where(SavedSearch.id == row.id).values(last_alert_at=now)
@@ -140,14 +143,14 @@ class DigestService:
         n = len(fresh)
         text = "\n".join([
             f"{heading[row.alert_mode]} for “{row.name}”: {n} new job{'s' if n != 1 else ''}",
-            *(_line(c) for c in fresh),
+            *(_line(j) for j in fresh),
         ])  # fmt: skip
         channel = "telegram" if "telegram" in (row.channels or []) else "web"
         self._notes.enqueue(
             "text",
             f"digest:{row.alert_mode}:{row.id}:{now:%Y%m%dT%H}",
-            {"text": text, "search_id": str(row.id), "job_ids": [c["job_id"] for c in fresh]},
+            {"text": text, "search_id": str(row.id), "job_ids": [j.id for j in fresh]},
             channel=channel,
-            job_ids=[uuid.UUID(c["job_id"]) for c in fresh],
+            job_ids=[uuid.UUID(j.id) for j in fresh],
         )
         return n

@@ -283,9 +283,23 @@ def test_gmail_outage_is_unreachable_not_fatal(svc: Services, mail: FakeMail) ->
     with pytest.raises(GmailSetupError, match="503"):
         svc.gmail.sync(CLI)
     assert svc.gmail.status().status == "unreachable"
+    assert svc.gmail.is_connected()  # so the scheduled sync tries again by itself
     mail.fail = None
     svc.gmail.sync(CLI)
     assert svc.gmail.status().status == "connected"
+
+
+def test_a_sync_after_a_gap_reads_further_than_the_usual_limit(
+    svc: Services, mail: FakeMail, sessions: sessionmaker[Session]
+) -> None:
+    connect(svc)
+    for i in range(6):
+        mail.add(f"g{i}", mime(f"Interview invitation {i}", "x"))
+    assert svc.gmail.sync(CLI, max_messages=2).listed == 2
+    with sessions.begin() as session:
+        session.execute(text("UPDATE gmail_account SET last_sync_at = :at"),
+                        {"at": NOW - timedelta(days=9)})  # fmt: skip
+    assert svc.gmail.sync(CLI, max_messages=2).listed == 6
 
 
 # ------------------------------------------------------------------- filters

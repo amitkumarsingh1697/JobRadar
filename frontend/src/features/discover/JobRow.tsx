@@ -101,6 +101,7 @@ export const JobRow = forwardRef<HTMLDivElement, Props>(function JobRow({ job, s
             </span>
           )}
         </div>
+        {!!job.worth_reasons?.length && <p className="mt-0.5 text-sm text-muted">{job.worth_reasons.join(" · ")}</p>}
         {job.also_posted > 0 && (
           // EB-074: the same job, merged by a deterministic key (another site or link).
           <p className="mt-0.5 text-sm text-faint">

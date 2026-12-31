@@ -4,7 +4,7 @@
 import type { Query } from "@/lib/api";
 import type { RemoteType } from "@/lib/types";
 
-export type QuickView = "top" | "new" | "review" | "saved" | "all";
+export type QuickView = "top" | "new" | "worth" | "review" | "saved" | "all";
 export type Sort = "priority" | "recent";
 export type PayCurrency = "INR" | "USD";
 
@@ -12,6 +12,8 @@ export interface DiscoverState {
   view: QuickView;
   sort: Sort;
   q: string;
+  /** The saved search that is open: its role focus and weights score the list. */
+  search: string | null;
   /** Designations. Similar titles count too, unless `exact`. */
   titles: string[];
   exact: boolean;
@@ -41,6 +43,7 @@ export interface DiscoverState {
 export const QUICK_VIEWS: { value: QuickView; label: string; hint: string }[] = [
   { value: "top", label: "Top matches", hint: "Eligible jobs you haven't acted on, best first" },
   { value: "new", label: "New", hint: "First seen since your last visit" },
+  { value: "worth", label: "Worth a look", hint: "Strong matches that pay a little under your minimum" },
   { value: "review", label: "Needs review", hint: "Couldn't confirm you can work there from India" },
   { value: "saved", label: "Saved", hint: "Jobs you saved" },
   { value: "all", label: "All", hint: "Every eligible or uncertain job, including dismissed" },
@@ -97,9 +100,10 @@ export const APPLICATION_OPTIONS = [
 
 const PAY_UNIT: Record<PayCurrency, number> = { INR: 100_000, USD: 1_000 };
 
-const VIEWS = new Set<QuickView>(["top", "new", "review", "saved", "all"]);
+const VIEWS = new Set<QuickView>(["top", "new", "worth", "review", "saved", "all"]);
 const FIT = ["remote_india", "noida", "ncr", "india", "abroad", "unknown"];
 const values = (options: { value: string }[]) => options.map((o) => o.value);
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const KEY = /^[a-z0-9_]{1,80}$/;
 const text = (v: string) => v.trim().length > 0 && v.length <= 100 && !v.includes(",");
 
@@ -149,6 +153,7 @@ export function parseDiscover(params: URLSearchParams): DiscoverState {
     view: view && VIEWS.has(view) ? view : "top",
     sort: params.get("sort") === "recent" ? "recent" : "priority",
     q: (params.get("q") ?? "").slice(0, 100),
+    search: UUID.test(params.get("search") ?? "") ? params.get("search") : null,
     ...lists((l) => params.getAll(l.url)),
     exact: params.get("exact") === "1",
     expMin,
@@ -165,6 +170,7 @@ export function serializeDiscover(state: DiscoverState): URLSearchParams {
   const p = new URLSearchParams();
   if (state.view !== "top") p.set("view", state.view);
   if (state.sort !== "priority") p.set("sort", state.sort);
+  if (state.search) p.set("search", state.search);
   if (state.q) p.set("q", state.q);
   LISTS.forEach((l) => state[l.key].forEach((v) => p.append(l.url, v)));
   if (state.exact && state.titles.length) p.set("exact", "1");
@@ -180,6 +186,7 @@ export function serializeDiscover(state: DiscoverState): URLSearchParams {
 
 const EMPTY: Omit<DiscoverState, "view" | "sort"> = {
   q: "",
+  search: null,
   ...lists(() => []),
   exact: false,
   expMin: null,
@@ -195,6 +202,7 @@ const EMPTY: Omit<DiscoverState, "view" | "sort"> = {
 export function activeFilterCount(s: DiscoverState): number {
   return [
     s.q !== "",
+    s.search !== null,
     ...LISTS.map((l) => s[l.key].length > 0),
     s.expMin !== null || s.expMax !== null || s.expStated,
     s.posted !== null,
@@ -246,6 +254,8 @@ function viewFilters(view: QuickView, since: string): Record<string, unknown> {
       return { eligibility: ["eligible"], application_status: ["untracked"] };
     case "new":
       return { eligibility: ["eligible", "uncertain"], first_seen_after: since };
+    case "worth":
+      return { worth_a_look: true, application_status: ["untracked"] };
     case "review":
       return { eligibility: ["uncertain"], application_status: ["untracked"] };
     case "saved":
@@ -259,6 +269,7 @@ function viewFilters(view: QuickView, since: string): Record<string, unknown> {
 export function toApiQuery(s: DiscoverState, since: string): Query {
   const own = toFilters(s);
   const query: Record<string, unknown> = { ...viewFilters(s.view, since), ...own, sort: s.sort === "recent" ? "recent" : "score" };
+  if (s.search) query.search_id = s.search;
   if (s.statuses.includes("skipped")) query.include_dismissed = true;
   return query as Query;
 }
@@ -276,7 +287,7 @@ export function fromSavedFilters(filters: Record<string, unknown>): { state: Dis
   const [expMin, expMax] = ordered(whole(filters.experience_min, 0, 50), whole(filters.experience_max, 0, 50));
   const payCurrency: PayCurrency = filters.salary_currency === "USD" ? "USD" : "INR";
   const state: DiscoverState = {
-    view: "all",
+    view: filters.worth_a_look === true ? "worth" : "all",
     sort: "priority",
     ...EMPTY,
     q: typeof filters.q === "string" ? filters.q.slice(0, 100) : "",
@@ -290,6 +301,6 @@ export function fromSavedFilters(filters: Record<string, unknown>): { state: Dis
     pay: whole(Number(filters.salary_min ?? NaN) / PAY_UNIT[payCurrency], 1, 10_000),
     payCurrency,
   };
-  const shown = { ...toFilters(state), include_dismissed: true, salary_currency: true };
+  const shown = { ...toFilters(state), include_dismissed: true, salary_currency: true, worth_a_look: true };
   return { state, hidden: Object.keys(filters).filter((k) => !(k in shown)) };
 }

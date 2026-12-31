@@ -69,6 +69,7 @@ _AAD_CLIENT = "gmail_oauth_client"
 SETUP_ACTORS = (ActorKind.CLI, ActorKind.WEB)
 EXCERPT_TTL = timedelta(days=30)
 MAX_SYNC = 500
+CATCH_UP_AFTER = timedelta(days=2)
 MAX_SENDERS = 50
 DEFAULT_LOOKBACK_DAYS = 30
 _KEYWORDS = (
@@ -286,7 +287,9 @@ class GmailService:
             )  # fmt: skip
 
     def is_connected(self) -> bool:
-        return self.status().status == "connected"
+        """Whether a sync can be tried. After a lost connection the account is
+        "unreachable"; the sign-in is still good, so the next sync tries again."""
+        return self.status().status in ("connected", "unreachable")
 
     def set_filters(
         self,
@@ -330,8 +333,10 @@ class GmailService:
         max_messages = max(1, min(max_messages, MAX_SYNC))
         mail = self._open_mail()
         status = self.status()
-        query = build_query(status.filters, since=self._since(status))
         started = self._now()
+        if status.last_sync_at is not None and started - status.last_sync_at > CATCH_UP_AFTER:
+            max_messages = MAX_SYNC  # after a gap, read further so older mail is not lost
+        query = build_query(status.filters, since=self._since(status))
         try:
             label_ids = self._label_ids(mail, status.filters.get("label"))
             refs = list(self._list(mail, query, label_ids, max_messages))
