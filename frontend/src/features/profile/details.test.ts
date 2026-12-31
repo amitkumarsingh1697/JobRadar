@@ -29,7 +29,7 @@ describe("salaryBody", () => {
   });
   it("sends minimum, preferred and flexibility", () => {
     expect(salaryBody({ ...base, target: "8000000", flex: "10", negotiable: true })).toEqual({
-      body: { salary_floor_amount: 6_000_000, salary_floor_currency: "INR", salary_floor_period: "year", salary_floor_component: "base", salary_target_amount: 8_000_000, salary_flex_pct: 10, salary_negotiable: true },
+      body: { salary_floor_amount: 6_000_000, salary_floor_currency: "INR", salary_floor_period: "year", salary_floor_component: "base", worth_look_pct: 30, worth_look_min_score: 80, salary_target_amount: 8_000_000, salary_flex_pct: 10, salary_negotiable: true },
     });
   });
   it("refuses a preferred salary below the minimum", () => {

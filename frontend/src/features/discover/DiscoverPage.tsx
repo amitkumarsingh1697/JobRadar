@@ -138,7 +138,11 @@ export function DiscoverPage() {
       </EmptyState>
     ) : (
       <EmptyState icon={Inbox} title={state.view === "top" ? "You're through your top matches" : "Nothing here"}>
-        {state.view === "top" ? "New jobs show up after the next search." : "Try another view."}
+        {state.view === "top"
+          ? "New jobs show up after the next search."
+          : state.view === "worth"
+            ? "Strong matches that pay a little under your minimum land here. Set your minimum and how far below it to look under Profile → Expected salary."
+            : "Try another view."}
       </EmptyState>
     );
   else

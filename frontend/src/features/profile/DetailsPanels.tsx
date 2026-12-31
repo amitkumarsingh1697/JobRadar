@@ -329,7 +329,7 @@ function SearchPrefsForm({ search, locations }: { search: SearchPrefs | null; lo
           </div>
         </fieldset>
       </div>
-      <p className="text-xs text-muted">Target roles come from the role families on your profile and resume. Saved search profiles per career direction are a planned enhancement.</p>
+      <p className="text-xs text-muted">Target roles come from the role families on your profile and resume. For a search with its own focus, use Saved searches on the Jobs screen.</p>
       <Button variant="primary" loading={save.isPending} disabled={places.length === 0 || types.length === 0} onClick={() => save.mutate()}>
         Save
       </Button>
@@ -411,6 +411,23 @@ function SalaryForm({ search }: { search: SearchPrefs | null }) {
             <Input id="sal-flex" inputMode="numeric" value={f.flex} onChange={(e) => setF({ ...f, flex: e.target.value })} />
           </div>
         </div>
+        <fieldset className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
+          <legend className="sr-only">Worth a look</legend>
+          <p className="text-sm text-muted sm:col-span-2">
+            <span className="font-medium text-fg">Worth a look</span> collects strong matches that pay a little under your minimum when the company is large or mid-size, you follow
+            it, or the role is a step up. Company size says nothing about how good a company is.
+          </p>
+          <div>
+            <Label htmlFor="worth-pct" hint="0 turns it off">
+              Up to this % below the minimum
+            </Label>
+            <Input id="worth-pct" inputMode="numeric" value={f.worthPct} onChange={(e) => setF({ ...f, worthPct: e.target.value })} />
+          </div>
+          <div>
+            <Label htmlFor="worth-score">Match score from</Label>
+            <Input id="worth-score" inputMode="numeric" value={f.worthScore} onChange={(e) => setF({ ...f, worthScore: e.target.value })} />
+          </div>
+        </fieldset>
         <div className="flex items-center gap-3">
           <Switch id="sal-neg" checked={f.negotiable} onCheckedChange={(v) => setF({ ...f, negotiable: v })} label="Salary is negotiable" />
           <label htmlFor="sal-neg" className="text-sm text-fg">

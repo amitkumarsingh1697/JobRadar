@@ -2618,10 +2618,17 @@ class UserSearchPreference(Base):
     salary_target_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     salary_flex_pct: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     salary_negotiable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # "Worth a look" (0031, JR-P2-03): how far below the minimum (0: off), and from which score
+    worth_look_pct: Mapped[int] = mapped_column(SmallInteger, server_default=text("30"))
+    worth_look_min_score: Mapped[int] = mapped_column(SmallInteger, server_default=text("80"))
     updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())
     __table_args__ = (
         CheckConstraint(
             "salary_flex_pct IS NULL OR salary_flex_pct BETWEEN 0 AND 50", name="salary_flex_pct"
+        ),
+        CheckConstraint(
+            "worth_look_pct BETWEEN 0 AND 50 AND worth_look_min_score BETWEEN 0 AND 100",
+            name="worth_look",
         ),
     )
 
@@ -2730,12 +2737,23 @@ class SavedSearch(Base):
     created_at: Mapped[datetime] = _ts(server_default=func.now())
     updated_at: Mapped[datetime] = _ts(server_default=func.now())
     last_alert_at: Mapped[datetime | None] = _ts(nullable=True)  # 0022
+    # Search profiles (0031, JR-P2-01; domain/search_lens.py)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    role_focus: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default=text("'{}'::text[]")
+    )
+    weights: Mapped[dict[str, Any]] = mapped_column(
+        default=dict, server_default=text("'{}'::jsonb")
+    )
+    min_score: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    last_run_at: Mapped[datetime | None] = _ts(nullable=True)
     __table_args__ = (
         CheckConstraint("alert_mode IN ('none','instant','daily','weekly')", name="alert_mode"),
         CheckConstraint(
             "min_band IS NULL OR min_band IN ('strong','good','partial','weak')", name="min_band"
         ),
         CheckConstraint("channels <@ ARRAY['web','telegram','email']::text[]", name="channels"),
+        CheckConstraint("min_score IS NULL OR min_score BETWEEN 0 AND 100", name="min_score"),
         UniqueConstraint("user_id", "name"),
         Index(
             "ux_saved_search_default", "user_id", unique=True, postgresql_where=text("is_default")

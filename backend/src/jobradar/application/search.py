@@ -21,8 +21,12 @@ from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
+    Float,
+    Numeric,
     Select,
     and_,
+    case,
+    cast,
     exists,
     func,
     literal,
@@ -35,6 +39,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from jobradar.application import worth_look
 from jobradar.application.compensation import latest_rate
 from jobradar.application.dto import JobView
 from jobradar.application.errors import ConflictError, NotFoundError, ValidationFailedError
@@ -48,10 +53,12 @@ from jobradar.application.runs import (
     _with_verdicts,
     effective_score,
 )
-from jobradar.domain import designation, salary_display
+from jobradar.domain import designation, salary_display, search_lens
 from jobradar.domain import job_filter as jf
+from jobradar.domain import matching as m
 from jobradar.domain import taxonomy as tax
 from jobradar.domain.contacts import posted_contacts
+from jobradar.domain.search_lens import Lens
 from jobradar.infrastructure.db.models import (
     Application,
     Company,
@@ -62,6 +69,7 @@ from jobradar.infrastructure.db.models import (
     JobEligibilityOverride,
     JobLocation,
     JobMatch,
+    JobMatchScore,
     JobRoleMapping,
     JobSkill,
     SavedSearch,
@@ -81,6 +89,7 @@ MAX_SEEN_BATCH = 200
 TRIGRAM_MIN = 0.35
 TITLE_SIMILAR = 0.6  # near spellings of a designation ("enginer"), not other roles
 MAX_LISTING = 200
+RUN_TOP = 5  # jobs shown when a saved search is run by hand
 ALERT_MODES = ("none", "instant", "daily", "weekly")
 CHANNELS = ("web", "telegram", "email")
 
@@ -165,19 +174,26 @@ class SearchService:
         return Page(cards, nxt, f.to_json())
 
     def listing(
-        self, f: jf.JobFilter, *, sort: str = "score", limit: int = 50, cursor: str | None = None
+        self,
+        f: jf.JobFilter,
+        *,
+        sort: str = "score",
+        limit: int = 50,
+        cursor: str | None = None,
+        lens: Lens | None = None,
     ) -> Listing:
         """The Jobs screen's list (JR-P2-04): every filter on the server, best match or
-        newest first, in the same shape and with the same score as every other list."""
+        newest first, in the same shape and with the same score as every other list,
+        unless ``lens`` (a saved search's focus and weights) scores them its own way."""
         if sort not in ("score", "recent"):
             raise ValidationFailedError("sort must be 'score' or 'recent'")
         limit = max(1, min(limit, MAX_LISTING))
         offset = _uncursor(cursor)
         with self._sessions() as session:
-            matching = self._query(session, f)[0].cte("matching")
+            matching = self._query(session, f, lens=lens)[0].cte("matching")
             total = session.scalar(select(func.count()).select_from(matching)) or 0
             elig, decided_by, salary = _effective(session, self._new_match)
-            score, band = effective_score(self._new_match)
+            score, band = self._score(lens)
             order = (
                 (score.desc().nulls_last(), Job.first_seen_at.desc(), Job.id)
                 if sort == "score"
@@ -198,7 +214,9 @@ class SearchService:
                     self._new_match,
                 )
             ).all()
-            extra = _also_posted(session, [r[0].id for r in rows])
+            ids = [r[0].id for r in rows]
+            extra = _also_posted(session, ids)
+            why = worth_look.reasons(session, ids) if f.worth_a_look else {}
         items = [
             replace(
                 _job_view(job, company, status),
@@ -208,11 +226,60 @@ class SearchService:
                 salary_status=pay,
                 priority=None if points is None else float(points),
                 band=band_name,
+                worth_reasons=why.get(job.id, []),
             )
             for job, company, status, verdict, source, pay, points, band_name in rows
         ]
         more = offset + limit < total and offset + limit <= MAX_OFFSET
         return Listing(items, total, _cursor(offset + limit) if more else None, f.to_json())
+
+    def worth_count(self) -> int:
+        """How many jobs "Worth a look" holds that you have not acted on."""
+        f = jf.JobFilter(worth_a_look=True, application_status=("untracked",))
+        with self._sessions() as session:
+            if scoped_user_id(session) is None or worth_look.limits(session) is None:
+                return 0
+            shown = self._query(session, f)[0].cte("shown")
+            return session.scalar(select(func.count()).select_from(shown)) or 0
+
+    def _score(self, lens: Lens | None) -> tuple[Any, Any]:
+        """The score and band to show. A saved search with its own focus or weights
+        re-weighs the stored parts of the match (domain/search_lens.py); parts the posting
+        says nothing about count as half, exactly as in the match itself."""
+        score, band = effective_score(self._new_match)
+        if lens is None or not lens.reweighs or not self._new_match:
+            return score, band
+        parts: Any = literal(0.0)
+        weights = lens.component_weights()
+        for part, weight in weights.items():
+            if part == "role_alignment" and lens.focus:  # every job shown is in the focus
+                parts = parts + literal(weight)
+                continue
+            known = JobMatchScore.components[part].astext.cast(Float)
+            parts = parts + literal(weight) * func.coalesce(known, m.UNKNOWN_RELEVANCE / 100)
+        role_fit = 100 * parts / literal(sum(weights.values()))
+        share = lens.relevance_share
+        whole = func.round(
+            cast(share * role_fit + (1 - share) * cast(JobMatch.preference_fit, Float), Numeric), 1
+        )
+        named = case((role_fit >= 80, "strong"), (role_fit >= 65, "good"),
+                    (role_fit >= 50, "partial"), else_="weak")  # fmt: skip
+
+        def of_match(value: Any) -> Any:
+            return (
+                select(value)
+                .where(
+                    JobMatchScore.user_id == JobMatch.user_id,
+                    JobMatchScore.job_id == JobMatch.job_id,
+                    JobMatchScore.scoring_version == JobMatch.scoring_version,
+                    JobMatchScore.profile_version == JobMatch.profile_version,
+                    JobMatchScore.prefs_revision == JobMatch.prefs_revision,
+                )
+                .correlate(JobMatch)
+                .scalar_subquery()
+            )
+
+        return of_match(whole).label("match_score"), of_match(named).label("match_band")
 
     def options(self) -> dict[str, list[dict[str, Any]]]:
         """What the filter menus offer: values that open jobs you could apply to have,
@@ -274,7 +341,12 @@ class SearchService:
             }
 
     def _query(
-        self, session: Session, f: jf.JobFilter, *, matched_only: bool = False
+        self,
+        session: Session,
+        f: jf.JobFilter,
+        *,
+        matched_only: bool = False,
+        lens: Lens | None = None,
     ) -> tuple[Select[Any], Any]:
         """Job ids passing ``f``, and the default order. ``matched_only`` (the feed) keeps
         jobs the user was scored against."""
@@ -322,7 +394,19 @@ class SearchService:
                 )
             )
         if f.score_min is not None:
-            q = q.where(effective_score(self._new_match)[0] >= f.score_min)
+            q = q.where(self._score(lens)[0] >= f.score_min)
+        if lens is not None and lens.focus:
+            q = q.where(_in_families(search_lens.families_in(lens.focus)))
+        if f.worth_a_look:
+            verdict_now, _source, salary = _effective(session, self._new_match)
+            q = q.where(
+                worth_look.clause(
+                    session,
+                    eligibility=verdict_now,
+                    salary_status=salary,
+                    score=self._score(lens)[0],
+                )
+            )
         if f.title:
             q = q.where(or_(*(_title_clause(t, exact=f.title_exact) for t in f.title)))
         q = _more_filters(session, q, f)
@@ -686,6 +770,8 @@ class SearchService:
             row = self._own(session, search_id)
             if clean.get("is_default"):
                 _clear_default(session, row.user_id, keep=row.id)
+            if row.paused and clean.get("paused") is False:
+                row.last_alert_at = self._now()  # resume from now, not with the backlog
             for k, v in clean.items():
                 setattr(row, k, v)
             row.updated_at = self._now()
@@ -699,6 +785,40 @@ class SearchService:
         with transaction(self._sessions) as session:
             row = self._own(session, search_id)
             session.delete(row)
+
+    def lens(self, search_id: str) -> Lens:
+        with self._sessions() as session:
+            return lens_of(self._own(session, search_id))
+
+    def duplicate_saved_search(self, search_id: str) -> dict[str, Any]:
+        """A copy to change. Its alerts start switched off, so nothing is sent twice."""
+        with self._sessions() as session:
+            row = self._own(session, search_id)
+            body = {
+                "filters": row.filters, "grouping": row.grouping, "min_band": row.min_band,
+                "channels": list(row.channels or []), "role_focus": list(row.role_focus or []),
+                "weights": row.weights, "min_score": row.min_score,
+            }  # fmt: skip
+            taken = set(
+                session.scalars(select(SavedSearch.name).where(SavedSearch.user_id == row.user_id))
+            )
+            base = row.name[:70]
+        n = 1
+        while (name := f"{base} (copy)" if n == 1 else f"{base} (copy {n})") in taken:
+            n += 1
+        return self.create_saved_search({**body, "name": name})
+
+    def run_saved_search(self, search_id: str) -> dict[str, Any]:
+        """Run one search now against the jobs already collected."""
+        with transaction(self._sessions) as session:
+            row = self._own(session, search_id)
+            since, now = row.last_run_at or row.created_at, self._now()
+            row.last_run_at = now
+            f, lens, saved = _filters_of(row), lens_of(row), _saved(row)
+        found = self.listing(f, limit=RUN_TOP, lens=lens)
+        fresh = self.listing(replace(f, first_seen_after=since), limit=1, lens=lens)
+        return {"saved_search": saved, "total": found.total, "new": fresh.total, "since": since,
+                "jobs": found.items}  # fmt: skip
 
     def _own(self, session: Session, search_id: str) -> SavedSearch:
         try:
@@ -716,6 +836,25 @@ class SearchService:
 # ---------------------------------------------------------------- filters
 
 
+def lens_of(row: SavedSearch) -> Lens:
+    return Lens(tuple(row.role_focus or ()), dict(row.weights or {}))
+
+
+def _filters_of(row: SavedSearch) -> jf.JobFilter:
+    try:
+        return jf.parse(row.filters or {})
+    except jf.FilterError as exc:  # a filter this version no longer knows
+        raise ValidationFailedError(f"“{row.name}” needs an update: {exc}") from None
+
+
+def _in_families(slugs: list[str]) -> ColumnElement[bool]:
+    return exists().where(
+        JobRoleMapping.job_id == Job.id,
+        JobRoleMapping.role_family_id.in_([tax.entity_id("family", s) for s in slugs]),
+        JobRoleMapping.confidence >= designation.MIN_CONFIDENCE,
+    )
+
+
 def _title_clause(text: str, *, exact: bool) -> ColumnElement[bool]:
     """Jobs with this designation. ``exact``: the title says these words in this order.
     Otherwise also titles of the same role family, and near spellings, at a close level."""
@@ -728,13 +867,7 @@ def _title_clause(text: str, *, exact: bool) -> ColumnElement[bool]:
         func.similarity(Job.normalized_title, d.phrase) >= TITLE_SIMILAR,
     ]
     if d.families:
-        kinds.append(
-            exists().where(
-                JobRoleMapping.job_id == Job.id,
-                JobRoleMapping.role_family_id.in_([tax.entity_id("family", s) for s in d.families]),
-                JobRoleMapping.confidence >= designation.MIN_CONFIDENCE,
-            )
-        )
+        kinds.append(_in_families(list(d.families)))
     clause = or_(*kinds)
     if not d.job_levels:
         return clause
@@ -827,7 +960,8 @@ def _clear_default(session: Session, uid: uuid.UUID, keep: uuid.UUID | None = No
 
 
 def _clean_saved(body: dict[str, Any], *, partial: bool) -> dict[str, Any]:
-    allowed = {"name", "filters", "grouping", "alert_mode", "min_band", "channels", "is_default"}
+    allowed = {"name", "filters", "grouping", "alert_mode", "min_band", "channels", "is_default",
+               "paused", "role_focus", "weights", "min_score"}  # fmt: skip
     unknown = set(body) - allowed
     if unknown:
         raise ValidationFailedError(f"unknown fields: {', '.join(sorted(unknown))}")
@@ -870,6 +1004,24 @@ def _clean_saved(body: dict[str, Any], *, partial: bool) -> dict[str, Any]:
         if not isinstance(body["is_default"], bool):
             raise ValidationFailedError("is_default: true or false")
         out["is_default"] = body["is_default"]
+    if "paused" in body:
+        if not isinstance(body["paused"], bool):
+            raise ValidationFailedError("paused: true or false")
+        out["paused"] = body["paused"]
+    try:
+        if "role_focus" in body:
+            out["role_focus"] = search_lens.clean_focus(body["role_focus"])
+        if "weights" in body:
+            out["weights"] = search_lens.clean_weights(body["weights"])
+    except search_lens.LensError as exc:
+        raise ValidationFailedError(str(exc)) from None
+    if "min_score" in body:
+        low = body["min_score"]
+        if low is not None and (
+            not isinstance(low, int) or isinstance(low, bool) or not 0 <= low <= 100
+        ):
+            raise ValidationFailedError("min_score: a whole number 0 to 100")
+        out["min_score"] = low
     return out
 
 
@@ -883,6 +1035,11 @@ def _saved(r: SavedSearch) -> dict[str, Any]:
         "min_band": r.min_band,
         "channels": list(r.channels or []),
         "is_default": r.is_default,
+        "paused": r.paused,
+        "role_focus": list(r.role_focus or []),
+        "weights": dict(r.weights or {}),
+        "min_score": r.min_score,
+        "last_run_at": r.last_run_at,
         "created_at": r.created_at,
         "updated_at": r.updated_at,
     }

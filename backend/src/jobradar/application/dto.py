@@ -151,6 +151,8 @@ class JobView:
     salary_status: str | None = None
     # How well the job fits the profile: strong | good | partial | weak (matching only).
     band: str | None = None
+    # Why the job is in "Worth a look" (JR-P2-03); filled in that view only.
+    worth_reasons: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)

@@ -54,6 +54,8 @@ export interface Job {
   eligibility_source?: "you" | "matching" | "v1";
   /** JR-P1-06: how the pay compares with your expected salary (matching only). */
   salary_status?: string | null;
+  /** Why the job is in "Worth a look"; empty in other views. */
+  worth_reasons?: string[];
   /** How well the job fits the profile (matching only). */
   band?: MatchBand | null;
 }
@@ -255,6 +257,8 @@ export interface JobCounts {
   review: number;
   saved: number;
   all: number;
+  /** "Worth a look": strong matches a little under your minimum pay. */
+  worth: number;
 }
 
 export interface RunSource {
@@ -375,7 +379,27 @@ export interface SavedSearch {
   min_band: "strong" | "good" | "partial" | "weak" | null;
   channels: ("web" | "telegram" | "email")[];
   is_default: boolean;
+  /** No alerts until resumed. */
+  paused: boolean;
+  /** Role families this search is limited to; empty is any role. */
+  role_focus: string[];
+  /** How much each part of the match counts here; a missing part counts as usual. */
+  weights: Partial<Record<SearchPart, SearchWeight>>;
+  /** Alerts only for jobs scoring at least this. */
+  min_score: number | null;
+  last_run_at: string | null;
   created_at: string;
+}
+
+export type SearchPart = "skills" | "role" | "experience" | "leadership" | "preferences";
+export type SearchWeight = "off" | "less" | "normal" | "more";
+
+export interface SearchRun {
+  saved_search: SavedSearch;
+  total: number;
+  new: number;
+  since: string;
+  jobs: Job[];
 }
 
 export interface DataExport {

@@ -152,6 +152,10 @@ class SavedSearchIn(_Body):
     min_band: str | None = Field(default=None, max_length=10)
     channels: list[str] | None = Field(default=None, max_length=3)
     is_default: bool | None = None
+    paused: bool | None = None
+    role_focus: list[str] | None = Field(default=None, max_length=12)
+    weights: dict[str, str] | None = None
+    min_score: int | None = Field(default=None, ge=0, le=100)
 
 
 class DeliverySettingIn(_Body):
@@ -988,9 +992,14 @@ def create_app(services: Services) -> FastAPI:
         sort: Annotated[str, Query(pattern="^(score|recent)$")] = "score",
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
         cursor: Annotated[str | None, Query(max_length=200)] = None,
+        search_id: Annotated[str | None, Query(max_length=36)] = None,
     ) -> dict[str, Any]:
-        """The Jobs screen: every filter on the server, with the total (JR-P2-04)."""
-        found = search.listing(_filters(request, ("sort",)), sort=sort, limit=limit, cursor=cursor)
+        """The Jobs screen: every filter on the server, with the total (JR-P2-04).
+        ``search_id``: score with that saved search's role focus and weights (JR-P2-01)."""
+        found = search.listing(
+            _filters(request, ("sort", "search_id")), sort=sort, limit=limit, cursor=cursor,
+            lens=search.lens(search_id) if search_id else None,
+        )  # fmt: skip
         return {**_page(found), "total": found.total}
 
     @app.get(f"{API2}/jobs/options")
@@ -1119,6 +1128,19 @@ def create_app(services: Services) -> FastAPI:
         data = body.model_dump(exclude_unset=True)
         return {"saved_search": jsonable_encoder(search.update_saved_search(search_id, data))}
 
+    @app.post(f"{API2}/saved-searches/{{search_id}}/duplicate", status_code=201)
+    def duplicate_saved_search(
+        session: Owner, search_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        return {"saved_search": jsonable_encoder(search.duplicate_saved_search(search_id))}
+
+    @app.post(f"{API2}/saved-searches/{{search_id}}/run")
+    def run_saved_search(
+        session: Owner, search_id: Annotated[str, Path(max_length=36)]
+    ) -> dict[str, Any]:
+        """How many jobs fit now, how many are new since the last run, and the best few."""
+        return dict(jsonable_encoder(search.run_saved_search(search_id)))
+
     @app.delete(f"{API2}/saved-searches/{{search_id}}", status_code=204)
     def delete_saved_search(
         session: Owner, search_id: Annotated[str, Path(max_length=36)]
@@ -1225,7 +1247,8 @@ def create_app(services: Services) -> FastAPI:
     def job_counts(session: Owner, since: datetime | None = None) -> dict[str, Any]:
         if since is not None and since.tzinfo is None:
             raise ApiError(422, "validation_failed", "since must include a timezone.")
-        return {"counts": jsonable_encoder(services.runs.job_counts(since))}
+        counts = jsonable_encoder(services.runs.job_counts(since))
+        return {"counts": {**counts, "worth": search.worth_count()}}
 
     @app.get(f"{API}/jobs/{{job_id}}")
     def job(job_id: uuid.UUID, session: Owner) -> dict[str, Any]:

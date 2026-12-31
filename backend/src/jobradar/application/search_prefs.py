@@ -46,10 +46,12 @@ SEARCH_FIELDS = ("remote_mode", "excluded_locations", "timezone_window", "salary
                  "salary_floor_currency", "salary_floor_period", "salary_floor_component",
                  "include_undisclosed_salary", "employment_types", "min_relevance",
                  "freshness_max_days", "salary_target_amount", "salary_flex_pct",
-                 "salary_negotiable")  # fmt: skip
+                 "salary_negotiable", "worth_look_pct", "worth_look_min_score")  # fmt: skip
 # The v1 preferences keep their own yearly floors (used when JR_MATCH_SOURCE=v1). An
 # annual floor in INR or USD is copied there, so one setting drives both engines.
 V1_FLOORS = {"INR": "compensation.floor_inr_annual", "USD": "compensation.floor_usd_annual"}
+RANGES = {"min_relevance": (0, 100), "freshness_max_days": (1, 365), "worth_look_pct": (0, 50),
+          "worth_look_min_score": (0, 100)}  # fmt: skip
 LOCATION_FIELDS = ("country_code", "city", "priority", "enabled", "arrangements",
                    "willing_to_relocate", "needs_sponsorship", "work_authorized")  # fmt: skip
 
@@ -451,8 +453,8 @@ def _search(changes: dict[str, Any]) -> dict[str, Any]:
             out[name] = _bool(name, value)
         elif name == "employment_types":
             out[name] = _subset(name, value, EMPLOYMENT_TYPES)
-        elif name in ("min_relevance", "freshness_max_days"):
-            low, high = (0, 100) if name == "min_relevance" else (1, 365)
+        elif name in RANGES:
+            low, high = RANGES[name]
             if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
                 raise ValidationFailedError(f"{name} must be a whole number {low}–{high}.")
             out[name] = value

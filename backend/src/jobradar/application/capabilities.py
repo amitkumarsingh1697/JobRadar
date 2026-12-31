@@ -136,7 +136,8 @@ CAPABILITIES: tuple[Capability, ...] = (
              "/v2/jobs/{job_id}/eligibility",
              "/v2/feed", "/v2/feed/sections", "/v2/feed/facets", "/v2/feed/seen",
              "/v2/saved-jobs", "/v2/saved-searches", "/v2/review",
-             "/v2/saved-searches/{search_id}"),
+             "/v2/saved-searches/{search_id}", "/v2/saved-searches/{search_id}/duplicate",
+             "/v2/saved-searches/{search_id}/run"),
     ),
     Capability(
         "notifications", "Notification inbox and delivery settings", Layer.EVERYDAY, BOTH,

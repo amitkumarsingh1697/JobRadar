@@ -1,4 +1,4 @@
-import { ArrowDownWideNarrow, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowDownWideNarrow, Bookmark, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/dialog";
@@ -6,7 +6,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/menu";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
-import { useJobOptions, useSources, type FilterOption } from "@/lib/queries";
+import { useJobOptions, useSavedSearches, useSources, type FilterOption } from "@/lib/queries";
 import type { JobCounts, RemoteType } from "@/lib/types";
 import { LOCATION_GROUPS, sourceLabel } from "@/lib/vocab";
 import { ExperienceFilter, MultiFilter, PayFilter, SingleFilter, TitleFilter } from "./FilterChip";
@@ -141,6 +141,20 @@ function MoreFilters({ state, onChange, only }: { state: DiscoverState; onChange
   );
 }
 
+/** The saved search whose focus and weights score this list. */
+function OpenSearch({ id, onClose }: { id: string; onClose: () => void }) {
+  const name = useSavedSearches().data?.find((s) => s.id === id)?.name ?? "Saved search";
+  return (
+    <span className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-accent/50 bg-accent/10 pr-1 pl-2 text-sm text-fg">
+      <Bookmark className="size-3.5 text-accent" aria-hidden />
+      <span className="max-w-48 truncate">{name}</span>
+      <button type="button" aria-label={`Close ${name}`} onClick={onClose} className="grid size-5 place-items-center rounded-sm text-muted hover:text-fg">
+        <X className="size-3.5" />
+      </button>
+    </span>
+  );
+}
+
 export function FilterBar({
   state,
   onChange,
@@ -187,6 +201,7 @@ export function FilterBar({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
+        {state.search && <OpenSearch id={state.search} onClose={() => onChange({ ...state, search: null })} />}
         <SearchInput value={state.q} onChange={(q) => onChange({ ...state, q })} />
         <div className="hidden flex-wrap items-center gap-2 md:flex">
           <MainFilters state={state} onChange={onChange} />

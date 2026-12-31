@@ -96,6 +96,7 @@ class JobFilter:
     source: tuple[str, ...] = ()
     salary_min: int | None = None  # per year, in salary_currency
     salary_currency: str | None = None
+    worth_a_look: bool = False  # JR-P2-03, application/worth_look.py
     extra: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     def to_json(self) -> dict[str, Any]:
@@ -153,7 +154,7 @@ _INTS: dict[str, tuple[int, int]] = {
     "score_min": (0, 100),
     "salary_min": (0, 2_000_000_000),
 }
-_FLAGS = ("include_dismissed", "title_exact", "experience_stated")
+_FLAGS = ("include_dismissed", "title_exact", "experience_stated", "worth_a_look")
 
 
 def _values(raw: Any) -> list[str]:
