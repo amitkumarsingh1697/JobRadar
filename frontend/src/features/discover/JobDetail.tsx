@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApplyAssist } from "@/features/jobs/ApplyAssist";
 import { JobMaterials } from "@/features/jobs/Materials";
+import { Submission } from "@/features/jobs/Submission";
 import { Tracking } from "@/features/jobs/Tracking";
 import { useSetStatus } from "@/features/jobs/useSetStatus";
 import { errorMessage } from "@/lib/api";
@@ -170,11 +171,14 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
             {caps.has("apply_assist") && (
               <section>
                 <p className="mb-3 eyebrow">Apply assist</p>
-                <ApplyAssist jobId={job.id} jobTitle={job.title} materials={d.materials} appStatus={job.application_status} />
+                <ApplyAssist jobId={job.id} app={d.application} />
               </section>
             )}
             <section>
               <p className="mb-3 eyebrow">Tracking</p>
+              <div className="mb-5">
+                <Submission key={d.application?.applied_at ?? "none"} jobId={job.id} app={d.application} defaultVia="company_site" />
+              </div>
               <Tracking
                 jobId={job.id}
                 title={job.title}

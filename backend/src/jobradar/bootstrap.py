@@ -22,7 +22,9 @@ from jobradar.application.account_data import AccountDataService
 from jobradar.application.accounts import AccountService
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.admin_ops import AdminOpsService
+from jobradar.application.answers import AnswerService
 from jobradar.application.apply_assist import ApplyAssistService
+from jobradar.application.apply_prep import ApplyPrepService
 from jobradar.application.auth import AuthService, DbFailureLimiter, ensure_owner
 from jobradar.application.backups import BackupService
 from jobradar.application.career import CareerService
@@ -144,6 +146,8 @@ class Services:
     contacts: ContactService
     retention: RetentionService
     apply_assist: ApplyAssistService
+    answers: AnswerService
+    apply_prep: ApplyPrepService
 
 
 def build_services(settings: Settings | None = None) -> Services:
@@ -344,6 +348,10 @@ def build_services(settings: Settings | None = None) -> Services:
     )
     account_data = AccountDataService(sessions, settings.data_dir, resumes)
     digests = DigestService(sessions, search, notifications)
+    answers = AnswerService(sessions)
+    apply_prep = ApplyPrepService(sessions, answers, fetcher=fetcher, explain=matching.explain)
+    apply_assist.require_approval(apply_prep.approved)
+    apply_assist.ask_when_closed(notifications.ask_submitted)
     round_up = RoundUpService(
         sessions,
         search,
@@ -427,6 +435,8 @@ def build_services(settings: Settings | None = None) -> Services:
         ),
         retention=retention,
         apply_assist=apply_assist,
+        answers=answers,
+        apply_prep=apply_prep,
         compensation=compensation,
         geo=GeoService(sessions),
         taxonomy=TaxonomyService(sessions),

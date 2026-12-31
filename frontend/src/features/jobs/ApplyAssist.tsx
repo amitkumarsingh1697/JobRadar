@@ -1,16 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, CircleCheck, Loader2, MonitorUp, Send, X } from "lucide-react";
-import { useId, useState } from "react";
+import { CircleAlert, CircleCheck, Loader2, X } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { api, errorMessage } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { keys } from "@/lib/queries";
-import type { AppStatus, Assist, AssistReadiness, Material } from "@/lib/types";
-import { KIND_LABEL } from "@/lib/vocab";
-import { useSetStatus } from "./useSetStatus";
+import type { Application, Assist, AssistReadiness } from "@/lib/types";
+import { ApplicationReviewPanel } from "./ApplicationReview";
+import { Submission } from "./Submission";
 
 const ATS_LABEL: Record<Assist["ats"], string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby" };
 const LIVE = new Set(["queued", "running", "ready", "needs_you"]);
@@ -34,8 +32,7 @@ function Fields({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-function Result({ assist, onStop, stopping, jobTitle, appStatus }: { assist: Assist; onStop: () => void; stopping: boolean; jobTitle: string; appStatus: AppStatus | null }) {
-  const setStatus = useSetStatus();
+function Result({ assist, onStop, stopping, app }: { assist: Assist; onStop: () => void; stopping: boolean; app: Application | null }) {
   const open = !assist.finished_at && (assist.status === "ready" || assist.status === "needs_you");
   const working = assist.status === "queued" || assist.status === "running";
   return (
@@ -82,34 +79,27 @@ function Result({ assist, onStop, stopping, jobTitle, appStatus }: { assist: Ass
             Close the window
           </Button>
         )}
-        {!working && appStatus !== "applied" && assist.status !== "failed" && (
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Send />}
-            onClick={() => setStatus.mutate({ jobId: assist.job_id, status: "applied", previous: appStatus, title: jobTitle, undoable: true })}
-          >
-            I submitted it: mark as applied
-          </Button>
-        )}
       </div>
+      {!working && assist.status !== "failed" && !app?.applied_at && (
+        <div className="space-y-2">
+          <p className="text-sm text-fg">Did you submit it? It is not marked as applied until you say so.</p>
+          <Submission jobId={assist.job_id} app={app} />
+        </div>
+      )}
     </div>
   );
 }
 
 /**
  * Phase 8 apply assist: open this job's application form on the owner's Mac, fill the
- * identity fields, links and reviewed documents, and stop. The owner submits.
+ * values the owner approved on the review page, and stop. The owner submits.
  */
-export function ApplyAssist({ jobId, jobTitle, materials, appStatus }: { jobId: string; jobTitle: string; materials: Material[]; appStatus: AppStatus | null }) {
+export function ApplyAssist({ jobId, app }: { jobId: string; app: Application | null }) {
   const qc = useQueryClient();
   const readiness = useReadiness(jobId);
-  const [letter, setLetter] = useState(true);
-  const [resume, setResume] = useState<string | null>(null);
-  const letterId = useId();
   const refresh = () => void qc.invalidateQueries({ queryKey: keys.assist(jobId) });
   const start = useMutation({
-    mutationFn: (body: { resume_id: string; cover_letter_id: string | null }) => api.post<{ assist: Assist }>(`/jobs/${encodeURIComponent(jobId)}/apply-assist`, body),
+    mutationFn: () => api.post<{ assist: Assist }>(`/jobs/${encodeURIComponent(jobId)}/apply-assist`, {}),
     onSuccess: refresh,
     onError: (e) => toast.error("Could not start apply assist", { description: errorMessage(e) }),
   });
@@ -122,19 +112,13 @@ export function ApplyAssist({ jobId, jobTitle, materials, appStatus }: { jobId: 
   if (readiness.isPending) return <p className="text-sm text-muted">Checking…</p>;
   if (readiness.isError) return <p className="text-sm text-danger">Couldn't check apply assist: {errorMessage(readiness.error)}</p>;
   const r = readiness.data;
-  const label = (id: string) => {
-    const m = materials.find((x) => x.id === id);
-    return m ? KIND_LABEL[m.kind] : "Resume";
-  };
   const active = r.active;
   const busy = !!active && !active.finished_at && LIVE.has(active.status);
-  const chosenResume = resume && r.resumes.includes(resume) ? resume : r.resumes[0];
-  const chosenLetter = letter ? (r.cover_letters[0] ?? null) : null;
 
   if (!r.enabled)
     return (
       <p className="text-sm text-muted">
-        Apply assist is off. When it's on, it opens this job's application form in a browser window on your Mac, fills in your name, contact details, links, resume and cover letter, and stops. You always check the form
+        Apply assist is off. When it's on, it opens this job's application form in a browser window on your Mac, fills in the values you approved, and stops. You always check the form
         and press Submit yourself.{" "}
         <Link to="/settings/apply" className="text-accent hover:underline">
           Turn it on in Settings
@@ -145,45 +129,8 @@ export function ApplyAssist({ jobId, jobTitle, materials, appStatus }: { jobId: 
 
   return (
     <div className="space-y-3">
-      {!r.allowed ? (
-        <p className="text-sm text-muted">Not available for this job: {r.reason}.</p>
-      ) : r.resumes.length === 0 ? (
-        <p className="text-sm text-muted">Mark a resume above as reviewed first. Apply assist uploads only documents you've read.</p>
-      ) : (
-        !busy && (
-          <div className="space-y-3 rounded-md border border-border p-3">
-            <p className="text-sm text-fg">
-              Opens the {r.ats ? ATS_LABEL[r.ats] : ""} application form on your Mac and fills it in. It never presses Submit, and it stops at any CAPTCHA or sign-in.
-            </p>
-            {r.resumes.length > 1 && (
-              <fieldset className="flex flex-wrap items-center gap-3 text-sm">
-                <legend className="sr-only">Resume to upload</legend>
-                {r.resumes.map((id) => (
-                  <label key={id} className="flex items-center gap-1.5">
-                    <input type="radio" name={`resume-${jobId}`} checked={chosenResume === id} onChange={() => setResume(id)} className="accent-accent" />
-                    {label(id)}
-                  </label>
-                ))}
-              </fieldset>
-            )}
-            {r.cover_letters.length > 0 && (
-              <div className="flex items-center gap-2 text-sm">
-                <Checkbox id={letterId} checked={letter} onCheckedChange={setLetter} />
-                <label htmlFor={letterId}>Attach the reviewed cover letter</label>
-              </div>
-            )}
-            <Button
-              variant="primary"
-              icon={<MonitorUp />}
-              loading={start.isPending}
-              onClick={() => chosenResume && start.mutate({ resume_id: chosenResume, cover_letter_id: chosenLetter })}
-            >
-              Open and fill on my Mac
-            </Button>
-          </div>
-        )
-      )}
-      {active && <Result assist={active} onStop={() => stop.mutate(active.id)} stopping={stop.isPending} jobTitle={jobTitle} appStatus={appStatus} />}
+      {!busy && <ApplicationReviewPanel jobId={jobId} busy={busy} opening={start.isPending} onOpen={() => start.mutate()} />}
+      {active && <Result assist={active} onStop={() => stop.mutate(active.id)} stopping={stop.isPending} app={app} />}
     </div>
   );
 }

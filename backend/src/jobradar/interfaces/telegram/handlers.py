@@ -76,7 +76,9 @@ COMMANDS: list[tuple[str, str]] = [
     ("materials", "Tailored resumes and cover letter: /materials <id>"),
     ("docs", "Send the documents already made: /docs <id>"),
     ("reviewed", "Mark a job's latest documents as reviewed: /reviewed <id>"),
-    ("assist", "Open and fill the application form on your Mac: /assist <id> [stop]"),
+    ("assist", "Review, then open and fill the form on your Mac: /assist <id> [stop]"),
+    ("submitted", "Record that you applied: /submitted <id> [confirmation number]"),
+    ("answers", "Your saved answers for application forms"),
     ("applications", "Your tracker: /applications [status]"),
     ("schedules", "Recurring runs; /schedule add|pause|resume|delete"),
     ("companies", "Companies: /companies [suggested|approved|...]"),
@@ -279,6 +281,8 @@ class Dispatcher:
             "docs": self._docs,
             "reviewed": self._reviewed,
             "assist": self._assist,
+            "answers": self._answers,
+            "submitted": self._submitted,
             "applications": self._applications,
             "schedules": self._schedules,
             "schedule": self._schedule,
@@ -636,12 +640,50 @@ class Dispatcher:
             view = self.s.apply_assist.stop(ctx.actor, ready.active.id)
             ctx.say(f"Apply assist stopped ({view.status}).")
             return
+        if not self.s.apply_assist.readiness(job_id).enabled:
+            raise ValidationFailedError(
+                "apply assist is off. Turn it on in Settings → Apply assist first."
+            )
+        r = self.s.apply_prep.review(job_id)
+        if r.route != "form":
+            raise ValidationFailedError(r.route_note or "This job has no form to fill.")
+        if r.blockers:
+            raise ValidationFailedError(r.blockers[0])
+        ref = uuid.UUID(r.job_id).hex
+        ctx.say(
+            review_text(r)[:3900],
+            [[{"text": "Approve and open on my Mac",
+               "callback_data": f"ap:{ref}:{r.fingerprint}"}]],
+        )  # fmt: skip
+
+    def _open_form(self, ctx: _Ctx, job_id: str, fingerprint: str) -> str:
+        self.s.apply_prep.approve(ctx.actor, job_id, fingerprint)
         view = self.s.apply_assist.start(ctx.actor, job_id)
         ctx.say(
             f"Opening the {view.ats.title()} application form for {view.job_title} at "
             f"{view.company} in a browser window on your Mac. I'll message you when it's "
             f"filled. {self.brand} never submits: you check the form and press Submit yourself."
         )
+        return "Approved"
+
+    def _answers(self, ctx: _Ctx, args: str) -> None:
+        saved = self.s.answers.overview()
+        lines = [f"• {a['question']}" + (f" ({a['country_code']})" if a["country_code"] else "")
+                 + f": {a['answer'][:200]}" for a in saved["answers"]]  # fmt: skip
+        ctx.say(
+            "Your saved answers for application forms:\n" + "\n".join(lines)
+            if lines
+            else "You have no saved answers for application forms yet."
+        )
+        ctx.say("Add or change them on the Profile page in the web app.")
+
+    def _submitted(self, ctx: _Ctx, args: str) -> None:
+        ref, _, reference = _need(args, "/submitted <job id> [confirmation number]").partition(" ")
+        view = self.s.tracker.record_submission(
+            ctx.actor, self.s.runs.resolve_job(ref), reference=reference.strip() or None
+        )
+        said = f", reference {view.applied_reference}" if view.applied_reference else ""
+        ctx.say(f"Recorded: you applied for {view.title} at {view.company}{said}.")
 
     # ---------------------------------------------------------------- tracker
 
@@ -1026,10 +1068,41 @@ class Dispatcher:
                 return "Dismissed"
             view = self.s.gmail.accept(ctx.actor, ref)
             return f"{view.job_title}: {view.suggested_status}"[:190]
+        if kind == "ap" and len(parts) == 3:
+            return self._open_form(ctx, _hex_uuid(parts[1]), parts[2])
+        if kind == "sb" and len(parts) == 3 and parts[2] in ("y", "n"):
+            job = _hex_uuid(parts[1])
+            if parts[2] == "n":
+                return "Okay, it stays as it is."
+            app = self.s.tracker.record_submission(ctx.actor, job, via="form", idempotency_key=key)
+            ctx.say(f"Marked as applied: {app.title} at {app.company}. If you got a "
+                    f"confirmation number, send /submitted {short(job)} <number>")  # fmt: skip
+            return "Marked as applied"
         return "This button is no longer valid."
 
 
 # ------------------------------------------------------------------ helpers
+
+
+def review_text(r: Any) -> str:
+    """The review page as one message: every value, its source, and what stays blank."""
+    docs = {d.id: d.name for d in (*r.resumes, *r.cover_letters)}
+    lines = [f"Check your application: {r.title} at {r.company}", "",
+             f"Resume: {docs.get(r.resume_id, 'none')}",
+             f"Cover letter: {docs.get(r.cover_letter_id, 'none')}"]  # fmt: skip
+    lines += [f"{i.question}: {i.value}" for i in r.fields if i.value]
+    answered = [i for i in (*r.questions, *r.if_asked) if i.value]
+    if answered:
+        lines += ["", "Answers:" if r.questions_known else "If the form asks:"]
+        lines += [f"• {i.question[:150]}: {i.value[:300]}" for i in answered]
+    blank = [i for i in r.questions if not i.value]
+    if blank:
+        lines += ["", "Left for you in the form:"]
+        lines += [f"• {i.question[:150]}" + (" (required)" if i.required else "") for i in blank]
+    if not r.questions_known:
+        lines += ["", "This form doesn't publish its questions, so others may come up."]
+    lines += ["", "Change anything in the web app: the job, then Application & resume."]
+    return "\n".join(lines)
 
 
 def _friendly(exc: AppError) -> str:

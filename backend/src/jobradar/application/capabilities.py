@@ -67,8 +67,8 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     Capability(
         "applications", "Track applications", Layer.EVERYDAY, BOTH,
-        api=("/applications", "/jobs/{job_id}/status"),
-        telegram=("applications",),  # plus one command per status (/applied, /interview …)
+        api=("/applications", "/jobs/{job_id}/status", "/v2/jobs/{job_id}/submission"),
+        telegram=("applications", "submitted"),  # and one per status (/applied, /interview …)
         telegram_buttons=("st",),
     ),
     Capability(
@@ -109,8 +109,11 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability(
         "apply_assist", "Fill application forms on this computer", Layer.EVERYDAY, PERSONAL,
         api=("/apply-assist", "/apply-assist/{assist_id}", "/apply-assist/{assist_id}/stop",
-             "/apply-assist/{assist_id}/screenshot", "/jobs/{job_id}/apply-assist"),
-        telegram=("assist",),
+             "/apply-assist/{assist_id}/screenshot", "/jobs/{job_id}/apply-assist",
+             "/v2/answers", "/v2/answers/{answer_id}", "/v2/jobs/{job_id}/application",
+             "/v2/jobs/{job_id}/application/approve"),
+        telegram=("assist", "answers"),
+        telegram_buttons=("ap", "sb"),
     ),
     Capability(
         "resumes", "Upload resumes and see what was read from them", Layer.EVERYDAY, BOTH,

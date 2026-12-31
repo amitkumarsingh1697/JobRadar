@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from jobradar.domain.answers import normalize, reply_to
 from jobradar.domain.apply_assist import (
     ALLOWED_HOSTS,
     FieldFill,
@@ -34,6 +35,7 @@ from jobradar.domain.apply_assist import (
 
 PAGE_TIMEOUT_MS = 45_000
 FIELD_TIMEOUT_MS = 2_000
+MAX_CONTROLS = 80
 IDENTITY_KEYS = frozenset({"email", "first_name", "name"})
 
 
@@ -187,6 +189,7 @@ class PlaywrightApplyBrowser:
                         outcome.filled.append(item.label)
                     else:
                         outcome.left_for_you.append(item.label)
+                _answer_rest(page, plan, outcome, pw_error)
                 filled_keys = {f.key for f in plan.fields if f.label in outcome.filled}
                 if not filled_keys & IDENTITY_KEYS:
                     outcome.status = "needs_you"
@@ -275,7 +278,11 @@ def _put(locator: Any, item: FieldFill, pw_error: type[Exception]) -> bool:
                 return False
             locator.set_input_files(item.value, timeout=FIELD_TIMEOUT_MS)
             return True
+        if item.kind is FieldKind.CHOICE:
+            return _choose(locator, item.value, pw_error)
         kind = (locator.get_attribute("type", timeout=FIELD_TIMEOUT_MS) or "text").lower()
+        if (locator.get_attribute("role", timeout=FIELD_TIMEOUT_MS) or "") == "combobox":
+            return False  # typing into a list picks nothing
         if kind not in ("text", "email", "tel", "url", "search"):
             return False
         if not locator.is_editable(timeout=FIELD_TIMEOUT_MS):
@@ -286,6 +293,85 @@ def _put(locator: Any, item: FieldFill, pw_error: type[Exception]) -> bool:
         return True
     except pw_error:
         return False
+
+
+def _choose(locator: Any, value: str, pw_error: type[Exception]) -> bool:
+    """Pick the option that says exactly ``value`` in a select or a searchable list."""
+    page = locator.page
+    exact = re.compile(rf"^\s*{re.escape(value)}\s*$", re.I)
+    if locator.evaluate("el => el.tagName", timeout=FIELD_TIMEOUT_MS) == "SELECT":
+        options = locator.locator("option").all_inner_texts()
+        hits = [o for o in options if exact.match(o)]
+        if len(hits) != 1:
+            return False
+        locator.select_option(label=hits[0].strip(), timeout=FIELD_TIMEOUT_MS)
+        return True
+    if (locator.get_attribute("role", timeout=FIELD_TIMEOUT_MS) or "") != "combobox":
+        return False
+    try:
+        locator.click(timeout=FIELD_TIMEOUT_MS)
+        # Only the open list: closed selects on the page have options with the same words.
+        option = page.locator("[role=option]:visible").filter(has_text=exact)
+        option.first.wait_for(state="visible", timeout=FIELD_TIMEOUT_MS)
+        if option.count() != 1:
+            raise ValueError
+        option.first.click(timeout=FIELD_TIMEOUT_MS)
+        return True
+    except (pw_error, ValueError):
+        with contextlib.suppress(pw_error):
+            locator.press("Escape", timeout=FIELD_TIMEOUT_MS)
+        return False
+
+
+# The question a control answers, whether it must be answered, and whether it still is empty.
+_QUESTION_JS = """el => {
+  const type = (el.getAttribute('type') || '').toLowerCase();
+  if (['hidden','file','submit','button','password','radio','checkbox'].includes(type)) return null;
+  if (!el.offsetParent) return null;
+  const by = (el.getAttribute('aria-labelledby') || '').split(/\\s+/)
+    .map(id => id && document.getElementById(id)).filter(Boolean);
+  const from = by.length ? by : Array.from(el.labels || []);
+  let text = from.map(n => { const c = n.cloneNode(true);
+    c.querySelectorAll('select,textarea,input,option').forEach(x => x.remove());
+    return c.textContent; }).join(' ') || el.getAttribute('aria-label') || '';
+  text = text.replace(/\\s+/g, ' ').trim();
+  const required = el.required || el.getAttribute('aria-required') === 'true'
+    || /[*\u2731]\\s*$/.test(text);
+  return {text: text.replace(/[*\u2731]\\s*$/, '').trim().slice(0, 500), required,
+          empty: !(el.value || '').trim(),
+          choice: el.tagName === 'SELECT' || el.getAttribute('role') === 'combobox'};
+}"""
+
+
+def _answer_rest(
+    page: Any, plan: FillPlan, outcome: FillOutcome, pw_error: type[Exception]
+) -> None:
+    """Fill questions the form shows with approved answers, and list the ones still empty."""
+    known = {normalize(x) for x in (*outcome.filled, *outcome.left_for_you, *plan.skipped)}
+    try:
+        controls = page.locator("input, textarea, select").all()[:MAX_CONTROLS]
+    except pw_error:
+        return
+    for control in controls:
+        try:
+            q = control.evaluate(_QUESTION_JS, timeout=FIELD_TIMEOUT_MS)
+        except pw_error:
+            continue
+        if not q or not q["text"] or normalize(q["text"]) in known:
+            continue
+        # A select shows its first option from the start, so "not empty" says nothing.
+        if not q["empty"] and not q["choice"]:
+            continue
+        answer = reply_to(q["text"], plan.if_asked, plan.job_countries).answer
+        if answer is not None:
+            kind = FieldKind.CHOICE if q["choice"] else FieldKind.TEXT
+            if _put(control, FieldFill(q["text"], q["text"], answer.text, kind), pw_error):
+                outcome.filled.append(q["text"])
+                known.add(normalize(q["text"]))
+                continue
+        if q["required"] or answer is not None:
+            outcome.left_for_you.append(q["text"])
+            known.add(normalize(q["text"]))
 
 
 def _submit_label(page: Any, pw_error: type[Exception]) -> str | None:

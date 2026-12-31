@@ -352,6 +352,30 @@ class AssistIn(_Body):
     cover_letter_id: uuid.UUID | None = None
 
 
+class AnswerIn(_Body):
+    topic: str | None = Field(default=None, max_length=40)
+    question: str | None = Field(default=None, max_length=500)
+    answer: str = Field(min_length=1, max_length=5000)
+    country_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
+
+
+class PrepIn(_Body):
+    resume_id: uuid.UUID | None = None
+    cover_letter_id: uuid.UUID | None = None
+    answers: dict[Annotated[str, Field(max_length=80)],
+                  Annotated[str, Field(max_length=5000)] | None] | None = None  # fmt: skip
+
+
+class ApproveIn(_Body):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{16}$")
+
+
+class SubmissionIn(_Body):
+    applied_at: datetime | None = None
+    via: str | None = Field(default=None, max_length=20)
+    reference: str | None = Field(default=None, max_length=200)
+
+
 class ReviewIn(_Body):
     reviewed: bool = True
 
@@ -1357,6 +1381,44 @@ def create_app(services: Services) -> FastAPI:
     def material_review(material_id: uuid.UUID, body: ReviewIn, session: Owner) -> dict[str, Any]:
         view = services.materials.mark_reviewed(actor(session), str(material_id), body.reviewed)
         return {"material": jsonable_encoder(view)}
+
+    # --------------------------------------- saved answers, review and submission
+
+    @app.get(f"{API2}/answers")
+    def saved_answers(session: Owner) -> dict[str, Any]:
+        return _enc(services.answers.overview())
+
+    @app.post(f"{API2}/answers", status_code=201)
+    def save_answer(body: AnswerIn, session: Owner) -> dict[str, Any]:
+        return _enc({"answer": services.answers.save(actor(session), **body.model_dump())})
+
+    @app.delete(f"{API2}/answers/{{answer_id}}", status_code=204)
+    def remove_answer(answer_id: uuid.UUID, session: Owner) -> Response:
+        services.answers.remove(actor(session), str(answer_id))
+        return Response(status_code=204)
+
+    @app.get(f"{API2}/jobs/{{job_id}}/application")
+    def application_review(
+        job_id: uuid.UUID, session: Owner, refresh: bool = False
+    ) -> dict[str, Any]:
+        return _enc({"review": services.apply_prep.review(str(job_id), refresh=refresh)})
+
+    @app.patch(f"{API2}/jobs/{{job_id}}/application")
+    def application_change(job_id: uuid.UUID, body: PrepIn, session: Owner) -> dict[str, Any]:
+        changes = body.model_dump(mode="json", exclude_unset=True)
+        return _enc({"review": services.apply_prep.update(actor(session), str(job_id), changes)})
+
+    @app.post(f"{API2}/jobs/{{job_id}}/application/approve")
+    def application_approve(job_id: uuid.UUID, body: ApproveIn, session: Owner) -> dict[str, Any]:
+        view = services.apply_prep.approve(actor(session), str(job_id), body.fingerprint)
+        return _enc({"review": view})
+
+    @app.post(f"{API2}/jobs/{{job_id}}/submission")
+    def record_submission(job_id: uuid.UUID, body: SubmissionIn, session: Owner) -> dict[str, Any]:
+        view = services.tracker.record_submission(
+            actor(session), str(job_id), **body.model_dump(exclude_unset=True)
+        )
+        return _enc({"application": view})
 
     # ----------------------------------------------------------- apply assist
 

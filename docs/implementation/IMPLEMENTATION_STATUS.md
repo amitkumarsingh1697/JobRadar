@@ -1357,3 +1357,14 @@ Amit approved the plan for Section B (JR-P2-01 … 08) and Section C (JR-P3-01) 
 | Decisions | New means found in the last 3 days and never announced, nor another listing of the same title at the same company. The clock moves on even when nothing is sent. Reminders stop 14 days after the announcement. Nobody linked to Telegram gets it in the web inbox. On the shared online bot the message has links but no buttons yet |
 | Tests | `integration/test_round_up.py`, `integration/test_telegram.py` |
 | Remaining | Mac deploy with migration 0032 after a verified backup |
+
+## 73. Section C — part 1: Saved answers, review and tracking (31 Dec 2026; migration 0033)
+
+| | |
+|---|---|
+| Objective | JR-P3-01 steps 1 to 5 for forms: prepare, show everything, approve, fill, record |
+| Implemented | `domain/answers.py` decides which question a saved answer may answer; `application/answers.py` stores them (`application_answer`). `application/apply_prep.py` builds the review and keeps the choices and the approval (`application_prep`); `ApplyAssistService.require_approval` makes `start` refuse anything else. Questions come from `boards-api.greenhouse.io/.../jobs/{id}?questions=true` through `SafeFetcher`, once a day per job. The browser fills text and exact choices, then matches questions it only sees on the page (Lever, Ashby) against the approved answers. `TrackerService.record_submission`, `application.applied_via` and `applied_reference` |
+| Decisions | The approval is a fingerprint of the form address, documents, fields and answers. Permission to work and sponsorship are saved per country and never used for another. A choice is picked only when one option says exactly the saved answer. Personal questions and declarations are never answered, even when saved. Audit entries name the question, never the answer. No AI writes any answer |
+| Limits | Radio buttons, tick boxes, several-choice questions and extra files stay with the user. Greenhouse's EU boards and Lever and Ashby don't publish questions before the form opens |
+| Tests | `unit/test_answers.py`, `integration/test_apply_prep.py` (two with a real browser), `integration/test_api_writes.py`, `integration/test_telegram.py`, `frontend/src/features/jobs/applicationReview.test.ts` |
+| Remaining | Email route and Gmail drafts (part 2). Mac deploy with migration 0033 after a verified backup |

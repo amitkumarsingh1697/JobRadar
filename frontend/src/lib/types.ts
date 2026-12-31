@@ -186,6 +186,9 @@ export interface Application {
   follow_up_at: string | null;
   apply_url: string | null;
   history: StatusEvent[];
+  applied_via: AppliedVia | null;
+  applied_reference: string | null;
+  acknowledgement: { subject: string; received_at: string; sender: string } | null;
 }
 
 export type MaterialKind = "resume_in" | "resume_us" | "cover_letter";
@@ -230,6 +233,68 @@ export interface Assist {
   ready_at: string | null;
   finished_at: string | null;
 }
+
+export interface ReviewDocument {
+  id: string;
+  name: string;
+  kind: MaterialKind;
+}
+
+export interface ReviewItem {
+  key: string;
+  question: string;
+  value: string | null;
+  source: string | null;
+  required: boolean;
+  options: string[];
+  note: string | null;
+  yours: boolean;
+  editable: boolean;
+}
+
+/** Everything an application form would get for one job, before anything opens (JR-P3-01). */
+export interface ApplicationReview {
+  job_id: string;
+  title: string;
+  company: string;
+  route: "form" | "manual";
+  route_note: string | null;
+  ats: Assist["ats"] | null;
+  form_url: string | null;
+  posting_url: string | null;
+  emails: string[];
+  resumes: ReviewDocument[];
+  cover_letters: ReviewDocument[];
+  resume_id: string | null;
+  cover_letter_id: string | null;
+  fields: ReviewItem[];
+  questions: ReviewItem[];
+  questions_known: boolean;
+  if_asked: ReviewItem[];
+  not_stated: string[];
+  gaps: string[];
+  blockers: string[];
+  fingerprint: string;
+  approved: boolean;
+  approved_at: string | null;
+}
+
+export interface SavedAnswer {
+  id: string;
+  topic: string | null;
+  question: string;
+  answer: string;
+  country_code: string | null;
+  updated_at: string;
+}
+
+export interface AnswersOverview {
+  answers: SavedAnswer[];
+  topics: { key: string; label: string; example: string; by_country: boolean }[];
+  suggestions: { topic: string; label: string; answer: string; source: string; country_code: string | null }[];
+}
+
+export type AppliedVia = "form" | "email" | "company_site" | "job_board" | "referral" | "other";
 
 export interface AssistReadiness {
   enabled: boolean;

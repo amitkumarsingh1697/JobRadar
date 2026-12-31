@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## Section C, part 1 (saved answers, review, tracking) — 31 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, tsc, eslint, vitest | Pass | |
+| pytest, changed areas (answers, review, apply assist, tracker, API, Telegram, editions, isolation, migrations) | Pass | Run locally; the full suite in both editions is the pull request's CI run |
+| Real browser on a fixture form | Pass | Text, list and select questions filled with approved answers; free text and personal questions left; nothing submitted |
+| Screens: review, submission, saved answers | Pass | Chromium |
+
 ## Section B, step 4 (job round-up) — 31 Dec 2026
 
 | Test | Result | Notes |

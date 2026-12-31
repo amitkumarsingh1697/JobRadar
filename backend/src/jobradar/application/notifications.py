@@ -251,6 +251,16 @@ class NotificationService:
     def text(self, key: str, text: str, buttons: list[list[dict[str, str]]] | None = None) -> bool:
         return self.enqueue("text", key, {"text": text, "buttons": buttons})
 
+    def ask_submitted(self, view: Any) -> bool:
+        """After a form window closed: did you send it? Only a yes marks it as applied."""
+        ref = uuid.UUID(view.job_id).hex
+        return self.text(
+            f"apply_assist:{view.id}:asked",
+            f"Did you submit the application for {view.job_title} at {view.company}?",
+            [[{"text": "Yes, I submitted it", "callback_data": f"sb:{ref}:y"},
+              {"text": "Not yet", "callback_data": f"sb:{ref}:n"}]],
+        )  # fmt: skip
+
     def document(self, key: str, rel_path: str, filename: str, mime: str, caption: str) -> bool:
         return self.enqueue(
             "document",
