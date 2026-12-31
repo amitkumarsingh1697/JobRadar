@@ -224,6 +224,12 @@ CAPABILITIES: tuple[Capability, ...] = (
         telegram=("unlink",),
     ),
     Capability(
+        "ai_provider", "Choose which AI writes with you", Layer.OPERATIONS, PERSONAL,
+        api=("/v2/ai", "/v2/ai/active", "/v2/ai/providers/{provider}",
+             "/v2/ai/providers/{provider}/models", "/v2/ai/providers/{provider}/test"),
+        telegram=("ai",),
+    ),
+    Capability(
         "gmail_sync", "Gmail sync of job emails", Layer.OPERATIONS, PERSONAL,
         api=("/integrations/gmail", "/integrations/gmail/sync", "/integrations/gmail/filters",
              "/emails", "/emails/{email_id}", "/emails/{email_id}/accept",

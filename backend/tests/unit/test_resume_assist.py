@@ -204,3 +204,11 @@ def test_the_personal_edition_uses_the_local_model_without_a_consent_step() -> N
     assert A.ai_reading_allowed("self_hosted", local, consented=False) is True
     off = A.notice("self_hosted", llm_enabled=False, llm_model="m")
     assert A.ai_reading_allowed("self_hosted", off, consented=True) is False
+
+
+def test_the_privacy_notice_names_the_outside_provider_in_use() -> None:  # JR-P2-05
+    notice = A.notice(
+        "self_hosted", llm_enabled=True, llm_model="m", outside=("Claude (m-1)", "Anthropic")
+    )
+    assert notice.available and notice.provider == "outside"
+    assert "Claude (m-1)" in str(notice) and "Nothing leaves" not in str(notice)

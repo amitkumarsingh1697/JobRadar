@@ -91,6 +91,7 @@ COMMANDS: list[tuple[str, str]] = [
     ("email", "One email: /email <id> [yes|no|undo|done|kind <kind>|<status> <job id>]"),
     ("gmail", "Gmail status; /gmail sync to check now"),
     ("roundup", "Job round-up; /roundup now, on, off, every 6, min 70"),
+    ("ai", "Which AI writes with you; /ai use local"),
     ("unlink", "Unlink this Telegram account"),
     ("help", "All commands"),
 ]
@@ -296,6 +297,7 @@ class Dispatcher:
             "email": self._email,
             "gmail": self._gmail,
             "roundup": self._roundup,
+            "ai": self._ai,
             "unlink": self._unlink,
         }
 
@@ -1013,6 +1015,26 @@ class Dispatcher:
         )
         if not word:
             ctx.say(f"Change it: {usage}")
+
+    def _ai(self, ctx: _Ctx, args: str) -> None:
+        """Status and switching. Keys and the first yes to what is sent stay on the web
+        page: a key must never sit in a chat history."""
+        word, _, rest = args.strip().lower().partition(" ")
+        if word and (word != "use" or not rest):
+            raise ValidationFailedError("Usage: /ai [use local | use <provider>]")
+        view = self.s.ai.use(ctx.actor, rest.strip()) if word else self.s.ai.view()
+        lines = [f"In use: {view.label}."]
+        for p in view.providers:
+            if not p.has_key and not p.model:
+                continue
+            state = "on" if p.active else "off"
+            lines.append(
+                f"{p.name}: {state}, {p.used.tokens:,} of {p.monthly_token_limit:,} "
+                "tokens this month" + (f". Last test: {p.last_error}" if p.last_error else "")
+            )
+        if not word:
+            lines.append("Switch: /ai use local, or /ai use claude. Add a key in Settings, AI.")
+        ctx.say("\n".join(lines))
 
     def _unlink(self, ctx: _Ctx, args: str) -> None:
         self.s.telegram.unlink(ctx.actor)

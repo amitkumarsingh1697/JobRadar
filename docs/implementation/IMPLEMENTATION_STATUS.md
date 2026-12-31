@@ -1379,3 +1379,14 @@ Amit approved the plan for Section B (JR-P2-01 … 08) and Section C (JR-P3-01) 
 | Limits | Google sign-in still runs on the Mac. A changed draft in Gmail is overwritten if the email is approved and saved again. LinkedIn, Naukri, Hirist and Wellfound come only from alert emails and pasted jobs |
 | Tests | `unit/test_application_email.py`, `integration/test_gmail.py` (accounts and drafts), `integration/test_apply_prep.py`, `integration/test_telegram.py`, `integration/test_api_writes.py`, `frontend/src/features/jobs/applicationReview.test.ts` |
 | Remaining | Mac deploy with migration 0034 after a verified backup. Trying the Google app "In production", which would end the 7-day sign-in, is the owner's step in Google Cloud |
+
+## 75. Section B — step 7: Choose the AI (31 Dec 2026; migration 0035)
+
+| | |
+|---|---|
+| Objective | JR-P2-05: other AI providers with the user's own key, without surprise costs or silent sharing of personal data |
+| Implemented | `infrastructure/llm/outside.py`: `ClaudeClient` (official SDK) and `OpenAiCompatClient` (OpenAI, Gemini, Kimi, custom), behind the same `chat_json` port as Ollama. `application/ai_providers.py`: keys sealed with the data key, model list, test, consent, active provider, monthly token limit read from `llm_call`. `MaterialsService` asks for the current provider per document; the cache key includes the provider. Table `ai_provider`; routes under `/api/v2/ai`; `/ai`; `jobradar ai`. Capability `ai_provider`, personal edition only |
+| Decisions | A key is never returned, logged or echoed in an error. Changing a key or model clears the test; changing a custom address also drops the key and the agreement. The address must be HTTPS and public, except this computer's own; redirects are refused. No retries and no fallback provider, because each would spend or share without being asked. The limit is in tokens, not money, because providers don't return a price; prices change and are not stored. A failed answer that was billed still counts. OpenCode is not a model provider and was left out |
+| Limits | The limit is checked before a call, so the last one can pass it by one document. JobRadar can't tell a free Gemini key from a paid one, so it warns that free-tier content may be used by Google and leaves the choice to the user. Only documents use the AI |
+| Tests | `unit/test_outside_llm.py`, `integration/test_ai_providers.py`, `integration/test_materials.py`, `integration/test_api_writes.py`, `integration/test_telegram.py`, `integration/test_doctor.py`, `integration/test_cli.py`, `frontend/src/features/settings/aiProviders.test.ts`. No real provider was called: none had a key |
+| Remaining | Mac deploy with migration 0035 and `uv sync` (new package `anthropic`) after a verified backup. A first real test with the owner's key |

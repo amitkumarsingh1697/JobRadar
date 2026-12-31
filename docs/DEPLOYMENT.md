@@ -100,12 +100,12 @@ The owner requires everything to run on their own machine at no cost. The defaul
 | Hosting | $0 | Owner's own machine with Docker. No VPS. |
 | Tailscale (optional, phone access) | $0 | Personal plan assumed free for 1 user; not re-verified |
 | Job and discovery sources | $0 | Only free public endpoints are enabled. Paid sources (JSearch, SerpApi) stay off. |
-| LLM | $0 | Local Ollama (OpenAI-compatible API on the host at port 11434). Paid providers are disabled; the budget ledger's monthly cap defaults to **$0**, so any paid call is refused unless the owner raises it. |
+| LLM | $0 | Local Ollama (OpenAI-compatible API on the host at port 11434). Outside providers are off until the owner adds a key and agrees in Settings, AI; the provider then bills the owner's account, up to the monthly token limit set there. |
 
 Local LLM notes:
 - From inside Docker, the host's Ollama is reached at `http://host.docker.internal:11434/v1` (Docker Desktop provides this name; on Linux the compose file adds `extra_hosts: host.docker.internal:host-gateway`). `localhost` inside a container is the container itself.
 - Quality and speed depend on the owner's hardware and the model pulled. This is not measured yet; Phase 3 evaluates materials quality on ≥10 real JDs and reports failures honestly.
-- Free cloud LLM tiers are off by default. One is added only if its terms are read and say prompts are not used for training (Gemini's free tier is blocked for this reason, SECURITY.md §9).
+- Free cloud LLM tiers may use prompts to improve their products. Settings, AI warns about this for Gemini (SECURITY.md §9).
 - Claude Pro (the owner's subscription) is a chat product without API access, so JobRadar cannot call it. The owner can still use it manually.
 
-Cost controls stay in place in case a paid provider is ever enabled: deterministic parsing first, LLM only for missing fields on eligible jobs, caching by input hash, per-run and monthly caps with pre-call estimates, 80% alert and a hard stop.
+Cost controls for an outside provider: only documents use the AI, answers are cached by input, there are no retries, the monthly token limit is a hard stop, and the health check warns at 90%.

@@ -17,7 +17,7 @@ export function useGenerateMaterial(jobId: string) {
       api.post<{ task: Task }>(`/jobs/${encodeURIComponent(jobId)}/materials`, { kind, force: !!force }).then((r) => ({ task: r.task, kind })),
     onSuccess: ({ task: t, kind }) => {
       setTask({ id: t.id, kind });
-      toast(`Generating ${KIND_LABEL[kind].toLowerCase()}…`, { description: "This runs on your Mac with the local model. You can keep working." });
+      toast(`Generating ${KIND_LABEL[kind].toLowerCase()}…`, { description: "You can keep working. This usually takes a minute or two." });
     },
     onError: (err) => toast.error("Could not start", { description: errorMessage(err) }),
   });

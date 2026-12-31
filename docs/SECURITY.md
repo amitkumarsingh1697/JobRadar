@@ -61,6 +61,7 @@
 - Delivered as files under `/run/secrets/*` (Compose `secrets:`) or env vars for convenience; pydantic-settings reads `*_FILE` variants first. `.env` and `deploy/secrets/` are git-ignored; `.env.example` lists names only.
 - Infrastructure secrets (DB/Redis passwords, session secret, `JR_DATA_KEY`, LLM keys) are host secret files. Secrets the owner enters in the UI (**Telegram bot token**, Gmail refresh token, TOTP secret) are stored in the DB **only encrypted** (AES-256-GCM via `cryptography`, key `JR_DATA_KEY` from a secret file, never in the DB) and are write-only through the API. Loss of `JR_DATA_KEY` means re-entering, re-consenting or re-enrolling them, which is documented.
 - UI shows only "configured / not configured" and last-4 fingerprints (sha256 prefix), never values.
+- AI provider keys entered in Settings are sealed the same way, are never returned by the API, and are masked in provider errors. A custom address must be public HTTPS (or this computer), redirects are refused, and the resolved address is checked before each call.
 - Rotation runbooks: Telegram token (TELEGRAM_SETUP Part E, done in the UI with the same-bot check), LLM keys (replace secret file → `docker compose up -d worker bot`), DB password, `JR_DATA_KEY` (re-encrypt command), session secret (logs everyone out).
 - Pre-commit `gitleaks` + CI secret scan.
 
@@ -75,7 +76,7 @@
 
 ## 9. Privacy
 - Single-user; no telemetry. Sentry off (optional with approval; `send_default_pii=False` + redaction).
-- LLM data minimization: send JD + only the claims needed; never send CTC/notice/phone/email. Providers flagged `training_allowed` (e.g. Gemini free tier, documented as used to improve products) cannot receive profile/email content.
+- LLM data minimization: send JD + only the claims needed; never send CTC/notice/phone/email. An outside provider is used only after the owner agrees to the list of what is sent, recorded with the time. JobRadar cannot tell a free Gemini key from a paid one, so it warns that content sent on the free tier may be used to improve products and reviewed by people.
 - Export & delete: Settings → Data (DATA_MODEL §4).
 - Backups encrypted (DEPLOYMENT.md §Backups).
 

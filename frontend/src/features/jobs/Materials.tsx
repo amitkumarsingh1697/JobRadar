@@ -9,6 +9,7 @@ import { pct, relativeTime } from "@/lib/format";
 import { keys, useProfile } from "@/lib/queries";
 import type { Material, MaterialKind } from "@/lib/types";
 import { KIND_LABEL } from "@/lib/vocab";
+import { wording } from "./wording";
 import { useGenerateMaterial } from "./useGenerateMaterial";
 
 const KINDS: MaterialKind[] = ["resume_in", "resume_us", "cover_letter"];
@@ -67,7 +68,7 @@ export function JobMaterials({ jobId, materials }: { jobId: string; materials: M
                   {latest
                     ? [
                         `Made ${relativeTime(latest.created_at)}`,
-                        latest.mode === "tailored" ? "tailored by local model" : "your approved wording",
+                        wording(latest).label,
                         latest.page_count ? `${latest.page_count}/${latest.page_limit} pages` : null,
                         cov !== null ? `keywords ${pct(cov)}` : null,
                       ]
@@ -77,6 +78,7 @@ export function JobMaterials({ jobId, materials }: { jobId: string; materials: M
                       ? "Generating…"
                       : "Not generated"}
                 </p>
+                {latest && wording(latest).problem && <p className="text-xs break-words text-warning">{wording(latest).problem}</p>}
               </div>
               {latest?.path && latest.status === "valid" && (
                 <Tooltip content={latest.reviewed_at ? `Reviewed ${relativeTime(latest.reviewed_at)}. Click to undo.` : "Mark as reviewed after you've read it. Apply assist uses only reviewed documents."}>

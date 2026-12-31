@@ -71,6 +71,7 @@ USER_OWNED: frozenset[str] = frozenset(
         "round_up_setting",
         "application_answer",
         "application_prep",
+        "ai_provider",
         "job_eligibility_override",
         "preference_revision",
         "profile_revision",
@@ -1278,6 +1279,44 @@ class LlmCall(Base):
             "outcome IN ('ok','invalid','timeout','error','budget_blocked')", name="outcome"
         ),
         Index("ix_llm_call_at", "at"),
+        Index("ix_llm_call_provider_at", "provider", "at"),
+    )
+
+
+class AiProvider(Base):
+    """An outside AI provider the user set up (0035). The key is stored only encrypted and
+    is never returned. At most one is active; with none, the local model is used."""
+
+    __tablename__ = "ai_provider"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(String(20), primary_key=True)
+    base_url: Mapped[str | None] = mapped_column(String(300), nullable=True)  # custom only
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    key_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    key_nonce: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    key_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    monthly_token_limit: Mapped[int] = mapped_column(
+        Integer, default=200_000, server_default=text("200000")
+    )
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    consented_at: Mapped[datetime | None] = _ts(nullable=True)
+    tested_at: Mapped[datetime | None] = _ts(nullable=True)  # last successful test
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    updated_at: Mapped[datetime] = _ts(server_default=func.now())
+    __table_args__ = (
+        CheckConstraint(
+            "provider IN ('claude','openai','gemini','kimi','custom')", name="provider"
+        ),
+        CheckConstraint(
+            "monthly_token_limit BETWEEN 1000 AND 100000000", name="monthly_token_limit"
+        ),
+        CheckConstraint(
+            "NOT active OR (consented_at IS NOT NULL AND model IS NOT NULL)",
+            name="active_needs_consent",
+        ),
+        Index("ux_ai_provider_active", "user_id", unique=True, postgresql_where=text("active")),
     )
 
 

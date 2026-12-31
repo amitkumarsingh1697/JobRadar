@@ -34,7 +34,7 @@ apply assist fills a form in a window on your Mac, and you check it and press Su
 | **Discover** | Pulls jobs from company boards on Greenhouse and Ashby, from remote-job feeds (Remotive, Himalayas, RemoteOK, We Work Remotely), from your own job-alert emails and from anything you paste in. Lever, Workable and Hacker News "Who is hiring" are built in but stay off until a live probe passes (`jobradar probe`, then `jobradar sources enable`). Duplicates are merged, and closed or stale postings are flagged. |
 | **Score and explain** | Every job gets a Match score (0–100) built from fit with your profile, location, pay, freshness, whether you can apply from India, and the company. Each part is shown with its evidence, and a low-evidence warning appears when too little could be checked. |
 | **Track** | A pipeline from Saved through Applied, Assessment, Interview and Offer, with follow-up reminders, notes and history. Replies in Gmail become suggested status updates that you accept or dismiss. |
-| **Write** | Tailored resumes (India two-page and US one-page) and cover letters as DOCX. Every sentence cites a claim from your approved profile, and anything it can't back up is rejected. The language model runs locally through Ollama. |
+| **Write** | Tailored resumes (India two-page and US one-page) and cover letters as DOCX. Every sentence cites a claim from your approved profile, and anything it can't back up is rejected. The language model runs locally through Ollama, or with your own key at a provider you choose. |
 | **Find companies** | Company discovery finds employers that hire for your profile, locates their job boards, scores their relevance and suggests them. Nothing is searched until you approve it. |
 | **Apply assist** (optional, off by default) | Opens a job's Greenhouse, Lever or Ashby application form in a browser window on your Mac, fills in your name, contact details, links and the resume and cover letter you reviewed, and stops. You answer the screening questions and press Submit. It never submits, signs in, creates accounts or gets past a CAPTCHA, and it never opens LinkedIn, Naukri, Indeed, Instahyre or other sites whose terms forbid automation. |
 | **Automate** | Scheduled searches, an hourly Gmail sync, nightly encrypted backups with a restore test, and Telegram alerts for strong matches. |
@@ -298,7 +298,8 @@ uv run jobradar prefs show | set freshness.flag_days 21 | history | export
 uv run jobradar profile import <file> | approve <revision> | show
 
 # Materials
-uv run jobradar materials llm                    # is Ollama reachable?
+uv run jobradar materials llm                    # is the AI in use reachable?
+uv run jobradar ai status | use local|claude|openai|gemini|kimi|custom   # keys: web, Settings > AI
 uv run jobradar materials generate <job-id> [--no-llm]
 
 # Schedules (Asia/Kolkata by default)
@@ -363,7 +364,7 @@ Settings come from environment variables with the `JR_` prefix, or from `backend
 | `JR_DATA_DIR` | `data` | Exports, materials, backups and secrets |
 | `JR_API_HOST` / `JR_API_PORT` | `127.0.0.1` / `8765` | Where the web server listens |
 | `JR_LLM_ENABLED` | `true` | Use the local model for materials |
-| `JR_LLM_BASE_URL` / `JR_LLM_MODEL` | `http://localhost:11434` / `llama3.1:8b` | Ollama (remote model servers are refused) |
+| `JR_LLM_BASE_URL` / `JR_LLM_MODEL` | `http://localhost:11434` / `llama3.1:8b` | Ollama (remote model servers are refused here; other providers are set up in Settings > AI) |
 | `JR_LLM_COVER_LETTERS` | `false` | Let the model write one extra cover-letter paragraph |
 | `JR_TELEGRAM_ENABLED` | `true` | Run the bot inside the server |
 | `JR_APPLY_BROWSER_CHANNEL` | `chrome` | Browser for apply assist: your installed Chrome, or empty for Playwright's Chromium |

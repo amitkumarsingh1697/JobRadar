@@ -25,13 +25,14 @@ from jobradar.application.telegram import TelegramService, TelegramSetupError
 from jobradar.application.worker import Worker, wait_for
 from jobradar.bootstrap import Services, build_services
 from jobradar.config.settings import Settings
-from jobradar.infrastructure.crypto import DataKey
+from jobradar.infrastructure.crypto import DataKey, init_data_key
 from jobradar.infrastructure.db.models import (
     AuditEvent,
     Notification,
     TelegramBot,
     TelegramPairing,
 )
+from jobradar.infrastructure.llm.client import LlmResult
 from jobradar.infrastructure.telegram.client import BotIdentity, TelegramError
 from jobradar.interfaces.telegram.bot import TelegramBotRunner
 from jobradar.interfaces.telegram.handlers import COMMANDS, STRANGER_REPLY, Dispatcher
@@ -505,6 +506,35 @@ def test_round_up_from_telegram(svc: Services) -> None:  # JR-P2-06
     assert "Nothing new" in _texts(d.handle(_msg("/roundup now")))
     assert "off" in _texts(d.handle(_msg("/roundup off")))
     assert not svc.round_up.settings().enabled
+
+
+def test_switching_the_ai_from_telegram(svc: Services) -> None:  # JR-P2-05
+    _link(svc)
+    d = Dispatcher(svc)
+    owner = Actor(ActorKind.WEB, "owner")
+    assert "Add a key in Settings" in _texts(d.handle(_msg("/ai")))
+    assert "Add a key" in _texts(d.handle(_msg("/ai use claude")))
+    assert "Usage" in _texts(d.handle(_msg("/ai key sk-123")))  # keys are never taken in chat
+    init_data_key(svc.settings.data_dir)
+    svc.ai.save(owner, "claude", api_key="sk-x", model="m-1")
+    svc.ai._build = lambda p, _a, _k, m: _Ai(p.key, m)
+    assert svc.ai.test(owner, "claude").ok
+    assert "Agree to what is sent" in _texts(d.handle(_msg("/ai use claude")))  # web page first
+    svc.ai.use(owner, "claude", agreed=True)
+    assert "In use: Claude (m-1)" in _texts(d.handle(_msg("/ai")))
+    assert "Claude: off, 7 of 200,000" in _texts(d.handle(_msg("/ai use local")))
+    assert "In use: Claude (m-1)" in _texts(d.handle(_msg("/ai use claude")))
+
+
+class _Ai:
+    def __init__(self, provider: str, model: str) -> None:
+        self.provider, self.model = provider, model
+
+    def chat_json(self, system: str, user: str, schema: dict[str, Any]) -> LlmResult:
+        return LlmResult({"ok": True}, 5, 2, 1)
+
+    def models(self) -> list[str]:
+        return [self.model]
 
 
 def test_companies_from_telegram(svc: Services) -> None:

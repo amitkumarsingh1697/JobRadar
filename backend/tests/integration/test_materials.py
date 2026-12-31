@@ -460,3 +460,43 @@ def test_real_page_count_with_libreoffice(sessions: sessionmaker[Session], tmp_p
     svc = ready(sessions, tmp_path, pages=page_count)
     m = svc.generate(ACTOR, add_job(sessions), "resume_us", tailor=False)
     assert m.render_checked and m.page_count == 1
+
+
+def test_an_unusable_or_blocked_answer_is_counted_and_never_used(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:  # JR-P2-05
+    cut_off = LlmError("invalid", "the answer was cut off", input_tokens=900, output_tokens=16000)
+    blocked = LlmError("budget_blocked", "your monthly limit of 1,000 tokens is reached")
+    job = add_job(sessions)
+    for error in (cut_off, blocked):
+        svc = ready(sessions, tmp_path, llm=FakeLlm(error))
+        m = svc.generate(ACTOR, job, "resume_in", force=True)
+        assert m.status == "valid" and m.validation["llm"]["error"] == str(error)
+        assert m.validation["tailored_sentences"] == 0
+    with sessions() as s:
+        rows = s.execute(
+            select(LlmCall.outcome, LlmCall.input_tokens, LlmCall.output_tokens).order_by(
+                LlmCall.at
+            )
+        ).all()
+        assert [tuple(r) for r in rows] == [("invalid", 900, 16000), ("budget_blocked", None, None)]
+
+
+def test_answers_of_two_providers_are_kept_apart(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    job = add_job(sessions)
+    one, two = FakeLlm(RESUME_ANSWER), FakeLlm(RESUME_ANSWER)
+    two.provider = "other"  # the same model name at another service
+    first = ready(sessions, tmp_path, llm=one).generate(ACTOR, job, "resume_in")
+    second = ready(sessions, tmp_path, llm=two).generate(ACTOR, job, "resume_in")
+    assert len(one.calls) == len(two.calls) == 1 and first.id != second.id
+
+
+def test_no_ai_available_means_approved_wording(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    svc = ready(sessions, tmp_path)
+    svc._llm_factory = lambda: None
+    assert svc.generate(ACTOR, add_job(sessions), "resume_in").mode == "approved"
+    assert "switched off" in str(svc.llm_status()[2])

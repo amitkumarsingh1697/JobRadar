@@ -38,7 +38,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -185,6 +185,18 @@ class RoundUpIn(_Body):
     quiet_start: dt_time | None = None
     quiet_end: dt_time | None = None
     reminders: bool | None = None
+
+
+class AiProviderIn(_Body):
+    api_key: SecretStr | None = Field(default=None, max_length=500)
+    model: str | None = Field(default=None, max_length=100)
+    base_url: str | None = Field(default=None, max_length=300)
+    monthly_token_limit: int | None = Field(default=None, ge=1_000, le=100_000_000)
+
+
+class AiActiveIn(_Body):
+    provider: str = Field(max_length=20)
+    agreed: bool = False
 
 
 class ConsentIn(_Body):
@@ -883,8 +895,12 @@ def create_app(services: Services) -> FastAPI:
 
     @app.get(f"{API}/me/consents")
     def my_consents(session: Owner) -> dict[str, Any]:
+        chosen = None if saas else next((p for p in ai.view().providers if p.active), None)
         info = resume_assist.notice(
-            mode, llm_enabled=settings.llm_enabled, llm_model=settings.llm_model
+            mode,
+            llm_enabled=settings.llm_enabled,
+            llm_model=settings.llm_model,
+            outside=(f"{chosen.name} ({chosen.model})", chosen.company) if chosen else None,
         )
         return {
             "consents": jsonable_encoder(accounts.consents(_uid(session))),
@@ -998,6 +1014,7 @@ def create_app(services: Services) -> FastAPI:
     # ------------------------------------------------- v2: search (M4.1)
 
     search = services.search
+    ai = services.ai
 
     def _filters(request: Request, more: tuple[str, ...] = ()) -> job_filter.JobFilter:
         params: dict[str, list[str]] = {}
@@ -1161,6 +1178,44 @@ def create_app(services: Services) -> FastAPI:
         """What the next round-up would say now. Sends nothing."""
         found = services.round_up.preview()
         return {"text": found.text if found else None}
+
+    # ------------------------------------------------- which AI writes (JR-P2-05)
+
+    @app.get(f"{API2}/ai")
+    def ai_view(session: Owner) -> dict[str, Any]:
+        return {"ai": jsonable_encoder(ai.view())}
+
+    @app.post(f"{API2}/ai/active")
+    def ai_use(body: AiActiveIn, session: Owner) -> dict[str, Any]:
+        """Switch to a provider ("local" for the model on this computer)."""
+        return {"ai": jsonable_encoder(ai.use(actor(session), body.provider, agreed=body.agreed))}
+
+    @app.put(f"{API2}/ai/providers/{{provider}}")
+    def ai_save(
+        body: AiProviderIn, session: Owner, provider: Annotated[str, Path(max_length=20)]
+    ) -> dict[str, Any]:
+        view = ai.save(
+            actor(session),
+            provider,
+            api_key=body.api_key.get_secret_value() if body.api_key else None,
+            model=body.model,
+            base_url=body.base_url,
+            monthly_token_limit=body.monthly_token_limit,
+        )
+        return {"provider": jsonable_encoder(view)}
+
+    @app.delete(f"{API2}/ai/providers/{{provider}}")
+    def ai_remove(session: Owner, provider: Annotated[str, Path(max_length=20)]) -> dict[str, Any]:
+        return {"ai": jsonable_encoder(ai.remove(actor(session), provider))}
+
+    @app.get(f"{API2}/ai/providers/{{provider}}/models")
+    def ai_models(session: Owner, provider: Annotated[str, Path(max_length=20)]) -> dict[str, Any]:
+        return {"models": ai.models(provider)}
+
+    @app.post(f"{API2}/ai/providers/{{provider}}/test")
+    def ai_test(session: Owner, provider: Annotated[str, Path(max_length=20)]) -> dict[str, Any]:
+        """One tiny request with a fixed sentence; nothing about the owner is sent."""
+        return {"result": jsonable_encoder(ai.test(actor(session), provider))}
 
     @app.get(f"{API2}/saved-searches")
     def list_saved_searches(session: Owner) -> dict[str, Any]:

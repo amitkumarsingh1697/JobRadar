@@ -143,6 +143,8 @@ Missed fires while down: on start, if `next_run_at` is in the past by more than 
 
 ## 5. LLM subsystem
 
+> As built (31 Dec 2026): one provider at a time, chosen by the owner, with no router, no fallback model and a token limit instead of a money budget. See IMPLEMENTATION_STATUS §75. The design below is the original plan.
+
 ```mermaid
 flowchart LR
   T[Task: extract_fields / classify_email / tailor_resume / cover_letter] --> R[LLMRouter]

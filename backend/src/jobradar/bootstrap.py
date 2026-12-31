@@ -22,6 +22,7 @@ from jobradar.application.account_data import AccountDataService
 from jobradar.application.accounts import AccountService
 from jobradar.application.actor import Actor, ActorKind
 from jobradar.application.admin_ops import AdminOpsService
+from jobradar.application.ai_providers import AiProviderService
 from jobradar.application.answers import AnswerService
 from jobradar.application.apply_assist import ApplyAssistService
 from jobradar.application.apply_prep import ApplyPrepService
@@ -108,6 +109,7 @@ class Services:
     discovery: DiscoveryService
     directory: CompanyDirectoryService  # JR-P1-03: open company registry
     materials: MaterialsService
+    ai: AiProviderService
     auth: AuthService
     identity: IdentityProvider
     accounts: AccountService  # SaaS sign-up, verification, reset and sessions
@@ -182,14 +184,30 @@ def build_services(settings: Settings | None = None) -> Services:
     system = Actor(ActorKind.SYSTEM, "pipeline")
     preferences = PreferenceService(sessions, on_change=evaluation.reevaluate_open)
 
+    model_hosts = frozenset(
+        h.strip().lower() for h in settings.llm_allowed_hosts.split(",") if h.strip()
+    )
+
     def llm() -> OllamaClient:
-        extra = frozenset(h.strip().lower() for h in settings.llm_allowed_hosts.split(",") if h)
         return OllamaClient(
             settings.llm_base_url,
             settings.llm_model,
             timeout_s=settings.llm_timeout_s,
-            allowed_hosts=extra,
+            allowed_hosts=model_hosts,
         )
+
+    def data_key() -> DataKey:
+        raw = settings.data_key.get_secret_value() if settings.data_key else ""
+        return load_data_key(settings.data_dir, raw or None)
+
+    ai = AiProviderService(
+        sessions,
+        data_key,
+        llm if settings.llm_enabled else None,
+        local_model=settings.llm_model,
+        local_hosts=model_hosts,
+        timeout_s=settings.llm_timeout_s,
+    )
 
     runs = RunService(
         sessions,
@@ -216,7 +234,7 @@ def build_services(settings: Settings | None = None) -> Services:
     materials = MaterialsService(
         sessions,
         settings.data_dir,
-        llm if settings.llm_enabled else None,
+        ai.current,
         tailor_cover_letters=settings.llm_cover_letters,
         match_source=settings.match_source,
     )
@@ -226,10 +244,6 @@ def build_services(settings: Settings | None = None) -> Services:
         sessions, runs, exports, preferences,
         caps={} if self_hosted else {"instant_alert": BETA.limit("instant_alerts") or 0},
     )  # fmt: skip
-
-    def data_key() -> DataKey:
-        raw = settings.data_key.get_secret_value() if settings.data_key else ""
-        return load_data_key(settings.data_dir, raw or None)
 
     tracker = TrackerService(sessions)
     # Self-hosted: one process, in-memory limiter. SaaS: shared, per account and IP prefix.
@@ -312,6 +326,7 @@ def build_services(settings: Settings | None = None) -> Services:
         gmail=gmail,
         backups=backups,
         llm=llm if settings.llm_enabled else None,
+        ai=ai,
         config_issues=lambda: check_settings(settings),
         isolation_required=not self_hosted,
     )
@@ -398,6 +413,7 @@ def build_services(settings: Settings | None = None) -> Services:
         discovery=discovery,
         directory=directory,
         materials=materials,
+        ai=ai,
         auth=auth,
         identity=identity,
         accounts=accounts,

@@ -1381,7 +1381,7 @@ def materials_show(material_id: str) -> None:
 
 @materials_app.command("llm")
 def materials_llm() -> None:
-    """Check the local model server (no profile data is sent)."""
+    """Check that the AI in use answers and has the model (no profile data is sent)."""
     model, available, error = services().materials.llm_status()
     if error:
         typer.secho(f"Model server: {error}", fg=typer.colors.YELLOW)
@@ -1389,6 +1389,41 @@ def materials_llm() -> None:
     found = model in available or any(a.startswith(f"{model}:") for a in available)
     typer.echo(f"Configured model: {model} ({'available' if found else 'NOT pulled'})")
     typer.echo(f"Models on the server: {', '.join(available) or 'none'}")
+
+
+# ---------------------------------------------------------------- which AI writes
+
+
+ai_app = typer.Typer(help="Choose which AI writes with you.", no_args_is_help=True)
+app.add_typer(ai_app, name="ai")
+
+
+def _print_ai(view: Any) -> None:
+    typer.echo(f"In use: {view.label}")
+    for p in view.providers:
+        if p.has_key or p.model:
+            typer.echo(
+                f"  {p.provider:<8} {p.model or 'no model chosen':<30} "
+                f"{p.used.tokens:,} of {p.monthly_token_limit:,} tokens this month"
+                + (f"  last test: {p.last_error}" if p.last_error else "")
+            )
+
+
+@ai_app.command("status")
+def ai_status() -> None:
+    """The AI in use, and what each outside provider used this month."""
+    _print_ai(_ready().ai.view())
+
+
+@ai_app.command("use")
+def ai_use(
+    provider: Annotated[str, typer.Argument(help="local, or a provider set up in Settings, AI")],
+) -> None:
+    """Switch. Add keys in the web app under Settings, AI."""
+    try:
+        _print_ai(_ready().ai.use(ACTOR, provider))
+    except AppError as exc:
+        _fail(exc)
 
 
 # ---------------------------------------------------------------- web

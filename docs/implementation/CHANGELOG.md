@@ -6,6 +6,20 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section B, step 7 — Choose the AI (31 Dec 2026)
+
+### Added
+- Settings, AI: use Claude, OpenAI, Gemini, Kimi, or any service with an OpenAI-style address, with your own key. The local model stays the default. Models come from the provider's own list, so nothing is hard-coded.
+- Before a provider is used, a test must pass (one fixed sentence, nothing about you) and you agree to a plain list of what is sent. Your name, phone, email, pay and notice period are never sent.
+- A monthly token limit per provider (200,000 to start with), and the usage against it. At the limit your approved wording is used.
+- `/ai` on Telegram and `jobradar ai status | use` show and switch the AI. Keys are entered on the web page only. The health check reports the AI in use.
+
+### Changed
+- A generated document says who worded it, and why the AI didn't help when it didn't. It no longer always says "local model".
+
+### Unchanged
+- One provider is in use at a time. JobRadar never moves to another provider by itself, and every sentence still has to pass the check against your approved profile.
+
 ## Section B, step 6, and Section C, part 2 — More Gmail accounts, applications by email (31 Dec 2026)
 
 ### Added
