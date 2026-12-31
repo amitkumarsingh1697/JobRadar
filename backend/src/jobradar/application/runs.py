@@ -16,7 +16,7 @@ import gzip
 import hashlib
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -70,7 +70,14 @@ from jobradar.domain.source_policy import (
     provider_verdict,
     source_verdict,
 )
-from jobradar.domain.source_runs import RunStatus, fetch_failure, next_health, settle
+from jobradar.domain.source_runs import (
+    GONE,
+    RunStatus,
+    board_is_gone,
+    fetch_failure,
+    next_health,
+    settle,
+)
 from jobradar.domain.text import normalize_company_name, normalize_title
 from jobradar.domain.urls import canonical_url, detect_ats, url_hash
 from jobradar.domain.verification import (
@@ -132,6 +139,8 @@ STAGES: tuple[tuple[str, str | None], ...] = (
 )
 FUZZY_COMPARE_LIMIT = 300
 FAILING_AFTER = 2
+OTHERS_ANSWERED = timedelta(hours=12)  # proof that a board system itself works
+_LAST_SIGN = func.coalesce(Run.heartbeat_at, Run.started_at, Run.created_at)
 
 FetcherFactory = Callable[[], SafeFetcher]
 RunHook = Callable[[str], dict[str, Any]]
@@ -244,6 +253,7 @@ class RunService:
                     params={"sources": list(sources) if sources else None},
                     is_fixture=is_fixture,
                     status="queued",
+                    created_at=_now(),  # one clock: Docker's lags after the Mac slept
                     schedule_id=_uuid(schedule_id) if schedule_id else None,
                 )
                 session.add(run)
@@ -450,11 +460,13 @@ class RunService:
 
     def _stage_raw_store(self, rid: uuid.UUID, outcomes: list[_SourceOutcome]) -> None:
         self._set_stage(rid, "raw_store", "running")
+        beat = self._throttled_beat(rid)
         stored = 0
         expires = _now() + self._raw_ttl
         with transaction(self._sessions) as session:
             for out in outcomes:
                 for p in out.payloads:
+                    beat()
                     digest = hashlib.sha256(p.body).hexdigest()
                     result = session.execute(
                         pg_insert(RawPayloadRow)
@@ -479,9 +491,11 @@ class RunService:
 
     def _stage_normalize(self, rid: uuid.UUID, outcomes: list[_SourceOutcome]) -> None:
         self._set_stage(rid, "normalize", "running")
+        beat = self._throttled_beat(rid)
         for out in outcomes:
             adapter = self._adapters[out.key]
             for payload in out.payloads:
+                beat()
                 board = out.boards.get(payload.board) if payload.board else None
                 try:
                     parsed = adapter.parse(payload)
@@ -510,12 +524,14 @@ class RunService:
     ) -> None:
         self._set_stage(rid, "dedupe", "running")
         self._set_stage(rid, "persist", "running")
+        beat = self._throttled_beat(rid)
         new_jobs = updated = merged = candidates = signals = skipped = 0
         keep = self._title_gate() if self._title_gate is not None else None
         for out in outcomes:
             for i, job in enumerate(out.jobs):
                 if self._cancelled(rid):
                     break
+                beat()
                 with transaction(self._sessions) as session:
                     if keep is not None and not keep(job.title) and not _known(session, job):
                         skipped += 1
@@ -664,7 +680,7 @@ class RunService:
         self._set_stage(rid, "eligibility", "running")
         self._set_stage(rid, "score", "running")
         ids = [jid for out in outcomes for jid in out.job_ids]
-        counts = self._evaluation.evaluate_ids(ids)
+        counts = self._evaluation.evaluate_ids(ids, beat=self._throttled_beat(rid))
         self._set_stage(rid, "eligibility", "succeeded", counts)
         self._set_stage(rid, "score", "succeeded", {"scored": sum(counts.values())})
         self._heartbeat(rid)
@@ -856,6 +872,8 @@ class RunService:
                     change = next_health(board.health, board.consecutive_failures, fetch.status)
                     board.health = change.health.value
                     board.consecutive_failures = change.consecutive_failures
+                    if fetch.error_kind == GONE:
+                        self._set_aside_if_gone(session, board, fetch.source_run_id, now)
                     if change.event is not None:
                         session.add(
                             SourceHealthEvent(
@@ -872,6 +890,48 @@ class RunService:
                                 },
                             )
                         )
+
+    @staticmethod
+    def _set_aside_if_gone(
+        session: Session, board: CompanyBoard, source_run_id: uuid.UUID, now: datetime
+    ) -> None:
+        """Stop asking for a board its system says no longer exists. Failed verification
+        pauses it (trigger of 0015); a company search that finds it again brings it back."""
+        history = session.execute(
+            select(SourceRun.error_kind, SourceRun.started_at)
+            .where(
+                SourceRun.employer_source_id == board.id,
+                SourceRun.status.not_in(
+                    [RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.CANCELLED, RunStatus.SKIPPED]
+                ),
+            )
+            .order_by(SourceRun.started_at.desc())
+            .limit(100)
+        ).all()
+        if not board_is_gone([(kind, at) for kind, at in history], now):
+            return
+        # When no board of this system answers, the system is in trouble, not this board.
+        others = session.scalar(
+            select(func.count()).where(
+                CompanyBoard.ats == board.ats,
+                CompanyBoard.id != board.id,
+                CompanyBoard.last_success_at > now - OTHERS_ANSWERED,
+            )
+        )
+        if not others:
+            return
+        board.verification_status = "failed"
+        board.last_error = "The job board no longer exists at this address (HTTP 404)."
+        board.last_probe_http = 404
+        session.add(
+            SourceHealthEvent(
+                employer_source_id=board.id,
+                provider_key=board.ats,
+                kind="paused",
+                source_run_id=source_run_id,
+                detail={"reason": "board_gone", "error_kind": GONE},
+            )
+        )
 
     def sweep_stale(self, now: datetime) -> int:
         return self._sweep_stale(now)
@@ -1081,23 +1141,43 @@ class RunService:
             )
             return str(rid) if rid else None
 
+    def last_signs(self) -> dict[str, datetime]:
+        """The last sign of life of every active run, searches for companies included."""
+        with self._sessions() as session:
+            rows = session.execute(
+                select(Run.id, _LAST_SIGN).where(Run.status.in_(("running", "cancelling")))
+            )
+            return {str(rid): at for rid, at in rows}
+
     def recover_stale(
         self,
         stale_after: timedelta = timedelta(minutes=15),
         *,
         reason: str = "interrupted: the server stopped while this run was active",
+        only: Mapping[str, datetime] | None = None,
     ) -> int:
-        """Mark runs whose process died (no heartbeat) as failed, so new runs can start."""
+        """Mark runs whose process died (no heartbeat) as failed, so new runs can start.
+
+        ``only`` limits this to these runs, each while its last sign of life is still the
+        one given: a run that beat in the meantime is alive."""
         cutoff = _now() - stale_after
         with transaction(self._sessions) as session:
             rows = list(
                 session.scalars(
-                    select(Run).where(
+                    select(Run)
+                    .where(
                         Run.status.in_(("running", "cancelling")),
-                        func.coalesce(Run.heartbeat_at, Run.started_at, Run.created_at) < cutoff,
+                        cutoff > _LAST_SIGN,
                     )
+                    .with_for_update(key_share=True)  # a long step may hold a key lock
                 )
             )
+            if only is not None:
+                rows = [
+                    r
+                    for r in rows
+                    if only.get(str(r.id)) == (r.heartbeat_at or r.started_at or r.created_at)
+                ]
             for run in rows:
                 run.status = "failed"
                 run.finished_at = _now()
