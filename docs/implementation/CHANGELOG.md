@@ -6,6 +6,18 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Section B, step 8 — Add your own sources (31 Dec 2026)
+
+### Added
+- Operations, Sources: paste a link to a careers page or a job feed, and JobRadar says whether it works fully, partly, by hand only, or can't be read, with a sample of what it found. Nothing is added until you press Add.
+- Company boards on Greenhouse, Lever, Ashby and Workable are followed in full, also when the link is only the company's own careers page.
+- Any public RSS or Atom job feed can be read with every job search, at most about once an hour. Pause or remove it at any time; its jobs stay.
+- Add one job by link, or by pasting its text for sites that don't let apps read them. This was only possible on the command line and Telegram before.
+- `/addsource` and `/feeds` on Telegram, `jobradar feeds` on the command line.
+
+### Unchanged
+- Only public pages are read, only where robots.txt allows it. No logins and no scraping of job lists. LinkedIn, Naukri, Hirist, Wellfound and similar sites are refused with the way that does work: alert emails or single jobs.
+
 ## Section B, step 7 — Choose the AI (31 Dec 2026)
 
 ### Added

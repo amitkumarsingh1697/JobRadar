@@ -49,6 +49,13 @@ from jobradar.observability.logging import redact
 log = structlog.get_logger(__name__)
 Buttons = list[list[dict[str, str]]]
 STRANGER_REPLY = "This is a private bot."
+SOURCE_LEVEL = {
+    "fully": "Works fully",
+    "partly": "Works partly",
+    "already": "Already covered",
+    "manual": "By hand only",
+    "unsupported": "Can't be read",
+}
 STRANGER_EVERY_S = 600
 JOB_STATUSES = [s.value for s in AppStatus]
 COMPANY_DECISIONS = ("approved", "priority", "watch", "rejected", "blocked")
@@ -92,6 +99,8 @@ COMMANDS: list[tuple[str, str]] = [
     ("gmail", "Gmail status; /gmail sync to check now"),
     ("roundup", "Job round-up; /roundup now, on, off, every 6, min 70"),
     ("ai", "Which AI writes with you; /ai use local"),
+    ("addsource", "Check a careers page or job feed link, then add it"),
+    ("feeds", "Job feeds you added"),
     ("unlink", "Unlink this Telegram account"),
     ("help", "All commands"),
 ]
@@ -290,6 +299,8 @@ class Dispatcher:
             "companies": self._companies,
             "company": self._company,
             "addcompany": self._add_company,
+            "addsource": self._add_source,
+            "feeds": self._feeds,
             "discover": self._discover,
             "prefs": self._prefs,
             "sheet": self._sheet,
@@ -1015,6 +1026,55 @@ class Dispatcher:
         )
         if not word:
             ctx.say(f"Change it: {usage}")
+
+    def _add_source(self, ctx: _Ctx, args: str) -> None:
+        """Check first; "add" after the link adds it, with a company name when needed."""
+        url, _, rest = _need(args, "/addsource <link> [add] [company]").partition(" ")
+        word, _, company = rest.strip().partition(" ")
+        if rest and word.lower() != "add":
+            raise ValidationFailedError("Usage: /addsource <link> [add] [company]")
+        if word:
+            found = self.s.own_sources.add(ctx.actor, url, company=company.strip() or None)
+            ctx.say(f"Added {found.name}. {found.note or 'The next job search reads it.'}")
+            return
+        found = self.s.own_sources.check(url)
+        lines = [f"{SOURCE_LEVEL[found.level]}. {found.message}"]
+        lines += [f"- {j.title}, {j.company}" for j in found.sample[:3]]
+        if found.level in ("fully", "partly"):
+            lines.append(f"{found.jobs} jobs now. To add it: /addsource {url} add")
+        elif found.needs_company:
+            lines.append(f"To add it: /addsource {url} add <company name>")
+        elif found.kind == "job":
+            lines.append("To add this job, send me its link.")
+        ctx.say("\n".join(lines))
+
+    def _feeds(self, ctx: _Ctx, args: str) -> None:
+        verb, _, ref = args.strip().lower().partition(" ")
+        feeds = self.s.own_sources.list_feeds()
+        if verb:
+            if verb not in ("pause", "resume", "remove") or not ref.strip():
+                raise ValidationFailedError("Usage: /feeds [pause | resume | remove <id>]")
+            hits = [f for f in feeds if f.id.startswith(ref.strip().lstrip("#"))]
+            if len(hits) != 1:
+                raise ValidationFailedError("No single feed has that id. Send /feeds to see them.")
+            if verb == "remove":
+                name = self.s.own_sources.remove(ctx.actor, hits[0].id)
+                ctx.say(f"Removed {name}. Jobs it already brought stay.")
+                return
+            view = self.s.own_sources.set_paused(ctx.actor, hits[0].id, verb == "pause")
+            ctx.say(f"{view.name} is {'paused' if view.paused else 'on'}.")
+            return
+        if not feeds:
+            ctx.say("You haven't added a job feed. Try /addsource <link>.")
+            return
+        lines = []
+        for f in feeds:
+            state = "paused" if f.paused else f.last_error or (
+                "not read yet" if f.last_job_count is None else f"{f.last_job_count} jobs last time"
+            )  # fmt: skip
+            lines.append(f"#{short(f.id)} {f.name}: {state}")
+        lines.append("Change: /feeds pause <id>, /feeds resume <id>, /feeds remove <id>")
+        ctx.say("\n".join(lines))
 
     def _ai(self, ctx: _Ctx, args: str) -> None:
         """Status and switching. Keys and the first yes to what is sent stay on the web

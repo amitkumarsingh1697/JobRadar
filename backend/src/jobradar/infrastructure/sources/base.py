@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Protocol, runtime_checkable
 
 from jobradar.domain.jobs import NormalizedJob, RejectedRecord
 from jobradar.domain.text import repair_mojibake
@@ -92,6 +92,13 @@ class SourceAdapter(Protocol):
     async def fetch(self, fetcher: SafeFetcher, boards: Sequence[BoardRef]) -> list[RawPayload]: ...
 
     def parse(self, payload: RawPayload) -> ParseResult: ...
+
+
+@runtime_checkable
+class MaybeIdle(Protocol):
+    """A source that may have nothing to read; the run then skips it with the reason."""
+
+    def idle(self) -> str | None: ...
 
 
 # ---- small helpers shared by adapters (pure) ----

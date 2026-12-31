@@ -1394,6 +1394,79 @@ def materials_llm() -> None:
 # ---------------------------------------------------------------- which AI writes
 
 
+feeds_app = typer.Typer(help="Add your own job sources.", no_args_is_help=True)
+app.add_typer(feeds_app, name="feeds")
+
+
+def _print_source(found: Any) -> None:
+    typer.echo(f"{found.level}: {found.message}")
+    if found.jobs:
+        typer.echo(f"  {found.url}  {found.jobs} jobs")
+    for j in found.sample:
+        typer.echo(f"  - {j.title}, {j.company}" + (f" ({j.location})" if j.location else ""))
+
+
+@feeds_app.command("check")
+def feeds_check(url: str, company: Annotated[str | None, typer.Option()] = None) -> None:
+    """What JobRadar could read at a careers page or feed link. Nothing is added."""
+    try:
+        _print_source(_ready().own_sources.check(url, company=company))
+    except AppError as exc:
+        _fail(exc)
+
+
+@feeds_app.command("add")
+def feeds_add(
+    url: str,
+    company: Annotated[str | None, typer.Option(help="When all its jobs are at one")] = None,
+    name: Annotated[str | None, typer.Option()] = None,
+) -> None:
+    """Check a link and add the company board or job feed found there."""
+    try:
+        found = _ready().own_sources.add(ACTOR, url, name=name, company=company)
+        _print_source(found)
+        typer.echo(f"Added. {found.note}".strip())
+    except AppError as exc:
+        _fail(exc)
+
+
+@feeds_app.command("list")
+def feeds_list() -> None:
+    """Job feeds you added."""
+    for f in _ready().own_sources.list_feeds():
+        state = "paused" if f.paused else f.last_error or f"{f.last_job_count or 0} jobs last time"
+        typer.echo(f"{f.id}  {f.name:<30} {state}")
+
+
+@feeds_app.command("pause")
+def feeds_pause(feed_id: str) -> None:
+    """Stop reading a feed for now."""
+    _pause_feed(feed_id, True)
+
+
+@feeds_app.command("resume")
+def feeds_resume(feed_id: str) -> None:
+    """Read a paused feed again."""
+    _pause_feed(feed_id, False)
+
+
+def _pause_feed(feed_id: str, paused: bool) -> None:
+    try:
+        view = _ready().own_sources.set_paused(ACTOR, feed_id, paused)
+        typer.echo(f"{view.name}: {'paused' if view.paused else 'on'}")
+    except AppError as exc:
+        _fail(exc)
+
+
+@feeds_app.command("remove")
+def feeds_remove(feed_id: str) -> None:
+    """Remove a feed. Jobs it already brought stay."""
+    try:
+        typer.echo(f"Removed {_ready().own_sources.remove(ACTOR, feed_id)}")
+    except AppError as exc:
+        _fail(exc)
+
+
 ai_app = typer.Typer(help="Choose which AI writes with you.", no_args_is_help=True)
 app.add_typer(ai_app, name="ai")
 

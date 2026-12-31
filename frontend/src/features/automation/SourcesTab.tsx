@@ -14,7 +14,9 @@ import { api, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dateTime, relativeTime } from "@/lib/format";
 import type { EmployerSource, Freshness, SourceHealth, SourceHealthSummary } from "@/lib/types";
+import { useCapabilities } from "@/lib/queries";
 import { sourceLabel, type Tone } from "@/lib/vocab";
+import { OwnSources } from "./OwnSources";
 
 export const HEALTH_TONE: Record<SourceHealth, Tone> = {
   unknown: "neutral",
@@ -85,6 +87,7 @@ const FILTERS: { key: string; label: string }[] = [
 
 export function SourcesTab() {
   const qc = useQueryClient();
+  const caps = useCapabilities();
   const [health, setHealth] = useState("");
   const summary = useQuery({
     queryKey: sourceKeys.health,
@@ -114,6 +117,7 @@ export function SourcesTab() {
         <h1 className="text-xl font-semibold">Sources</h1>
         <p className="mt-0.5 text-sm text-muted">Each company's job board, how healthy it is and how recently it was fetched in full.</p>
       </div>
+      {caps.has("own_sources") && <OwnSources />}
       {summary.isPending ? <Skeleton className="h-28" /> : summary.data && <Summary data={summary.data} />}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by health">
         {FILTERS.map((f) => (

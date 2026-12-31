@@ -78,6 +78,16 @@ class PageParse:
     warnings: list[str]
 
 
+def has_job_posting(markup: str) -> bool:
+    """The page describes one job in schema.org data."""
+    tree = LexborHTMLParser(markup)
+    return any(
+        _is_job_posting(item)
+        for node in tree.css('script[type="application/ld+json"]')
+        for item in _json_ld_items(node.text() or "")
+    )
+
+
 def job_id_for(url: str) -> str:
     return hashlib.sha256(url.encode()).hexdigest()[:32]
 

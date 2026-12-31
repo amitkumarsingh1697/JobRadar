@@ -1390,3 +1390,14 @@ Amit approved the plan for Section B (JR-P2-01 … 08) and Section C (JR-P3-01) 
 | Limits | The limit is checked before a call, so the last one can pass it by one document. JobRadar can't tell a free Gemini key from a paid one, so it warns that free-tier content may be used by Google and leaves the choice to the user. Only documents use the AI |
 | Tests | `unit/test_outside_llm.py`, `integration/test_ai_providers.py`, `integration/test_materials.py`, `integration/test_api_writes.py`, `integration/test_telegram.py`, `integration/test_doctor.py`, `integration/test_cli.py`, `frontend/src/features/settings/aiProviders.test.ts`. No real provider was called: none had a key |
 | Remaining | Mac deploy with migration 0035 and `uv sync` (new package `anthropic`) after a verified backup. A first real test with the owner's key |
+
+## 76. Section B — step 8: Add your own sources (31 Dec 2026; migration 0036)
+
+| | |
+|---|---|
+| Objective | JR-P2-08: let the owner add sources, and say honestly what each one can give |
+| Implemented | `application/own_sources.py`: `check` answers fully, partly, already, manual or unsupported; `add` checks again and then follows the board (`CatalogService` and `ProbeService`) or stores the feed. `domain/feeds.py` reads RSS and Atom (defusedxml, then feedparser). `infrastructure/sources/own_feeds.py` is one source adapter over all added feeds, so runs, duplicates, scoring and the run history work as for any source. Table `own_feed`. Routes under `/api/v2/sources`; `/addsource`, `/feeds`; `jobradar feeds`. Web: `features/automation/OwnSources.tsx`. Capability `own_sources`, personal edition only |
+| Decisions | A page is read only to find a board or feed it links to, one link deep; job lists are never scraped. The way a feed names its company is found once from the whole feed and kept; an item whose company can't be read is left out, never guessed. A feed shows only its newest items, so a job missing from it is not called closed. One broken feed never stops the others and shows its own reason. A system that starts off until a first board opens (Lever, Ashby, Workable) is turned on by a successful add, unless the owner had turned it off. `own_feed` belongs to the installation, like `employer_source` |
+| Limits | Up to 30 feeds and 300 items per feed. Workday, SmartRecruiters and other systems are recognised but not read. Sites that build their job list with JavaScript show nothing to read |
+| Tests | `unit/test_feeds.py`, `integration/test_own_sources.py`, `integration/test_api_writes.py`, `integration/test_telegram.py`, `integration/test_cli.py`, `frontend/src/features/automation/ownSources.test.ts` |
+| Remaining | Mac deploy with migration 0036 after a verified backup |

@@ -51,6 +51,7 @@ from jobradar.application.mail import OutboxMailer
 from jobradar.application.matching import MatchService
 from jobradar.application.materials import MaterialsService
 from jobradar.application.notifications import NotificationService
+from jobradar.application.own_sources import FeedCatalog, OwnSourceService
 from jobradar.application.plans import PlanService
 from jobradar.application.preferences import PreferenceService
 from jobradar.application.probe import ProbeService
@@ -90,6 +91,7 @@ from jobradar.infrastructure.gmail.oauth import TokenEndpoint
 from jobradar.infrastructure.llm.client import OllamaClient
 from jobradar.infrastructure.net.safe_fetch import HostRateLimiter, SafeFetcher
 from jobradar.infrastructure.pgtools import PgTools
+from jobradar.infrastructure.sources.own_feeds import OwnFeedsAdapter
 from jobradar.infrastructure.sources.registry import all_adapters
 from jobradar.infrastructure.telegram.client import BotApi
 
@@ -110,6 +112,7 @@ class Services:
     directory: CompanyDirectoryService  # JR-P1-03: open company registry
     materials: MaterialsService
     ai: AiProviderService
+    own_sources: OwnSourceService
     auth: AuthService
     identity: IdentityProvider
     accounts: AccountService  # SaaS sign-up, verification, reset and sessions
@@ -160,6 +163,9 @@ def build_services(settings: Settings | None = None) -> Services:
     configure_scope(fallback="owner" if self_hosted else "sole_user")
     sessions = session_factory(settings.database_url.get_secret_value())
     adapters = all_adapters()
+    if self_hosted:  # feeds the owner adds (JR-P2-08); the shared edition reads only its own
+        own = OwnFeedsAdapter(FeedCatalog(sessions), settings.user_agent)
+        adapters[own.key] = own
     adapters_per_host = {
         host: a.rate_policy.min_interval_s for a in adapters.values() for host in a.hosts
     }
@@ -176,6 +182,9 @@ def build_services(settings: Settings | None = None) -> Services:
             ),
         )
 
+    catalog = CatalogService(sessions)
+    probe = ProbeService(sessions, adapters, fetcher)
+    sources = SourceService(sessions, adapters)
     kinds = {key: a.kind.value for key, a in adapters.items()} | {MANUAL_SOURCE: "manual"}
     evaluation = EvaluationService(sessions, kinds, mirror_match=settings.match_source == "v1")
     exports = ExportService(
@@ -399,12 +408,12 @@ def build_services(settings: Settings | None = None) -> Services:
 
     return Services(
         settings=settings,
-        sources=SourceService(sessions, adapters),
+        sources=sources,
         source_admin=SourceAdminService(sessions),
         shadow=shadow,
-        catalog=CatalogService(sessions),
+        catalog=catalog,
         runs=runs,
-        probe=ProbeService(sessions, adapters, fetcher),
+        probe=probe,
         preferences=preferences,
         evaluation=evaluation,
         tracker=tracker,
@@ -414,6 +423,9 @@ def build_services(settings: Settings | None = None) -> Services:
         directory=directory,
         materials=materials,
         ai=ai,
+        own_sources=OwnSourceService(
+            sessions, adapters, fetcher, catalog, probe, sources, settings.user_agent
+        ),
         auth=auth,
         identity=identity,
         accounts=accounts,

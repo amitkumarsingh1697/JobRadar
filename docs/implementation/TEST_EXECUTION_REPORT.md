@@ -5,6 +5,14 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## Section B, step 8 (own sources) — 31 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check`, tsc, eslint, vitest | Pass | |
+| pytest, changed areas (feeds, own sources, runs, sources, API, Telegram, CLI, editions, isolation, migrations, unit) | Pass | Run locally; the full suite in both editions is the pull request's CI run |
+| Screens: check, sample, add, feeds, one job | Pass | Chromium, 1200 and 390 px wide. Sites were stand-ins |
+
 ## Section B, step 7 (AI providers) — 31 Dec 2026
 
 | Test | Result | Notes |

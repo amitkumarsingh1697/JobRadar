@@ -28,7 +28,14 @@ from tests.integration.test_telegram import CLI, _cb, _link, _msg, bots  # noqa:
 from tests.integration.test_telegram import svc as bot_svc  # noqa: F401 (fixture)
 
 pytestmark = pytest.mark.integration
-PERSONAL_ONLY = {"materials", "ai_provider", "apply_assist", "gmail_sync", "own_telegram_bot"}
+PERSONAL_ONLY = {
+    "materials",
+    "ai_provider",
+    "own_sources",
+    "apply_assist",
+    "gmail_sync",
+    "own_telegram_bot",
+}
 SAAS_ONLY = {
     "accounts",
     "admin_users",

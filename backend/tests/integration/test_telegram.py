@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
+import httpx
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -36,8 +37,10 @@ from jobradar.infrastructure.llm.client import LlmResult
 from jobradar.infrastructure.telegram.client import BotIdentity, TelegramError
 from jobradar.interfaces.telegram.bot import TelegramBotRunner
 from jobradar.interfaces.telegram.handlers import COMMANDS, STRANGER_REPLY, Dispatcher
+from tests.integration.helpers import fake_fetcher_factory
 from tests.integration.people import wants_jobs_in
 from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
+from tests.unit.test_feeds import item, rss
 
 # A personal-edition feature (EDITIONS.md): runs as self_hosted in every CI leg.
 pytestmark = [pytest.mark.integration, pytest.mark.personal]
@@ -524,6 +527,35 @@ def test_switching_the_ai_from_telegram(svc: Services) -> None:  # JR-P2-05
     assert "In use: Claude (m-1)" in _texts(d.handle(_msg("/ai")))
     assert "Claude: off, 7 of 200,000" in _texts(d.handle(_msg("/ai use local")))
     assert "In use: Claude (m-1)" in _texts(d.handle(_msg("/ai use claude")))
+
+
+def test_own_sources_from_telegram(svc: Services) -> None:  # JR-P2-08
+    _link(svc)
+    d = Dispatcher(svc)
+    pages = {
+        "feeds.example/f": rss(item("Java Engineer at Acme")),
+        "acme.example/f": rss(item("QA Lead")),
+    }
+
+    def web(request: httpx.Request) -> httpx.Response:
+        body = pages.get(request.headers["host"] + request.url.path)
+        return httpx.Response(200 if body else 404, content=body or b"")
+
+    svc.own_sources._fetcher_factory = fake_fetcher_factory(web)
+    assert "Usage" in _texts(d.handle(_msg("/addsource")))
+    assert "By hand only" in _texts(d.handle(_msg("/addsource https://www.naukri.com/x")))
+    checked = _texts(d.handle(_msg("/addsource https://feeds.example/f")))
+    assert "Works partly" in checked and "Java Engineer, Acme" in checked
+    assert "haven't added" in _texts(d.handle(_msg("/feeds")))  # a check adds nothing
+    assert "Added Example jobs" in _texts(d.handle(_msg("/addsource https://feeds.example/f add")))
+    assert "add <company name>" in _texts(d.handle(_msg("/addsource https://acme.example/f")))
+    d.handle(_msg("/addsource https://acme.example/f add Acme Corp"))
+    first, second = svc.own_sources.list_feeds()
+    assert second.company == "Acme Corp"
+    assert "is paused" in _texts(d.handle(_msg(f"/feeds pause {first.id[:8]}")))
+    assert "paused" in _texts(d.handle(_msg("/feeds")))
+    assert "Removed" in _texts(d.handle(_msg(f"/feeds remove {second.id[:8]}")))
+    assert "No single feed" in _texts(d.handle(_msg("/feeds remove zzz")))
 
 
 class _Ai:

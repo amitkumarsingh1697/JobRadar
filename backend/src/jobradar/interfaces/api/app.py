@@ -51,7 +51,12 @@ from jobradar.application.auth import (
     RateLimitedError,
     SessionView,
 )
-from jobradar.application.errors import AppError, ConflictError, NotFoundError
+from jobradar.application.errors import (
+    AppError,
+    ConflictError,
+    NotFoundError,
+    ValidationFailedError,
+)
 from jobradar.application.feed import grouping as feed_grouping
 from jobradar.application.identity import IdentityProvider
 from jobradar.application.notifications import CHANNELS as NOTIFY_CHANNELS
@@ -197,6 +202,26 @@ class AiProviderIn(_Body):
 class AiActiveIn(_Body):
     provider: str = Field(max_length=20)
     agreed: bool = False
+
+
+class SourceIn(_Body):
+    url: str = Field(min_length=1, max_length=1000)
+    company: str | None = Field(default=None, max_length=200)
+    name: str | None = Field(default=None, max_length=100)
+
+
+class FeedIn(_Body):
+    paused: bool
+
+
+class OwnJobIn(_Body):
+    """One job, by link or by its pasted text (then title and company are needed)."""
+
+    url: str | None = Field(default=None, max_length=2000)
+    company: str | None = Field(default=None, max_length=200)
+    title: str | None = Field(default=None, max_length=300)
+    location: str | None = Field(default=None, max_length=200)
+    text: str | None = Field(default=None, max_length=60_000)
 
 
 class ConsentIn(_Body):
@@ -1189,6 +1214,53 @@ def create_app(services: Services) -> FastAPI:
     def ai_use(body: AiActiveIn, session: Owner) -> dict[str, Any]:
         """Switch to a provider ("local" for the model on this computer)."""
         return {"ai": jsonable_encoder(ai.use(actor(session), body.provider, agreed=body.agreed))}
+
+    @app.post(f"{API2}/sources/check")
+    def source_check(body: SourceIn, session: Owner) -> dict[str, Any]:
+        return {
+            "check": jsonable_encoder(services.own_sources.check(body.url, company=body.company))
+        }
+
+    @app.post(f"{API2}/sources", status_code=201)
+    def source_add(body: SourceIn, session: Owner) -> dict[str, Any]:
+        found = services.own_sources.add(
+            actor(session), body.url, name=body.name, company=body.company
+        )
+        return {"added": jsonable_encoder(found)}
+
+    @app.get(f"{API2}/sources/feeds")
+    def own_feeds(session: Owner) -> dict[str, Any]:
+        return {"feeds": jsonable_encoder(services.own_sources.list_feeds())}
+
+    @app.patch(f"{API2}/sources/feeds/{{feed_id}}")
+    def own_feed_pause(
+        body: FeedIn, session: Owner, feed_id: Annotated[str, Path(max_length=40)]
+    ) -> dict[str, Any]:
+        view = services.own_sources.set_paused(actor(session), feed_id, body.paused)
+        return {"feed": jsonable_encoder(view)}
+
+    @app.delete(f"{API2}/sources/feeds/{{feed_id}}")
+    def own_feed_remove(
+        session: Owner, feed_id: Annotated[str, Path(max_length=40)]
+    ) -> dict[str, Any]:
+        return {"removed": services.own_sources.remove(actor(session), feed_id)}
+
+    @app.post(f"{API2}/sources/jobs", status_code=201)
+    def own_job(body: OwnJobIn, session: Owner) -> dict[str, Any]:
+        if body.text and body.text.strip():
+            if not (body.title and body.title.strip() and body.company and body.company.strip()):
+                raise ValidationFailedError("a pasted job needs its title and company")
+            added = services.intake.from_text(
+                actor(session), title=body.title, company=body.company, text=body.text,
+                url=body.url or None, location=body.location or None,
+            )  # fmt: skip
+        elif body.url and body.url.strip():
+            added = services.intake.from_url(
+                actor(session), body.url, company=(body.company or "").strip() or None
+            )
+        else:
+            raise ValidationFailedError("give a link or paste the job's text")
+        return {"job": jsonable_encoder(added)}
 
     @app.put(f"{API2}/ai/providers/{{provider}}")
     def ai_save(

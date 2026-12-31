@@ -110,6 +110,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   wwr: "We Work Remotely",
   hackernews: "Hacker News",
   manual: "Added by you",
+  own_feed: "Your job feeds",
   gmail: "Email alert",
 };
 
