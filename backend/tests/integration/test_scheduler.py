@@ -21,7 +21,7 @@ from jobradar.application.schedules import (
     resolve_cron,
 )
 from jobradar.application.worker import Worker, wait_for
-from jobradar.infrastructure.db.models import AuditEvent, Run, Schedule, ScheduleEvent
+from jobradar.infrastructure.db.models import AuditEvent, Run, RunStage, Schedule, ScheduleEvent
 
 pytestmark = pytest.mark.integration
 CLI = Actor.cli()
@@ -281,6 +281,9 @@ class FakeRuns:
 
     def recover_stale(self, *_args: object, **_kw: object) -> int:
         return 0
+
+    def last_signs(self) -> dict[str, datetime]:
+        return {}
 
     def get_job(self, job_id: str) -> None:
         if job_id == "missing":
@@ -589,12 +592,85 @@ def test_running_server_frees_a_dead_discovery_run(sessions: sessionmaker[Sessio
     worker._recover_dead_runs(worker._last_recovery + 1)  # too soon: nothing happens
     with sessions() as db:
         assert db.get(Run, dead).status == "running"  # type: ignore[union-attr]
-    worker._recover_dead_runs(worker._last_recovery + 301)
+    worker._recover_dead_runs(worker._last_recovery + 301)  # first seen: the wait starts
+    with sessions() as db:
+        assert db.get(Run, dead).status == "running"  # type: ignore[union-attr]
+        db.execute(update(Run).where(Run.id == uuid.UUID(live))
+                   .values(heartbeat_at=datetime.now(UTC)))  # fmt: skip
+        db.commit()
+    worker._recover_dead_runs(worker._last_recovery + 1801)
     with sessions() as db:
         run = db.get(Run, dead)
         assert run is not None and run.status == "failed"
         assert "no progress for 30 minutes" in (run.error_summary or "")
         assert db.get(Run, uuid.UUID(live)).status == "running"  # type: ignore[union-attr]
+
+
+def test_a_search_that_slept_with_the_mac_goes_on(sessions: sessionmaker[Session]) -> None:
+    """31 Dec 2026: right after a wake the search's last heartbeat was over 30 minutes old
+    by the clock, and it was failed although it was still working."""
+    runs = _runs(sessions)
+    rid = uuid.uuid4()
+    before = datetime.now(UTC) - timedelta(minutes=50)  # asleep since; the counter stood still
+    with sessions() as db, db.begin():
+        db.add(Run(id=rid, kind="company_discovery", trigger="schedule", actor_kind="scheduler",
+                   params={}, status="running", started_at=before, heartbeat_at=before))  # fmt: skip
+    worker = Worker(sessions, runs, FakeDiscovery(), FakeMaterials(), ScheduleService(sessions))  # type: ignore[arg-type]
+
+    def check(seconds: int) -> str:
+        worker._recover_dead_runs(worker._last_recovery + seconds)
+        with sessions() as db:
+            return db.get(Run, rid).status  # type: ignore[union-attr]
+
+    assert check(301) == "running"  # first check after the wake
+    with sessions() as db, db.begin():  # it goes on and beats, then sleeps again
+        db.execute(update(Run).where(Run.id == rid)
+                   .values(heartbeat_at=datetime.now(UTC) - timedelta(minutes=40)))  # fmt: skip
+    assert check(1500) == "running"  # a new sign of life restarts the wait
+    assert check(1500) == "running"  # 25 waking minutes without one
+    assert check(301) == "failed"  # over 30: it really stopped
+
+
+def test_every_long_step_of_a_job_search_beats(
+    sessions: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.integration.helpers import services
+    from tests.integration.test_pipeline import _add_board
+    from tests.integration.test_source_runs import Board
+
+    _add_board(sessions, "Stripe", "stripe")
+    _, _, runs, _ = services(sessions, Board())
+    beats: dict[str, int] = {}
+
+    def beating(rid: uuid.UUID, every_s: float = 60.0) -> Any:
+        def beat() -> None:
+            with sessions() as db:
+                stage = db.scalars(
+                    select(RunStage.stage).where(
+                        RunStage.run_id == rid, RunStage.status == "running"
+                    )
+                ).first()
+            beats[str(stage)] = beats.get(str(stage), 0) + 1
+
+        return beat
+
+    monkeypatch.setattr(runs, "_throttled_beat", beating)
+    runs.execute(runs.start_run(CLI, "cli", sources=["greenhouse"]))
+    assert {"raw_store", "normalize", "dedupe"} <= set(beats) and beats["dedupe"] == 10
+
+
+def test_a_run_that_beats_just_before_recovery_is_kept(sessions: sessionmaker[Session]) -> None:
+    runs = _runs(sessions)
+    rid = runs.start_run(CLI, "cli")
+    old = datetime.now(UTC) - timedelta(hours=1)
+    with sessions() as db, db.begin():
+        db.execute(update(Run).where(Run.id == uuid.UUID(rid))
+                   .values(status="running", heartbeat_at=old))  # fmt: skip
+    signs = runs.last_signs()
+    assert signs == {rid: old}
+    assert runs.recover_stale(only={rid: old - timedelta(minutes=1)}) == 0
+    assert runs.recover_stale(only={}) == 0
+    assert runs.recover_stale(only=signs) == 1
 
 
 def test_next_queued_skips_fixture_runs_and_tracks_schedule(

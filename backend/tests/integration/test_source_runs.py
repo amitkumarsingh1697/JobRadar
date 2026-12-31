@@ -23,6 +23,7 @@ from jobradar.application.retention import RetentionService
 from jobradar.infrastructure.db.models import (
     CompanyBoard,
     Job,
+    Run,
     SourceHealthEvent,
     SourceRun,
 )
@@ -162,6 +163,66 @@ def test_failures_degrade_then_fail_then_recover(
         b = _board(s)
         assert (b.health, b.consecutive_failures) == ("ok", 0)
         assert _events(s) == ["failure", "failure", "recovered"]
+
+
+class TwoBoards(Board):
+    """Stripe answers as the test says; Acme keeps working unless told otherwise."""
+
+    acme = 200
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if "/acme/" in request.url.path:
+            ok = {"content-type": "application/json"}
+            text = _jobs(range(101, 104)).replace("stripe", "acme")
+            return httpx.Response(self.acme, text=text, headers=ok)
+        return super().__call__(request)
+
+
+def _age_runs(sessions: sessionmaker[Session], hours: int) -> None:
+    with sessions() as s, s.begin():
+        s.execute(
+            update(SourceRun).values(started_at=SourceRun.started_at - timedelta(hours=hours))
+        )
+        s.execute(update(CompanyBoard).values(last_success_at=CompanyBoard.last_success_at - timedelta(hours=hours)))  # fmt: skip
+
+
+def test_a_board_that_no_longer_exists_is_set_aside(sessions: sessionmaker[Session]) -> None:
+    _add_board(sessions, "Stripe", "stripe")
+    _add_board(sessions, "Acme", "acme")
+    fake = TwoBoards()
+    _collect(sessions, fake)
+    fake.status = 404
+    for _ in range(3):  # three misses, but within minutes: a hiccup
+        _collect(sessions, fake)
+    with sessions() as s:
+        assert _board(s).status == "active"
+    _age_runs(sessions, 25)
+    _collect(sessions, fake)
+    with sessions() as s:
+        b = _board(s)
+        assert (b.status, b.verification_status, b.last_probe_http) == ("paused", "failed", 404)
+        assert "no longer exists" in (b.last_error or "")
+        assert _events(s)[-1] == "paused"
+    _collect(sessions, fake)  # it is not asked again, and the search is whole
+    with sessions() as s:
+        assert len([r for r in _runs(s) if r.employer_source_id == _board(s).id]) == 5
+        assert s.scalar(select(Run.status).order_by(Run.created_at.desc()).limit(1)) == "succeeded"
+
+
+def test_boards_are_kept_while_their_whole_system_is_down(
+    sessions: sessionmaker[Session],
+) -> None:
+    _add_board(sessions, "Stripe", "stripe")
+    _add_board(sessions, "Acme", "acme")
+    fake = TwoBoards()
+    _collect(sessions, fake)
+    fake.status = fake.acme = 404
+    for _ in range(3):
+        _collect(sessions, fake)
+    _age_runs(sessions, 25)
+    _collect(sessions, fake)
+    with sessions() as s:
+        assert _board(s).status == "active"
 
 
 def test_a_board_already_being_collected_is_skipped(

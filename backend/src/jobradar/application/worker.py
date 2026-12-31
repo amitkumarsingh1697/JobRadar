@@ -150,6 +150,7 @@ class Worker:
         self._schedules = schedules
         self._tick_s = tick_s
         self._last_recovery = time.monotonic()
+        self._watched: dict[str, tuple[datetime, float]] = {}  # run → last sign, seen since
         # One lane per workflow, so a long company discovery never delays a job search,
         # and a slow local model never delays either.
         self._pipeline = ThreadPoolExecutor(1, thread_name_prefix="jr-pipeline")
@@ -445,14 +446,31 @@ class Worker:
 
     def _recover_dead_runs(self, mono: float) -> None:
         """Every few minutes, fail runs whose process stopped sending heartbeats (a CLI
-        killed mid-run, a Mac that slept through a network drop), so they no longer
-        block the next run. Live runs beat at least once a minute."""
+        killed mid-run), so they no longer block the next run. Live runs beat at least
+        once a minute.
+
+        The wait is counted in ``mono`` seconds, which stand still while the computer
+        sleeps: a run that slept along with it gets its time to go on after waking."""
         if mono - self._last_recovery < RECOVER_EVERY_S:
             return
         self._last_recovery = mono
         try:
+            signs = self._runs.last_signs()
+            self._watched = {
+                run_id: seen
+                if (seen := self._watched.get(run_id)) is not None and seen[0] == sign
+                else (sign, mono)
+                for run_id, sign in signs.items()
+            }
+            silent = {
+                run_id: sign
+                for run_id, (sign, since) in self._watched.items()
+                if mono - since >= RECOVER_AFTER.total_seconds()
+            }
+            if not silent:
+                return
             recovered = self._runs.recover_stale(
-                RECOVER_AFTER, reason="interrupted: no progress for 30 minutes"
+                RECOVER_AFTER, reason="interrupted: no progress for 30 minutes", only=silent
             )
         except Exception as exc:  # recovery must not stop the tick
             log.warning("worker.recover_failed", error=_safe(exc))

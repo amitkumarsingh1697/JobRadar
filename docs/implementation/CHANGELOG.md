@@ -6,6 +6,16 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 
 
 
+## Searches and sleep, boards that are gone (1 Jan 2027)
+
+### Fixed
+- A search is no longer marked failed because the computer slept. The 30 minutes without a sign of life now count only time the computer was awake.
+- Long steps of a job search (storing, reading, saving and checking jobs) now show that they are working at least once a minute.
+- A search's queue time uses the same clock as its other times. The database in Docker can run minutes behind after the Mac slept.
+
+### Changed
+- A company board that answers "not found" for a day or longer, at least three searches in a row, is paused, so it no longer makes every search "partial". It isn't paused while no other board of the same system answers. A company search that finds the board again brings it back.
+
 ## Section B, step 8 — Add your own sources (31 Dec 2026)
 
 ### Added

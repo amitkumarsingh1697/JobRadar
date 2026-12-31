@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from jobradar.domain.source_runs import (
     FAILING_AFTER,
+    GONE,
     Health,
     RunStatus,
+    board_is_gone,
     fetch_failure,
     next_health,
     settle,
@@ -88,3 +92,17 @@ def test_first_success_raises_no_event_and_suspect_always_does() -> None:
         1,
         None,
     )
+
+
+def test_a_board_is_gone_only_after_a_full_day_of_404s() -> None:
+    now = datetime(2026, 12, 31, 12, tzinfo=UTC)
+
+    def runs(*hours_and_kinds: tuple[int, str | None]) -> list[tuple[str | None, datetime]]:
+        return [(kind, now - timedelta(hours=h)) for h, kind in hours_and_kinds]
+
+    assert board_is_gone(runs((0, GONE), (6, GONE), (24, GONE)), now)
+    assert not board_is_gone(runs((0, GONE), (6, GONE), (23, GONE)), now)  # not a day yet
+    assert not board_is_gone(runs((0, GONE), (30, GONE)), now)  # too few
+    assert not board_is_gone(runs((0, GONE), (6, None), (12, GONE), (30, GONE)), now)
+    assert not board_is_gone(runs((0, "timeout"), (6, GONE), (12, GONE), (30, GONE)), now)
+    assert not board_is_gone([], now)

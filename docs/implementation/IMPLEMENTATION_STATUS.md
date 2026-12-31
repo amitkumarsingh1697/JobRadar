@@ -1401,3 +1401,14 @@ Amit approved the plan for Section B (JR-P2-01 … 08) and Section C (JR-P3-01) 
 | Limits | Up to 30 feeds and 300 items per feed. Workday, SmartRecruiters and other systems are recognised but not read. Sites that build their job list with JavaScript show nothing to read |
 | Tests | `unit/test_feeds.py`, `integration/test_own_sources.py`, `integration/test_api_writes.py`, `integration/test_telegram.py`, `integration/test_cli.py`, `frontend/src/features/automation/ownSources.test.ts` |
 | Remaining | Mac deploy with migration 0036 after a verified backup |
+
+## 77. Searches and sleep, boards that are gone (1 Jan 2027; no migration)
+
+| | |
+|---|---|
+| Cause: failed company search | 31 Dec 2026: the Mac slept in short stretches. Between the search's start at 18:32 UTC and the wake at 19:23:55 it was awake for about 2 minutes. Recovery compared clock times and failed the search 8 seconds after the wake. The search went on and finished by itself |
+| Fix | `Worker._recover_dead_runs` remembers each run's last sign of life and fails a run only after 30 minutes without a new one on the monotonic clock, which stands still during sleep on macOS and Linux. `recover_stale(only=)` rechecks the sign under a row lock. Heartbeats in every long step. `Run.created_at` is set by the application |
+| Cause: "partial" job searches | One Greenhouse board (HTTP 404 in 76 searches in a row) stayed active |
+| Fix | `board_is_gone` (three or more 404s in a row, over at least 24 hours) and `RunService._set_aside_if_gone`: failed verification, which pauses the board, plus a `paused` health event. Needs a successful fetch of another board of that system in the last 12 hours |
+| Tests | `integration/test_scheduler.py`, `integration/test_source_runs.py`, `unit/test_source_runs.py` |
+| Limits | A search still doesn't progress while the Mac sleeps; it finishes later. Other times written by the database can still lag after sleep |

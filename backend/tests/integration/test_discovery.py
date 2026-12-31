@@ -738,7 +738,7 @@ def test_long_stages_keep_the_heartbeat_fresh(sessions: sessionmaker[Session]) -
     with transaction(sessions) as s:
         s.add(Run(id=rid, kind="company_discovery", trigger="schedule", actor_kind="cli",
                   params={}, status="running", started_at=old, heartbeat_at=old))  # fmt: skip
-    d._live_run, d._last_beat = rid, 0.0
+    d._live_run, d._last_beat = rid, float("-inf")
     d._beat()
     with sessions() as s:
         beat = s.get(Run, rid).heartbeat_at  # type: ignore[union-attr]

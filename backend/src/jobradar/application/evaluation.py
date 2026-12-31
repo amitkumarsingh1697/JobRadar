@@ -303,13 +303,19 @@ class EvaluationService:
         return dict(self._kinds)
 
     def evaluate_ids(
-        self, job_ids: Iterable[uuid.UUID], now: datetime | None = None
+        self,
+        job_ids: Iterable[uuid.UUID],
+        now: datetime | None = None,
+        beat: Callable[[], None] | None = None,
     ) -> dict[str, int]:
-        """Evaluate the given jobs in batches. Returns counts per eligibility value."""
+        """Evaluate the given jobs in batches. Returns counts per eligibility value.
+        ``beat`` is called between batches, so a run shows that it is still working."""
         now = now or datetime.now(UTC)
         ids = list(dict.fromkeys(job_ids))
         counts: dict[str, int] = {}
         for start in range(0, len(ids), BATCH):
+            if beat is not None:
+                beat()
             chunk = ids[start : start + BATCH]
             with transaction(self._sessions) as session:
                 prefs = _current(session)

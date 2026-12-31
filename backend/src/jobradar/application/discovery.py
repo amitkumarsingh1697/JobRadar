@@ -342,6 +342,7 @@ class DiscoveryService:
                         status="running",
                         started_at=state.started,
                         heartbeat_at=state.started,
+                        created_at=state.started,
                     )
                 )
                 for seq, stage in enumerate(STAGES):
@@ -1283,6 +1284,7 @@ class DiscoveryService:
                 ).all()
             )
             for company in companies:
+                self._beat()
                 roles = (
                     state.probed_roles.get(company.id)
                     or role_facts.get(company.id)
