@@ -42,6 +42,7 @@ class Status:
     last_error: str | None = None
     last_sync_at: datetime | None = None
     pending_review: int = 0
+    email: str | None = None
 
 
 class Stub:
@@ -50,6 +51,9 @@ class Stub:
 
     def status(self) -> Status:
         return self.value
+
+    def accounts(self) -> list[Status]:  # Gmail
+        return [self.value]
 
 
 class Model:
@@ -260,6 +264,18 @@ def test_gmail_states(
 ) -> None:
     check = by_name(build(sessions, data_dir, gmail=Stub(gm)).run())["Gmail"]
     assert check.level == level and words in check.detail
+
+
+def test_every_gmail_account_is_checked(sessions: sessionmaker[Session], data_dir: Path) -> None:
+    fine = Status("connected", last_sync_at=NOW - timedelta(minutes=5), email="one@example.com")
+    ended = Status("invalid_grant", email="two@example.com")
+    gmail = Stub(fine)
+    gmail.accounts = lambda: [fine, ended]  # type: ignore[method-assign]
+    check = by_name(build(sessions, data_dir, gmail=gmail).run())["Gmail"]
+    assert check.level == WARN and "two@example.com: invalid_grant" in check.detail
+    gmail.accounts = lambda: [fine, fine]  # type: ignore[method-assign]
+    check = by_name(build(sessions, data_dir, gmail=gmail).run())["Gmail"]
+    assert check.level == OK and "2 accounts" in check.detail
 
 
 def test_model_and_disk(sessions: sessionmaker[Session], data_dir: Path) -> None:

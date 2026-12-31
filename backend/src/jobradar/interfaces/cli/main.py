@@ -25,7 +25,7 @@ from alembic.config import Config
 from jobradar.application import resume_assist
 from jobradar.application.actor import Actor
 from jobradar.application.dto import RunView
-from jobradar.application.errors import AppError, ValidationFailedError
+from jobradar.application.errors import AppError, NotFoundError, ValidationFailedError
 from jobradar.application.exports import ExportFilters
 from jobradar.application.probe import write_report
 from jobradar.application.resumes import ResumeView
@@ -1819,15 +1819,18 @@ def telegram_test() -> None:
 # ------------------------------------------------------------------- gmail
 
 gmail_app = typer.Typer(
-    help="Read-only Gmail: job alerts and replies from employers.", no_args_is_help=True
+    help="Gmail: job alerts and replies from employers, and application drafts.",
+    no_args_is_help=True,
 )
 app.add_typer(gmail_app, name="gmail")
 
 
 def _print_gmail(st: Any) -> None:
-    typer.echo(f"Gmail:    {st.status}" + (f" · {st.email}" if st.email else ""))
+    number = f"  (account {st.id})" if st.id else ""
+    typer.echo(f"Gmail:    {st.status}" + (f" · {st.email}" if st.email else "") + number)
     if st.fingerprint:
-        typer.echo(f"Sign-in:  stored encrypted · fingerprint {st.fingerprint} · read-only")
+        typer.echo(f"Sign-in:  stored encrypted · fingerprint {st.fingerprint} · "
+                   + ("reads mail, saves drafts" if st.can_draft else "read-only"))  # fmt: skip
     if st.last_sync_at:
         typer.echo(f"Synced:   {_dt(st.last_sync_at)} · {st.last_sync_count} new job emails")
     if st.last_error:
@@ -1841,6 +1844,22 @@ def _print_gmail(st: Any) -> None:
     typer.echo(f"Review:   {st.pending_review} email(s) waiting")
 
 
+def _gmail_account(svc: Any, email: str | None) -> int | None:
+    """The account an ``--account`` option names, by address or number."""
+    if email is None:
+        return None
+    wanted = email.strip().lower()
+    for a in svc.gmail.accounts():
+        if wanted in (str(a.id), (a.email or "").lower()):
+            return int(a.id)
+    raise NotFoundError(f"No Gmail account {email}. See them with: jobradar gmail status")
+
+
+AccountOption = Annotated[
+    str | None, typer.Option("--account", help="Which account: its address or its number")
+]
+
+
 @gmail_app.command("connect")
 def gmail_connect(
     client_file: Annotated[
@@ -1852,8 +1871,16 @@ def gmail_connect(
     ] = None,
     browser: Annotated[bool, typer.Option(help="Open the sign-in page automatically")] = True,
     timeout: Annotated[int, typer.Option(help="Seconds to wait for the sign-in")] = 300,
+    drafts: Annotated[
+        bool | None,
+        typer.Option(
+            help="Also let JobRadar save application emails as Gmail drafts. Without this "
+            "option, an account keeps what it had"
+        ),
+    ] = None,
 ) -> None:
-    """Connect your Gmail (read-only). Opens Google's sign-in page in your browser."""
+    """Connect a Gmail account, or sign in to one again. Opens Google's sign-in page in
+    your browser. Run it once for each account."""
     import secrets as _secrets  # noqa: PLC0415
     import webbrowser  # noqa: PLC0415
 
@@ -1878,18 +1905,27 @@ def gmail_connect(
             raise typer.Exit(code=1) from None
         client = stored
         typer.echo("Using the Google client saved at your last connect.")
+    if drafts is None:
+        drafts = any(a.can_draft for a in svc.gmail.accounts())
     state = _secrets.token_urlsafe(24)
     verifier, challenge = pkce_pair()
     receiver = LoopbackReceiver(state)
-    url = authorization_url(client, receiver.redirect_uri, state, challenge)
-    typer.echo("Sign in with the Google account that receives your job emails.")
-    typer.echo("JobRadar asks only to READ your mail; it can never send, change or delete it.")
+    url = authorization_url(client, receiver.redirect_uri, state, challenge, drafts=drafts)
+    typer.echo("Sign in with a Google account that receives your job emails.")
+    if drafts:
+        typer.echo(
+            "JobRadar asks to read your mail and to save drafts. Google words the second one\n"
+            '"Manage drafts and send emails"; JobRadar has no code that sends, changes or\n'
+            "deletes mail. You can untick it: reading still works."
+        )
+    else:
+        typer.echo("JobRadar asks only to READ your mail; it can never send, change or delete it.")
     typer.echo(f"\nIf the browser does not open, visit:\n{url}\n")
     if browser:
         webbrowser.open(url)
     try:
         code = receiver.wait(timeout)
-        st = svc.gmail.connect(ACTOR, client, code, receiver.redirect_uri, verifier)
+        st = svc.gmail.connect(ACTOR, client, code, receiver.redirect_uri, verifier, drafts=drafts)
     except OAuthError as exc:
         typer.echo(f"Error: {exc}")
         raise typer.Exit(code=1) from None
@@ -1910,15 +1946,29 @@ def gmail_connect(
 
 @gmail_app.command("status")
 def gmail_status() -> None:
-    _print_gmail(services().gmail.status())
+    """Every connected account."""
+    gmail = services().gmail
+    for i, account in enumerate(gmail.accounts() or [gmail.status()]):
+        if i:
+            typer.echo("")
+        _print_gmail(account)
 
 
 @gmail_app.command("disconnect")
 def gmail_disconnect(
+    account: AccountOption = None,
     revoke: Annotated[bool, typer.Option(help="Also revoke JobRadar's access at Google")] = True,
 ) -> None:
     """Delete the stored sign-in (and revoke it at Google)."""
-    _print_gmail(services().gmail.disconnect(ACTOR, revoke=revoke))
+    svc = services()
+    try:
+        if account is None and sum(1 for a in svc.gmail.accounts() if a.fingerprint) > 1:
+            raise ValidationFailedError("Several accounts are connected. Name one with --account.")
+        view = svc.gmail.disconnect(ACTOR, account_id=_gmail_account(svc, account), revoke=revoke)
+    except AppError as exc:
+        _fail(exc)
+        return
+    _print_gmail(view)
 
 
 @gmail_app.command("filters")
@@ -1930,14 +1980,16 @@ def gmail_filters(
     label: Annotated[str | None, typer.Option(help="Only sync this Gmail label")] = None,
     no_label: Annotated[bool, typer.Option(help="Stop limiting the sync to a label")] = False,
     lookback: Annotated[int | None, typer.Option(help="Days the first sync looks back")] = None,
+    account: AccountOption = None,
 ) -> None:
     """Choose what the sync reads. Without options, shows the current filters."""
     svc = services()
     senders = [] if clear_senders else (list(sender) if sender else None)
     try:
         st = svc.gmail.set_filters(
-            ACTOR, senders=senders, label=label, clear_label=no_label, lookback_days=lookback
-        )
+            ACTOR, account_id=_gmail_account(svc, account), senders=senders, label=label,
+            clear_label=no_label, lookback_days=lookback,
+        )  # fmt: skip
     except AppError as exc:
         _fail(exc)
         return
@@ -1947,10 +1999,14 @@ def gmail_filters(
 @gmail_app.command("sync")
 def gmail_sync(
     max_messages: Annotated[int, typer.Option("--max", help="At most this many emails")] = 200,
+    account: AccountOption = None,
 ) -> None:
-    """Check Gmail now for new job emails."""
+    """Check Gmail now for new job emails, in every account."""
+    svc = services()
     try:
-        result = services().gmail.sync(ACTOR, max_messages=max_messages)
+        result = svc.gmail.sync(
+            ACTOR, max_messages=max_messages, account_id=_gmail_account(svc, account)
+        )
     except AppError as exc:
         _fail(exc)
         return
@@ -1962,6 +2018,8 @@ def gmail_sync(
         typer.echo(f"  {kind}: {count}")
     if result.unreadable:
         typer.echo(f"  unreadable (skipped): {result.unreadable}")
+    for problem in result.failed:
+        typer.echo(f"  could not read {problem}")
 
 
 @gmail_app.command("reclassify")

@@ -106,7 +106,7 @@ def test_authorization_url_asks_only_for_read_only_offline_access() -> None:
     q = {k: v[0] for k, v in parse_qs(parts.query).items()}
     assert parts.hostname == "accounts.google.com"
     assert q["scope"] == SCOPE == "https://www.googleapis.com/auth/gmail.readonly"
-    assert q["access_type"] == "offline" and q["prompt"] == "consent"
+    assert q["access_type"] == "offline" and q["prompt"] == "consent select_account"
     assert q["code_challenge_method"] == "S256" and q["state"] == "st8"
     assert "client_secret" not in q
 

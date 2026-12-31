@@ -314,7 +314,7 @@ class ApplyAssistService:
             )
             assist_id = str(row.id)
             # Upload copies named for a recruiter, not the internal file names.
-            stem = _file_stem(contact.name)
+            stem = file_stem(contact.name)
             folder = self._data_dir / "apply-assist" / assist_id
             resume_copy = _copy(resume_path, folder / f"{stem}-Resume{resume_path.suffix}")
             letter_copy = (
@@ -389,16 +389,7 @@ class ApplyAssistService:
     # ------------------------------------------------------------ internals
 
     def _file(self, session: Session, material: Material) -> Path:
-        artifact = session.get(Artifact, material.artifact_id) if material.artifact_id else None
-        if artifact is None:
-            raise ValidationFailedError("the reviewed document has no file; generate it again")
-        root = (self._data_dir / "materials").resolve()
-        path = (self._data_dir / artifact.rel_path).resolve()
-        if not path.is_relative_to(root) or not path.is_file():
-            raise ValidationFailedError(
-                "the reviewed document's file is missing; generate it again"
-            )
-        return path
+        return material_file(session, self._data_dir, material)
 
     def _set(self, assist_id: str, **values: Any) -> AssistView:
         with transaction(self._sessions) as session:
@@ -492,7 +483,7 @@ class ApplyAssistService:
             log.warning("apply_assist.notify_failed", error=redact(str(exc)))
 
 
-def _file_stem(name: str) -> str:
+def file_stem(name: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-")
     return cleaned[:60] or "Applicant"
 
@@ -564,6 +555,18 @@ def _view(session: Session, row: ApplyAssistRun) -> AssistView:
         ready_at=row.ready_at,
         finished_at=row.finished_at,
     )
+
+
+def material_file(session: Session, data_dir: Path, material: Material) -> Path:
+    """A reviewed document's file, only from inside the documents folder."""
+    artifact = session.get(Artifact, material.artifact_id) if material.artifact_id else None
+    if artifact is None:
+        raise ValidationFailedError("the reviewed document has no file; generate it again")
+    root = (data_dir / "materials").resolve()
+    path = (data_dir / artifact.rel_path).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValidationFailedError("the reviewed document's file is missing; generate it again")
+    return path
 
 
 def contact_of(session: Session) -> Contact:

@@ -162,7 +162,7 @@ export function Inbox() {
 
   if (action.isPending || review.isPending) return <div className="space-y-3 p-4">{Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-20" />)}</div>;
   const total = (action.data?.length ?? 0) + (review.data?.length ?? 0) + (processed.data?.length ?? 0);
-  if (gmail.data && gmail.data.status !== "connected" && total === 0)
+  if (gmail.data && !gmail.data.some((a) => a.status === "connected" || a.status === "unreachable") && total === 0)
     return (
       <EmptyState
         icon={Mail}

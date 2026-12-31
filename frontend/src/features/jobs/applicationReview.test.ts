@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewItem } from "@/lib/types";
-import { blankRequired, dateInput, submittedAt } from "./applicationReview";
+import { blankRequired, dateInput, draftsUrl, emailAsText, emailProblem, submittedAt } from "./applicationReview";
 
 const q = (required: boolean, value: string | null): ReviewItem => ({
   key: "k",
@@ -12,6 +12,19 @@ const q = (required: boolean, value: string | null): ReviewItem => ({
   note: null,
   yours: false,
   editable: true,
+});
+
+describe("application email", () => {
+  it("copies as a complete email and opens the right mailbox", () => {
+    expect(emailAsText({ to: "hr@acme.example", subject: "Java", body: "Hello" })).toBe("To: hr@acme.example\nSubject: Java\n\nHello");
+    expect(draftsUrl("a+b@example.com")).toBe("https://mail.google.com/mail/?authuser=a%2Bb%40example.com#drafts");
+  });
+
+  it("needs a subject and a message", () => {
+    expect(emailProblem(" ", "x")).toMatch(/subject/);
+    expect(emailProblem("x", "\n")).toMatch(/message/);
+    expect(emailProblem("x", "y")).toBeNull();
+  });
 });
 
 describe("application review", () => {

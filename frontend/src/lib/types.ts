@@ -252,12 +252,26 @@ export interface ReviewItem {
   editable: boolean;
 }
 
+/** The application email for a posting that asks for one (JR-P3-01 part 2). */
+export interface EmailDraft {
+  to: string;
+  addresses: { email: string; why: string; context: string | null; warning: string | null }[];
+  subject: string;
+  body: string;
+  edited: boolean;
+  attachment: string | null;
+  accounts: string[];
+  draft_in: string | null;
+  draft_saved_at: string | null;
+  draft_current: boolean;
+}
+
 /** Everything an application form would get for one job, before anything opens (JR-P3-01). */
 export interface ApplicationReview {
   job_id: string;
   title: string;
   company: string;
-  route: "form" | "manual";
+  route: "form" | "email" | "manual";
   route_note: string | null;
   ats: Assist["ats"] | null;
   form_url: string | null;
@@ -277,6 +291,7 @@ export interface ApplicationReview {
   fingerprint: string;
   approved: boolean;
   approved_at: string | null;
+  email: EmailDraft | null;
 }
 
 export interface SavedAnswer {
@@ -587,7 +602,9 @@ export interface Email {
 }
 
 export interface GmailStatus {
-  status: string; // not_configured | connected | needs_reconnect | ...
+  id: number | null;
+  status: string; // not_configured | connected | invalid_grant | unreachable | disconnected
+  can_draft: boolean;
   email: string | null;
   fingerprint: string | null;
   connected_at: string | null;

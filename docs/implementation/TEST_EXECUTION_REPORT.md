@@ -5,6 +5,14 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## Section B step 6 and Section C part 2 (Gmail accounts, applications by email) — 31 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, `alembic check`, tsc, eslint, vitest | Pass | |
+| pytest, changed areas (Gmail, review, apply assist, API, Telegram, editions, isolation, migrations, unit) | Pass | Run locally; the full suite in both editions is the pull request's CI run |
+| Screens: application email, draft saved, two Gmail accounts | Pass | Chromium, 1360 and 390 px wide. Google was a stand-in: no real draft was made here |
+
 ## Section C, part 1 (saved answers, review, tracking) — 31 Dec 2026
 
 | Test | Result | Notes |

@@ -111,7 +111,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         api=("/apply-assist", "/apply-assist/{assist_id}", "/apply-assist/{assist_id}/stop",
              "/apply-assist/{assist_id}/screenshot", "/jobs/{job_id}/apply-assist",
              "/v2/answers", "/v2/answers/{answer_id}", "/v2/jobs/{job_id}/application",
-             "/v2/jobs/{job_id}/application/approve"),
+             "/v2/jobs/{job_id}/application/approve", "/v2/jobs/{job_id}/application/draft"),
         telegram=("assist", "answers"),
         telegram_buttons=("ap", "sb"),
     ),

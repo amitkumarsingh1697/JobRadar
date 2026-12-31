@@ -31,9 +31,6 @@ from jobradar.infrastructure.db.scope import mine
 
 CATEGORIES = ("needs_decision", "needs_verification", "system_issue", "awaiting_external")
 AWAITING_AFTER = timedelta(days=14)  # an application this long without news is "awaiting"
-GMAIL_PROBLEMS = {
-    "invalid_grant": "Gmail sign-in expired. Connect it again to keep updates coming."
-}
 
 
 def _item(kind: str, count: int, text: str, to: str) -> dict[str, Any]:
@@ -160,9 +157,15 @@ class ReviewService:
     def _system(self, session: Session, items: list[dict[str, Any]]) -> None:
         if not self._personal:
             return
-        status = session.scalar(select(GmailAccount.status).where(GmailAccount.id == 1))
-        if status in GMAIL_PROBLEMS:
-            items.append(_item("gmail_signin", 1, GMAIL_PROBLEMS[status], "/settings/integrations"))
+        for email in session.scalars(
+            select(GmailAccount.email)
+            .where(GmailAccount.status == "invalid_grant")
+            .order_by(GmailAccount.id)
+        ):
+            items.append(_item("gmail_signin", 1,
+                               f"The Gmail sign-in for {email or 'your account'} expired. Connect "
+                               "it again to keep updates coming.",
+                               "/settings/integrations"))  # fmt: skip
 
 
 def _n(count: int | None, word: str, plural: str | None = None) -> str:

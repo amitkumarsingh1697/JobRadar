@@ -28,7 +28,8 @@ export function Submission({ jobId, app, defaultVia = "form", startOpen = false 
     onSuccess: async () => {
       setOpen(false);
       toast.success("Application recorded.");
-      await Promise.all([keys.job(jobId), keys.applications, keys.jobsAll].map((queryKey) => qc.invalidateQueries({ queryKey })));
+      await qc.invalidateQueries({ queryKey: keys.job(jobId) }); // before the list, which may drop this job
+      await Promise.all([keys.applications, keys.jobsAll].map((queryKey) => qc.invalidateQueries({ queryKey })));
     },
     onError: (e) => toast.error("Could not record it", { description: errorMessage(e) }),
   });

@@ -1693,7 +1693,7 @@ class NotificationPreference(Base):
 
 
 class GmailAccount(Base):
-    """The owner's one Gmail connection (id = 1), read-only scope.
+    """One of the owner's Gmail connections: reading, plus drafts when they allowed it.
 
     The OAuth client (id + secret) and the refresh token are stored only encrypted.
     """
@@ -1701,7 +1701,7 @@ class GmailAccount(Base):
     __tablename__ = "gmail_account"
     user_id: Mapped[uuid.UUID] = _owner()  # v2: 0012, enforced by 0013
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True, unique=True)
     client_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     client_nonce: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     token_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
@@ -1717,7 +1717,6 @@ class GmailAccount(Base):
     last_sync_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_at: Mapped[datetime] = _ts(server_default=func.now())
     __table_args__ = (
-        CheckConstraint("id = 1", name="single_account"),
         CheckConstraint(
             "status IN ('not_configured','connected','invalid_grant','unreachable','disconnected')",
             name="status",
@@ -1731,7 +1730,10 @@ class EmailMessage(Base):
     __tablename__ = "email_message"
     user_id: Mapped[uuid.UUID] = _owner()  # v2: 0012, enforced by 0013
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
-    provider_id: Mapped[str] = mapped_column(String(64), unique=True)
+    account_id: Mapped[int | None] = mapped_column(  # 0034: which mailbox
+        ForeignKey("gmail_account.id", ondelete="SET NULL"), nullable=True
+    )
+    provider_id: Mapped[str] = mapped_column(String(64))
     thread_id: Mapped[str] = mapped_column(String(64))
     received_at: Mapped[datetime] = _ts()
     sender_address: Mapped[str] = mapped_column(String(320), default="")
@@ -1770,6 +1772,7 @@ class EmailMessage(Base):
             name="review_state",
         ),
         CheckConstraint("kind_source IN ('rules','you')", name="kind_source"),
+        UniqueConstraint("account_id", "provider_id", name="uq_email_message_account_message"),
         Index("ix_email_message_needs_action", "needs_action"),
         Index("ix_email_message_received_at", "received_at"),
         Index("ix_email_message_thread_id", "thread_id"),
@@ -1857,6 +1860,12 @@ class ApplicationPrep(Base):
     )
     questions: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     questions_at: Mapped[datetime | None] = _ts(nullable=True)
+    # 0034: your wording of the application email ({to, subject, body}), and the Gmail
+    # draft it was saved as ({id, account_id, email, fingerprint, saved_at})
+    email: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    draft: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     approved_fingerprint: Mapped[str | None] = mapped_column(String(32), nullable=True)
     approved_at: Mapped[datetime | None] = _ts(nullable=True)
     updated_at: Mapped[datetime] = _ts(server_default=func.now(), onupdate=func.now())

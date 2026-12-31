@@ -252,20 +252,29 @@ class DoctorService:
         return Check("Telegram", OK, f"@{status.bot_username} connected and linked")
 
     def _gmail_health(self) -> Check:
-        status = self._gmail.status()
-        if status.status in ("not_configured", "disconnected"):
+        accounts = [a for a in self._gmail.accounts()
+                    if a.status not in ("not_configured", "disconnected")]  # fmt: skip
+        if not accounts:
             return Check("Gmail", SKIP, "not connected")
-        if status.status != "connected":
-            return Check("Gmail", WARN, f"{status.status}: {status.last_error or 'no detail'}",
-                         "Reconnect with: jobradar gmail connect")  # fmt: skip
-        if status.last_sync_at is None:
-            return Check("Gmail", WARN, "connected, never synced", "Run: jobradar gmail sync")
-        age = self._now() - status.last_sync_at
-        if age > GMAIL_MAX_AGE:
-            return Check("Gmail", WARN, f"last sync {_ago(age)} ago",
-                         "Is the server running?")  # fmt: skip
-        pending = f", {status.pending_review} to review" if status.pending_review else ""
-        return Check("Gmail", OK, f"synced {_ago(age)} ago{pending}")
+        several = len(accounts) > 1
+        ages = []
+        for a in accounts:
+            who = f"{a.email}: " if several else ""
+            if a.status != "connected":
+                return Check("Gmail", WARN, f"{who}{a.status}: {a.last_error or 'no detail'}",
+                             "Reconnect with: jobradar gmail connect")  # fmt: skip
+            if a.last_sync_at is None:
+                return Check("Gmail", WARN, f"{who}connected, never synced",
+                             "Run: jobradar gmail sync")  # fmt: skip
+            age = self._now() - a.last_sync_at
+            if age > GMAIL_MAX_AGE:
+                return Check("Gmail", WARN, f"{who}last sync {_ago(age)} ago",
+                             "Is the server running?")  # fmt: skip
+            ages.append(age)
+        waiting = accounts[0].pending_review
+        pending = f", {waiting} to review" if waiting else ""
+        count = f"{len(accounts)} accounts, " if several else ""
+        return Check("Gmail", OK, f"{count}synced {_ago(max(ages))} ago{pending}")
 
     def _model(self) -> Check:
         if self._llm is None:

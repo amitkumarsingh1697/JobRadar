@@ -414,6 +414,10 @@ def test_gmail_api_status_filters_and_validation(owner: TestClient) -> None:
     )
     assert put.status_code == 200, put.text
     assert put.json()["gmail"]["filters"]["senders"] == ["alerts@example.com"]
+    accounts = owner.get(f"{API}/integrations/gmail").json()["accounts"]
+    assert [(a["id"], a["can_draft"]) for a in accounts] == [(1, False)]
+    other = f"{API}/integrations/gmail?account_id=7"
+    assert owner.delete(other, headers=_headers(owner)).status_code == 404
     for body in (
         {"lookback_days": 0},
         {"senders": ["a b"]},
@@ -525,6 +529,11 @@ def test_application_review_and_submission_api(owner: TestClient, app_svc: Servi
     approve = f"{url}/approve"
     assert owner.post(approve, json={"fingerprint": "x"}, headers=h).status_code == 422
     assert owner.post(approve, json={"fingerprint": r["fingerprint"]}, headers=h).status_code == 422
+
+    # Not an email application, so there is nothing to draft.
+    assert owner.post(f"{url}/draft", headers=h).status_code == 422
+    assert owner.patch(url, json={"email": {"to": "x@y.example"}}, headers=h).status_code == 422
+    assert owner.patch(url, json={"email": {"cc": "x"}}, headers=h).status_code == 422
 
     made = owner.post(f"{v2}/answers", json={"topic": "notice_period", "answer": "60 days"},
                       headers=h)  # fmt: skip

@@ -31,7 +31,7 @@ from jobradar.infrastructure.db.models import (
     Notification,
 )
 from jobradar.infrastructure.gmail.client import GmailError, MessageRef, RawMessage
-from jobradar.infrastructure.gmail.oauth import SCOPE, OAuthClient, OAuthError, Tokens
+from jobradar.infrastructure.gmail.oauth import DRAFT_SCOPE, SCOPE, OAuthClient, OAuthError, Tokens
 from jobradar.interfaces.telegram.handlers import Dispatcher
 from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
 
@@ -89,6 +89,8 @@ class FakeMail:
         self.downloads: list[str] = []
         self.label_list = [{"id": "Label_7", "name": "Jobs"}]
         self.fail: GmailError | None = None
+        self.address = "owner@example.com"
+        self.drafts: dict[str, bytes] = {}
 
     def add(self, mid: str, raw: bytes, *, thread: str | None = None, at: datetime = NOW) -> None:
         self.messages[mid] = RawMessage(
@@ -96,7 +98,7 @@ class FakeMail:
         )
 
     def profile(self) -> dict[str, Any]:
-        return {"emailAddress": "owner@example.com"}
+        return {"emailAddress": self.address}
 
     def labels(self) -> list[dict[str, Any]]:
         return self.label_list
@@ -116,6 +118,15 @@ class FakeMail:
     def get_raw(self, message_id: str) -> RawMessage:
         self.downloads.append(message_id)
         return self.messages[message_id]
+
+    def save_draft(self, raw: bytes, draft_id: str | None = None) -> str:
+        if self.fail:
+            raise self.fail
+        if draft_id is not None and draft_id not in self.drafts:
+            raise GmailError(404, "NOT_FOUND")
+        draft_id = draft_id or f"r-{len(self.drafts) + 1}"
+        self.drafts[draft_id] = raw
+        return draft_id
 
     def close(self) -> None:
         pass
@@ -229,7 +240,7 @@ def test_connect_refuses_without_read_scope_and_revokes(svc: Services) -> None:
 
 def test_connect_refuses_broader_gmail_access_and_revokes(svc: Services) -> None:
     FakeOAuth.scopes = (SCOPE, "https://www.googleapis.com/auth/gmail.modify")
-    with pytest.raises(GmailSetupError, match="more than read-only"):
+    with pytest.raises(GmailSetupError, match="more access than asked for"):
         connect(svc)
     assert FakeOAuthState.revoked == [REFRESH]
 
@@ -659,7 +670,7 @@ def test_reclassify_withdraws_wrong_suggestions_and_keeps_decisions(
     with sessions.begin() as session:
         for pid, kind, state, suggested in rows:
             session.add(EmailMessage(
-                provider_id=pid, thread_id=pid, received_at=NOW, kind=kind, confidence="low",
+                account_id=1, provider_id=pid, thread_id=pid, received_at=NOW, kind=kind, confidence="low",
                 evidence=["old"], review_state=state, suggested_status=suggested,
                 sender_name="Priya Recruiter", sender_address="x@y.example",
                 sender_domain="alerts.cutshort.io" if pid == "c1" else "substack.com",
@@ -770,3 +781,119 @@ def test_new_kinds_views_and_your_corrections(svc: Services, mail: FakeMail) -> 
         svc.gmail.set_kind(CLI, closed.id, "spam")
     with pytest.raises(ValidationFailedError):
         svc.gmail.messages(view="inbox")
+
+
+# ------------------------------------------------- several accounts, and drafts (JR-P2-07)
+
+
+class Mailboxes:
+    """Two Google accounts: the one that answers depends on whose sign-in is used."""
+
+    def __init__(self, svc: Services, sessions: sessionmaker[Session]) -> None:
+        self.box = {"one@example.com": FakeMail(), "two@example.com": FakeMail()}
+        self.scopes = {address: (SCOPE,) for address in self.box}
+        self.expired: set[str] = set()
+        for address, box in self.box.items():
+            box.address = address
+        boxes = self
+
+        class OAuth:
+            def exchange(self, client: Any, code: str, uri: str, verifier: str) -> Tokens:
+                return Tokens(code, 3600, code, boxes.scopes[code])
+
+            def refresh(self, client: Any, token: str) -> Tokens:
+                if token in boxes.expired:
+                    raise OAuthError("Google refused the request.", code="invalid_grant")
+                return Tokens(token, 3600, None, boxes.scopes[token])
+
+            def revoke(self, token: str) -> bool:
+                FakeOAuthState.revoked.append(token)
+                return True
+
+            def close(self) -> None:
+                pass
+
+        self.gmail = GmailService(sessions, lambda: KEY, OAuth, lambda t: self.box[t()],
+                                  svc.tracker, clock=lambda: NOW)  # fmt: skip
+
+    def connect(self, address: str, *, drafts: bool = False) -> int:
+        if drafts:
+            self.scopes[address] = (SCOPE, DRAFT_SCOPE)
+        view = self.gmail.connect(CLI, CLIENT, address, "http://127.0.0.1:1/", "v", drafts=drafts)
+        assert view.email == address and view.id is not None
+        return view.id
+
+
+@pytest.fixture
+def boxes(svc: Services, sessions: sessionmaker[Session], mail: FakeMail) -> Mailboxes:
+    return Mailboxes(svc, sessions)
+
+
+def test_two_accounts_sync_and_reconnect_on_their_own(boxes: Mailboxes) -> None:
+    gmail = boxes.gmail
+    assert (boxes.connect("one@example.com"), boxes.connect("two@example.com")) == (1, 2)
+    assert boxes.connect("one@example.com") == 1  # a new sign-in, not a new account
+    gmail.set_filters(CLI, account_id=2, senders=["jobs@two.example"])
+    # The same Gmail id in two mailboxes is two messages.
+    boxes.box["one@example.com"].add("m1", mime("Interview invitation", "x"))
+    boxes.box["two@example.com"].add("m1", mime("Interview invitation at Beta", "x"))
+    r = gmail.sync(CLI)
+    assert (r.listed, r.stored, r.failed) == (2, 2, [])
+    assert gmail.sync(CLI).skipped_known == 2
+    assert "jobs@two.example" in boxes.box["two@example.com"].queries[0]
+    assert "jobs@two.example" not in boxes.box["one@example.com"].queries[0]
+    assert len(gmail.messages()) == 2
+
+
+def test_one_failing_account_does_not_stop_the_other(boxes: Mailboxes) -> None:
+    gmail = boxes.gmail
+    boxes.connect("one@example.com")
+    boxes.connect("two@example.com")
+    boxes.box["two@example.com"].add("m1", mime("Interview invitation", "x"))
+    boxes.expired.add("one@example.com")
+    r = gmail.sync(CLI)
+    assert r.stored == 1 and r.expired == ["one@example.com"] and len(r.failed) == 1
+    assert [a.status for a in gmail.accounts()] == ["invalid_grant", "connected"]
+    r = gmail.sync(CLI)  # the expired one is left alone until it is connected again
+    assert r.failed == [] and r.expired == [] and gmail.is_connected()
+    assert gmail.reclassify(CLI).checked == 1  # the working mailbox alone
+    boxes.box["two@example.com"].fail = GmailError(503, "down")
+    with pytest.raises(GmailSetupError, match="503"):
+        gmail.sync(CLI)
+    gmail.disconnect(CLI, account_id=2)
+    assert FakeOAuthState.revoked == ["two@example.com"]
+    assert not gmail.is_connected() and gmail.accounts()[0].fingerprint
+    with pytest.raises(NotFoundError):
+        gmail.disconnect(CLI, account_id=9)
+
+
+def test_at_most_five_accounts(boxes: Mailboxes) -> None:
+    for i in range(6):
+        address = f"box{i}@example.com"
+        boxes.box[address], boxes.scopes[address] = FakeMail(), (SCOPE,)
+        boxes.box[address].address = address
+        if i < 5:
+            boxes.connect(address)
+    with pytest.raises(GmailSetupError, match="At most 5"):
+        boxes.connect("box5@example.com")
+
+
+def test_drafts_only_where_allowed(boxes: Mailboxes) -> None:
+    gmail = boxes.gmail
+    boxes.connect("one@example.com")
+    with pytest.raises(GmailSetupError, match="--drafts"):
+        gmail.save_draft(CLI, b"x")
+    # Asked for drafts, and the owner unticked it: reading works, drafts don't.
+    view = gmail.connect(CLI, CLIENT, "one@example.com", "http://127.0.0.1:1/", "v", drafts=True)
+    assert view.status == "connected" and not view.can_draft
+    boxes.connect("two@example.com", drafts=True)
+    first = gmail.save_draft(CLI, b"first")
+    assert (first.email, first.account_id) == ("two@example.com", 2)
+    drafts = boxes.box["two@example.com"].drafts
+    again = gmail.save_draft(CLI, b"second", replace=(2, first.id))
+    assert again.id == first.id and list(drafts.values()) == [b"second"]
+    drafts.clear()  # sent or deleted in Gmail: a new one is made
+    assert gmail.save_draft(CLI, b"third", replace=(2, first.id)).id in drafts
+    boxes.box["two@example.com"].fail = GmailError(500, "down")
+    with pytest.raises(GmailSetupError, match="did not save"):
+        gmail.save_draft(CLI, b"x")

@@ -5,7 +5,7 @@
 |---|---|
 | Resume claims, profile, CTC/notice (if entered) | High (personal) |
 | Application history, notes, recruiter emails (Phase 6) | High |
-| Gmail OAuth refresh token | Critical (mailbox read access) |
+| Gmail OAuth refresh token | Critical (mailbox read access; drafts too when the owner allowed `gmail.compose`) |
 | Telegram bot token (owner's BotFather bot, entered in Settings) | High (anyone holding it can impersonate the bot and read pending updates). Stored only as AES-256-GCM ciphertext; only the bot process decrypts it. |
 | LLM API keys | High (financial) |
 | Owner password hash / sessions / TOTP secret | Critical |

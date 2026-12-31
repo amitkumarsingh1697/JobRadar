@@ -166,15 +166,19 @@ Then choose **Link your Telegram**, open the link on your phone and tap Start. I
 matches, confirm the link. From the terminal, use
 `uv run jobradar telegram set-token`, then `uv run jobradar telegram pair`.
 
-### 7. Connect Gmail (optional, read-only)
+### 7. Connect Gmail (optional)
 
-JobRadar asks Google only for **read-only** access (`gmail.readonly`). It can never send, change,
-label or delete mail.
+JobRadar asks Google for **read-only** access (`gmail.readonly`). It never sends, changes, labels
+or deletes mail. With `--drafts` it also asks for `gmail.compose`, to save application emails you
+approved in your Drafts folder. Google words that one "Manage drafts and send emails"; JobRadar has
+no code that sends.
 
-1. In your own Google Cloud project, enable the Gmail API. On the consent screen, add only the
-   `gmail.readonly` scope and yourself as a test user. Then create an OAuth client of type
+1. In your own Google Cloud project, enable the Gmail API. On the consent screen, add the
+   `gmail.readonly` scope (and `gmail.compose` if you want drafts) and each Gmail address you will
+   connect as a test user. Then create an OAuth client of type
    **Desktop app** and save its JSON as `backend/data/secrets/gmail_client.json`.
-2. Run `uv run jobradar gmail connect` on the Mac, and approve read-only access in the browser.
+2. Run `uv run jobradar gmail connect` on the Mac, and approve access in the browser. Run it
+   again for each further account (up to five).
 
 A personal Gmail account can only use the "External" audience, and the app stays in "Testing", so
 Google ends the sign-in after 7 days. When that happens, JobRadar tells you on Telegram, and you run
@@ -302,7 +306,7 @@ uv run jobradar schedules list | add "Evening search" "0 19 * * *" | pause|resum
 
 # Integrations
 uv run jobradar telegram set-token | pair | test | status | unlink | disconnect
-uv run jobradar gmail connect | sync | emails --review | accept <id> | dismiss <id> | disconnect
+uv run jobradar gmail connect [--drafts] | status | sync [--account <email>] | emails --review | accept <id> | dismiss <id> | disconnect
 
 # Server and operations
 uv run jobradar api | service install|status|uninstall

@@ -359,11 +359,18 @@ class AnswerIn(_Body):
     country_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
 
 
+class ApplicationEmailIn(_Body):
+    to: str | None = Field(default=None, max_length=320)
+    subject: str | None = Field(default=None, max_length=200)
+    body: str | None = Field(default=None, max_length=10_000)
+
+
 class PrepIn(_Body):
     resume_id: uuid.UUID | None = None
     cover_letter_id: uuid.UUID | None = None
     answers: dict[Annotated[str, Field(max_length=80)],
                   Annotated[str, Field(max_length=5000)] | None] | None = None  # fmt: skip
+    email: ApplicationEmailIn | None = None
 
 
 class ApproveIn(_Body):
@@ -1413,6 +1420,10 @@ def create_app(services: Services) -> FastAPI:
         view = services.apply_prep.approve(actor(session), str(job_id), body.fingerprint)
         return _enc({"review": view})
 
+    @app.post(f"{API2}/jobs/{{job_id}}/application/draft")
+    def application_draft(job_id: uuid.UUID, session: Owner) -> dict[str, Any]:
+        return _enc({"review": services.apply_prep.save_draft(actor(session), str(job_id))})
+
     @app.post(f"{API2}/jobs/{{job_id}}/submission")
     def record_submission(job_id: uuid.UUID, body: SubmissionIn, session: Owner) -> dict[str, Any]:
         view = services.tracker.record_submission(
@@ -1729,23 +1740,27 @@ def create_app(services: Services) -> FastAPI:
         )
         return {"queued": True}
 
-    # ------------------------------------------------------ Gmail (read-only)
+    # ------------------------------------------------------ Gmail (reading, and drafts)
 
     @app.get(f"{API}/integrations/gmail")
     def gmail_status(session: Owner) -> dict[str, Any]:
-        return _enc({"gmail": services.gmail.status()})
+        return _enc({"gmail": services.gmail.status(), "accounts": services.gmail.accounts()})
 
     @app.put(f"{API}/integrations/gmail/filters")
-    def gmail_filters(body: GmailFiltersIn, session: Owner) -> dict[str, Any]:
+    def gmail_filters(
+        body: GmailFiltersIn, session: Owner, account_id: Annotated[int | None, Query(ge=1)] = None
+    ) -> dict[str, Any]:
         view = services.gmail.set_filters(
-            actor(session), senders=body.senders, label=body.label,
+            actor(session), account_id=account_id, senders=body.senders, label=body.label,
             clear_label=body.clear_label, lookback_days=body.lookback_days,
         )  # fmt: skip
         return _enc({"gmail": view})
 
     @app.delete(f"{API}/integrations/gmail")
-    def gmail_disconnect(session: Owner) -> dict[str, Any]:
-        return _enc({"gmail": services.gmail.disconnect(actor(session))})
+    def gmail_disconnect(
+        session: Owner, account_id: Annotated[int | None, Query(ge=1)] = None
+    ) -> dict[str, Any]:
+        return _enc({"gmail": services.gmail.disconnect(actor(session), account_id=account_id)})
 
     @app.post(f"{API}/integrations/gmail/sync", status_code=202)
     def gmail_sync(session: Owner) -> dict[str, Any]:

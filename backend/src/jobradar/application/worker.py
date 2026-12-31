@@ -307,18 +307,27 @@ class Worker:
         try:
             result = self._gmail.sync(SCHEDULER, max_messages=due.params.get("max_messages", 200))
             note = f"{result.stored} new job emails, {result.to_review} to review"
+            if result.failed:
+                note += f"; {len(result.failed)} account(s) could not be read"
             self._schedules.record(due.id, "fired", detail=f"{detail}; {note}" if detail else note)
             self._mail_synced(result)
+            self._gmail_expired(result.expired)
         except Exception as exc:
             self._schedules.record(due.id, "failed", detail=_safe(exc))
-            if self._gmail.status().status == "invalid_grant":
-                # Testing-mode Google apps expire sign-ins after 7 days; sync then stops,
-                # so tell the owner once instead of failing silently every hour.
-                self._warn(
-                    f"gmail-expired:{_today()}",
-                    "📭 Gmail sign-in has expired, so job emails are not being read. "
-                    "Reconnect on the Mac with: jobradar gmail connect",
-                )
+            self._gmail_expired(
+                [a.email or "Gmail" for a in self._gmail.accounts() if a.status == "invalid_grant"]
+            )
+
+    def _gmail_expired(self, emails: list[str]) -> None:
+        """Testing-mode Google apps expire sign-ins after 7 days; that account then stops
+        syncing, so tell the owner once instead of failing silently every hour."""
+        if not emails:
+            return
+        self._warn(
+            f"gmail-expired:{_today()}",
+            f"📭 The Gmail sign-in for {', '.join(emails)} has expired, so its job emails are "
+            "not being read. Reconnect on the Mac with: jobradar gmail connect",
+        )
 
     def _backup(self, due: DueSchedule, detail: str | None) -> None:
         if self._backups is None:
@@ -374,9 +383,11 @@ class Worker:
             raise NotFoundError("Gmail is not available in this process")
         result = self._gmail.sync(actor, max_messages=int(payload.get("max_messages", 200)))
         self._mail_synced(result)
+        self._gmail_expired(result.expired)
         return {
             "stored": result.stored, "to_review": result.to_review,
             "listed": result.listed, "by_kind": result.by_kind,
+            "failed": result.failed,
         }  # fmt: skip
 
     def _queue_fx(self, now: datetime) -> int:

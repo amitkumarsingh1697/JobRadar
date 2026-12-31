@@ -1,14 +1,15 @@
-"""A read-only Gmail REST client over httpx (users.getProfile, messages.list/get, labels.list).
+"""A small Gmail REST client over httpx (getProfile, messages.list/get, labels.list, drafts).
 
-It never sends, modifies, labels or deletes mail: only GET requests exist here, and the
-OAuth scope is gmail.readonly. The access token is sent in a header and never appears in
-errors.
+It never sends, labels or deletes mail. Everything is a GET except ``save_draft``, which
+writes one message to the Drafts folder and needs the extra scope the owner may allow.
+The access token is sent in a header and never appears in errors.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +17,8 @@ from typing import Any
 import httpx
 
 API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
+MAX_DRAFT_BYTES = 5 * 1024 * 1024
+_DRAFT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class GmailError(Exception):
@@ -63,12 +66,17 @@ class GmailApi:
         self._client.close()
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._call("GET", path, params=params)
+
+    def _call(
+        self, method: str, path: str, *, params: dict[str, Any] | None = None,
+        body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:  # fmt: skip
         try:
-            response = self._client.get(
-                f"{self._base}{path}",
-                params=params,
+            response = self._client.request(
+                method, f"{self._base}{path}", params=params, json=body,
                 headers={"Authorization": f"Bearer {self._token()}"},
-            )
+            )  # fmt: skip
         except httpx.HTTPError:
             raise GmailError(0, "could not reach Gmail") from None
         if response.status_code != 200:
@@ -126,3 +134,19 @@ class GmailApi:
             raw=raw,
             size=int(data.get("sizeEstimate") or len(raw)),
         )
+
+    def save_draft(self, raw: bytes, draft_id: str | None = None) -> str:
+        """Create a draft, or replace ``draft_id``. Returns the draft's id."""
+        if len(raw) > MAX_DRAFT_BYTES:
+            raise GmailError(413, "the draft is too large")
+        if draft_id is not None and not _DRAFT_ID.fullmatch(draft_id):
+            raise GmailError(400, "bad draft id")
+        body = {"message": {"raw": base64.urlsafe_b64encode(raw).decode()}}
+        if draft_id is None:
+            data = self._call("POST", "/drafts", body=body)
+        else:
+            data = self._call("PUT", f"/drafts/{draft_id}", body={"id": draft_id, **body})
+        saved = str(data.get("id") or "")
+        if not _DRAFT_ID.fullmatch(saved):
+            raise GmailError(502, "unexpected response")
+        return saved
