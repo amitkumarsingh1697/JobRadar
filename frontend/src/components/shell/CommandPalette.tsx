@@ -84,7 +84,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 <Command.Group heading="Jobs" className={group}>
                   {jobs.data.map((j) => (
                     <Command.Item key={j.id} value={`job-${j.id}`} onSelect={() => go(`/jobs/${j.id}`)} className={item}>
-                      <ScoreRing score={j.priority} />
+                      <ScoreRing score={j.priority} band={j.band} />
                       <span className="min-w-0 flex-1 truncate">
                         {j.title} <span className="text-muted">· {j.company}</span>
                       </span>

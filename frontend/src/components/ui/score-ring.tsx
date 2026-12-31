@@ -12,9 +12,19 @@ const TEXT: Record<string, string> = {
   neutral: "text-muted",
 };
 
-/** The Match score (engine "priority", 0–100) as a ring with the number inside. */
-export function ScoreRing({ score, size = 28, className }: { score: number | null | undefined; size?: 28 | 36 | 56; className?: string }) {
-  const band = matchBand(score);
+/** The match score (0–100) as a ring with the number inside. */
+export function ScoreRing({
+  score,
+  band: named,
+  size = 28,
+  className,
+}: {
+  score: number | null | undefined;
+  band?: string | null;
+  size?: 28 | 36 | 56;
+  className?: string;
+}) {
+  const band = matchBand(score, named);
   const stroke = size >= 56 ? 4 : 2.5;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -24,7 +34,7 @@ export function ScoreRing({ score, size = 28, className }: { score: number | nul
       className={cn("relative inline-grid shrink-0 place-items-center", className)}
       style={{ width: size, height: size }}
       role="img"
-      aria-label={score == null ? "Not scored" : `Match ${Math.round(value)} of 100, ${band.label.toLowerCase()}`}
+      aria-label={score == null ? "Not scored yet" : `Match ${Math.round(value)} of 100, ${band.label.toLowerCase()}`}
     >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-surface-3" strokeDasharray={score == null ? "2 3" : undefined} />

@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { applyTheme, themeChoice, writeLocal, type ThemeChoice } from "@/lib/local";
 import { visible } from "@/lib/capabilities";
-import { useCapabilities } from "@/lib/queries";
+import { useCapabilities, useMatchSource } from "@/lib/queries";
 import { AccountSettings } from "./Account";
 import { GmailPanel } from "./Gmail";
 import { BoolPref, NumberPref, pick, usePrefs, type Prefs } from "./prefs";
@@ -120,7 +120,35 @@ function share(prefs: Prefs | undefined, group: string, key: string, all: readon
   return total > 0 ? `${Math.round((100 * v) / total)}% of the score` : "";
 }
 
+/** How the matching builds the score. Its weights are fixed; what you choose is on Profile. */
+function MatchScoreInfo() {
+  return (
+    <div className="space-y-5">
+      <Panel title="How your match score is built">
+        <div className="space-y-3 px-4 py-4 text-sm text-muted">
+          <p>
+            Every job gets one score from 0 to 100, used on Home, in Jobs, in exports and in Telegram. Three quarters of it is how well the job fits
+            your profile: skills, role, level, technical depth and leadership. The rest is how well it fits your preferences: location, work mode, pay
+            and employers you follow.
+          </p>
+          <p>Anything the posting doesn't say counts as average, not as a mismatch. Whether you can apply is checked separately, so a high score never overrides it.</p>
+          <p>Open a job and choose Analysis to see each part of its score.</p>
+        </div>
+      </Panel>
+      <p className="text-sm text-muted">
+        To change your scores, update your skills, target roles, locations and salary on{" "}
+        <Link to="/profile" className="text-fg hover:underline">
+          Profile
+        </Link>
+        . Jobs are scored again within a couple of minutes.
+      </p>
+    </div>
+  );
+}
+
 function Matching({ prefs }: { prefs: Prefs | undefined }) {
+  const matching = useMatchSource();
+  if (matching === "new") return <MatchScoreInfo />;
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">

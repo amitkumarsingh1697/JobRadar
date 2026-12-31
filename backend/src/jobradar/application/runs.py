@@ -1130,16 +1130,17 @@ class RunService:
         f.validate()
         with self._sessions() as session:
             elig, source, salary = _effective(session, self._new_match)
+            score, band = effective_score(self._new_match)
             query = _with_verdicts(
                 session,
-                select(Job, Company.name, Application.status, elig, source, salary)
+                select(Job, Company.name, Application.status, elig, source, salary, score, band)
                 .join(Company, Company.id == Job.company_id)
                 .outerjoin(Application, _my_application(session))
                 .limit(limit),
                 self._new_match,
             )
             if sort == "priority":
-                query = query.order_by(Job.priority.desc().nulls_last(), Job.first_seen_at.desc())
+                query = query.order_by(score.desc().nulls_last(), Job.first_seen_at.desc())
             else:
                 query = query.order_by(Job.first_seen_at.desc())
             if not include_fixtures:
@@ -1148,7 +1149,7 @@ class RunService:
             query = query.where(or_(Job.merged_into_id.is_(None), Application.id.is_not(None)))
             if eligibility:
                 query = query.where(elig.in_(list(eligibility)))
-            query = _apply_filters(query, f, datetime.now(UTC))
+            query = _apply_filters(query, f, datetime.now(UTC), score)
             rows = list(session.execute(query))
             extra = _also_posted(session, [r[0].id for r in rows])
         return [
@@ -1158,8 +1159,10 @@ class RunService:
                 eligibility=e,
                 eligibility_source=src,
                 salary_status=sal,
+                priority=None if pts is None else float(pts),
+                band=band_name,
             )
-            for j, name, status, e, src, sal in rows
+            for j, name, status, e, src, sal, pts, band_name in rows
         ]
 
     def job_counts(self, since: datetime | None = None) -> JobCounts:
@@ -1226,10 +1229,11 @@ class RunService:
             raise NotFoundError("job not found") from exc
         with self._sessions() as session:
             elig, source, salary = _effective(session, self._new_match)
+            score, band = effective_score(self._new_match)
             row = session.execute(
                 _with_verdicts(
                     session,
-                    select(Job, Company.name, Application.status, elig, source, salary)
+                    select(Job, Company.name, Application.status, elig, source, salary, score, band)
                     .join(Company, Company.id == Job.company_id)
                     .outerjoin(Application, _my_application(session))
                     .where(Job.id == key),
@@ -1245,6 +1249,8 @@ class RunService:
                 eligibility=row[3],
                 eligibility_source=row[4],
                 salary_status=row[5],
+                priority=None if row[6] is None else float(row[6]),
+                band=row[7],
             )
 
 
@@ -1277,6 +1283,25 @@ def _effective(session: Session, new_match: bool) -> tuple[Any, Any, Any]:
         "salary_status"
     )
     return elig, source, salary
+
+
+def effective_score(new_match: bool) -> tuple[Any, Any]:
+    """SQL expressions for a job's match score (0-100) and its band, as every list,
+    filter, alert and export shows them (JR-P2-04 step 1: one score everywhere). Use
+    with ``_with_verdicts``.
+
+    With the per-user matching as the source, a job it has not scored yet has no score:
+    the old evaluator's number is on another scale, so mixing the two in one ranked
+    list would misplace the job. For the same reason a ``job_match`` row that the old
+    evaluator mirrored (version ``2.x``) does not count; the matching's versions start
+    with ``m``. ``JR_MATCH_SOURCE=v1`` brings the old number back."""
+    if not new_match:
+        return Job.priority.label("match_score"), null().label("match_band")
+    has_match = JobMatch.scoring_version.startswith("m")
+    return (
+        case((has_match, JobMatch.rank_score), else_=None).label("match_score"),
+        case((has_match, JobMatch.band), else_=None).label("match_band"),
+    )
 
 
 def _with_verdicts(session: Session, query: Any, new_match: bool) -> Any:
@@ -1388,7 +1413,7 @@ class JobFilters:
             raise ValidationFailedError("first_seen_after must include a timezone")
 
 
-def _apply_filters(query: Any, f: JobFilters, now: datetime) -> Any:
+def _apply_filters(query: Any, f: JobFilters, now: datetime, score: Any) -> Any:
     if f.company_id:
         query = query.where(Job.company_id == uuid.UUID(f.company_id))
     if f.remote_types:
@@ -1406,7 +1431,7 @@ def _apply_filters(query: Any, f: JobFilters, now: datetime) -> Any:
     if f.first_seen_after is not None:
         query = query.where(Job.first_seen_at >= f.first_seen_after)
     if f.min_priority is not None:
-        query = query.where(Job.priority >= f.min_priority)
+        query = query.where(score >= f.min_priority)
     if f.sources:
         query = query.where(Job.sources.overlap(list(f.sources)))
     if f.statuses:

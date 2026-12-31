@@ -196,7 +196,7 @@ def test_xlsx_and_csv_neutralize_formulas() -> None:
     wb = load_workbook(io.BytesIO(_xlsx(rows)))
     ws = wb["Jobs"]
     headers = [c.value for c in ws[1]]
-    assert headers[:3] == ["Rank", "Priority", "Fitness"]
+    assert headers[:3] == ["Rank", "Match score", "Profile fit"]
     title = ws.cell(row=2, column=headers.index("Title") + 1)
     assert title.value == '\'=cmd|"/c calc"!A1' and title.data_type == "s"
     assert ws.cell(row=2, column=2).value == 88.5 and ws.freeze_panes == "A2"

@@ -5,6 +5,15 @@ Every entry was executed and its output observed. Environment unless stated: clo
 
 
 
+## Section B, step 1 (one match score) — 31 Dec 2026
+
+| Test | Result | Notes |
+|---|---|---|
+| ruff, format, mypy strict, import-linter, tsc, eslint | Pass | |
+| pytest, `JR_MODE=self_hosted` | **2,140 passed**, 2 skipped | Four shards, one database each |
+| pytest, `JR_MODE=saas` | CI | Run by the pull request |
+| vitest | **69 passed** | |
+
 ## Profile section editing — 13 Dec 2026
 
 | Test | Result | Notes |

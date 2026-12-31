@@ -21,6 +21,7 @@ from jobradar.infrastructure.db.models import (
     SourceJobIdentity,
 )
 from jobradar.interfaces.api.app import create_app
+from tests.integration.people import wants_jobs_in
 from tests.integration.test_api import CLI, ORIGIN, _headers, _login
 from tests.integration.test_api import svc as api_svc  # noqa: F401 (fixture)
 
@@ -37,6 +38,7 @@ def owner(api_svc: Services) -> Iterator[TestClient]:  # noqa: F811
 def _pair(
     svc: Services, sessions: sessionmaker[Session], company: str = "Acme"
 ) -> tuple[str, str, str]:
+    wants_jobs_in(svc, "IN")
     older = str(svc.intake.from_text(
         CLI, title="Senior Java Engineer", company=company, location="Pune",
         text="Senior Java Engineer: Java and Spring Boot services.",

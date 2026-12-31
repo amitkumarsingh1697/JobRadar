@@ -1,7 +1,7 @@
 import { AlertTriangle, CheckCircle2, Info, Quote } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { experience, pct, salary, shortDate } from "@/lib/format";
-import type { JobDetail } from "@/lib/types";
+import type { JobDetail, MatchExplanation } from "@/lib/types";
 import { COMPONENT_LABEL, locationFit, REMOTE_LABEL, sourceLabel } from "@/lib/vocab";
 
 function Section({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }) {
@@ -33,8 +33,95 @@ export function humanize(text: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+const REASON_ICON = {
+  good: { Icon: CheckCircle2, cls: "text-success" },
+  concern: { Icon: AlertTriangle, cls: "text-warning" },
+  blocker: { Icon: AlertTriangle, cls: "text-danger" },
+  info: { Icon: Info, cls: "text-info" },
+} as const;
+
+function Reasons({ items }: { items: MatchExplanation["reasons"] }) {
+  return (
+    <ul className="space-y-1.5">
+      {items.map((r) => {
+        const { Icon, cls } = REASON_ICON[r.tone];
+        return (
+          <li key={r.text} className="flex items-start gap-2 text-sm text-fg">
+            <Icon className={cn("mt-0.5 size-4 shrink-0", cls)} aria-hidden />
+            <span>{r.text}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Why the matching gave this score: its reasons, the parts of the role fit, and the sum. */
+function MatchSections({ match }: { match: MatchExplanation }) {
+  const p = match.score_parts;
+  const good = match.reasons.filter((r) => r.tone === "good");
+  const other = match.reasons.filter((r) => r.tone !== "good");
+  const parts = p.components.filter((c) => c.score !== null);
+  const unknown = p.components.filter((c) => c.score === null).map((c) => (COMPONENT_LABEL[c.key] ?? c.key).toLowerCase());
+  return (
+    <>
+      <Section
+        title="Why it matches"
+        aside={
+          <span className="text-xs text-faint">
+            Profile fit {match.relevance === null ? "unknown" : Math.round(match.relevance)} · judged on {pct(match.coverage)} of the evidence
+          </span>
+        }
+      >
+        <ul className="space-y-2.5">
+          {parts.map((c) => (
+            <li key={c.key} className="grid grid-cols-[130px_1fr_36px] items-center gap-3 text-sm">
+              <span className="text-muted">
+                {COMPONENT_LABEL[c.key] ?? c.key}
+                <span className="ml-1 text-xs text-faint">{Math.round(c.weight * 100)}%</span>
+              </span>
+              <Bar value={c.score} />
+              <span className="tabular text-right font-medium text-fg">{Math.round(c.score ?? 0)}</span>
+            </li>
+          ))}
+        </ul>
+        {good.length > 0 && <Reasons items={good} />}
+      </Section>
+      <Section title="Gaps and concerns">
+        {other.length === 0 ? (
+          <p className="flex items-center gap-2 text-sm text-muted">
+            <CheckCircle2 className="size-4 text-success" aria-hidden /> Nothing found.
+          </p>
+        ) : (
+          <Reasons items={other} />
+        )}
+      </Section>
+      <Section title="How the match score is built" aside={<span className="tabular text-xs text-faint">Confidence {match.confidence}</span>}>
+        <table className="w-full text-sm">
+          <tbody>
+            {(
+              [
+                ["Fit with your profile", p.role_fit_share, p.role_fit, "The parts above. Whatever isn't known counts as 50."],
+                ["Your preferences", p.preferences_share, p.preferences, "Location, work mode, pay and employer."],
+              ] as const
+            ).map(([label, share, score, why]) => (
+              <tr key={label} className="border-b border-border last:border-0">
+                <td className="py-1.5 pr-3 text-muted">{label}</td>
+                <td className="tabular py-1.5 pr-3 text-faint">{Math.round(share * 100)}%</td>
+                <td className="tabular py-1.5 pr-3 font-medium text-fg">{Math.round(score)}</td>
+                <td className="py-1.5 text-xs text-faint">{why}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {unknown.length > 0 && <p className="text-xs text-faint">Not known for this job: {unknown.join(", ")}.</p>}
+      </Section>
+    </>
+  );
+}
+
 export function AnalysisTab({ detail }: { detail: JobDetail }) {
-  const { job, posting, explanation: x } = detail;
+  const { job, posting, explanation: x, match } = detail;
   const fit = locationFit(job);
   const fitness = x.fitness_components.filter((c) => c.weight > 0);
   const parts = Object.entries(x.priority_parts).sort((a, b) => b[1].weight - a[1].weight);
@@ -62,6 +149,7 @@ export function AnalysisTab({ detail }: { detail: JobDetail }) {
 
   return (
     <div className="space-y-7">
+      {match ? <MatchSections match={match} /> : <>
       <Section
         title="Why it matches"
         aside={
@@ -105,6 +193,8 @@ export function AnalysisTab({ detail }: { detail: JobDetail }) {
         )}
       </Section>
 
+      </>}
+
       {x.india_evidence.length > 0 && (
         <Section title="Can you work there from India?">
           <ul className="space-y-2">
@@ -140,7 +230,7 @@ export function AnalysisTab({ detail }: { detail: JobDetail }) {
         )}
       </Section>
 
-      <Section title="How the match score is built" aside={<span className="tabular text-xs text-faint">Confidence {x.confidence}</span>}>
+      {!match && <Section title="How the match score is built" aside={<span className="tabular text-xs text-faint">Confidence {x.confidence}</span>}>
         <table className="w-full text-sm">
           <tbody>
             {parts.map(([name, p]) => (
@@ -154,7 +244,7 @@ export function AnalysisTab({ detail }: { detail: JobDetail }) {
           </tbody>
         </table>
         {x.confidence_missing.length > 0 && <p className="text-xs text-faint">Missing from the posting: {x.confidence_missing.join(", ")}.</p>}
-      </Section>
+      </Section>}
     </div>
   );
 }

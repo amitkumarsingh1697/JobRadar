@@ -54,6 +54,7 @@ STALE_SKILL_CREDIT = 0.6
 UNVERIFIED_CREDIT = 0.5
 EQUIVALENCE_CAP = 0.7
 LOW_EVIDENCE = 0.6
+UNKNOWN_RELEVANCE = 50.0  # what the unknown part of the evidence counts as
 DEPTH_CATEGORIES = frozenset({"architecture", "practice"})
 LEADERSHIP_SKILL_CATEGORIES = frozenset({"leadership", "engineering_management"})
 PREF_WEIGHTS = {"location": 0.40, "arrangement": 0.25, "salary": 0.25, "employer": 0.10}
@@ -292,7 +293,11 @@ def evaluate(t: tax.Taxonomy, c: Candidate, w: Wants, p: Posting, now: datetime)
     salary_status = _salary_status(w.floor, p.pay)
     reasons.append(Reason(f"salary.{salary_status or 'no_floor'}"))
     fit = _preference_fit(w, p, rules, salary_status)
-    adjusted = 50.0 if relevance is None else relevance * coverage + 50 * (1 - coverage)
+    adjusted = (
+        UNKNOWN_RELEVANCE
+        if relevance is None
+        else relevance * coverage + UNKNOWN_RELEVANCE * (1 - coverage)
+    )
     rank = round(RELEVANCE_SHARE * adjusted + (1 - RELEVANCE_SHARE) * fit, 1)
     families = tuple(m.family for m in p.families)
     approved = [m for m in p.families if _related_approved(t, c, m.family)]
@@ -930,6 +935,37 @@ TEMPLATES: dict[str, str] = {
     "salary.not_comparable": "Salary not comparable with your floor",
     "salary.no_floor": "You have not set a salary floor",
 }
+
+
+_GOOD = frozenset({
+    "core_skills.matched", "role.approved", "role.related", "experience.meets",
+    "eligibility.location.remote_worldwide", "eligibility.location.remote_country",
+    "eligibility.location.remote_region", "eligibility.location.office",
+    "eligibility.location.remote_signal_open", "eligibility.authorization.sponsored",
+    "salary.meets_target", "salary.meets_floor",
+})  # fmt: skip
+_BLOCKER = frozenset({
+    "role.rejected", "eligibility.role.outside", "eligibility.experience.too_many",
+    "eligibility.location.remote_elsewhere", "eligibility.location.outside",
+    "eligibility.location.remote_signal_locked", "eligibility.authorization.no_sponsorship",
+    "eligibility.seniority.outside", "eligibility.employment.not_wanted",
+    "eligibility.exclusion.employer", "eligibility.exclusion.title",
+    "eligibility.exclusion.location", "eligibility.lifecycle.ended",
+    "eligibility.freshness.old",
+})  # fmt: skip
+_INFO = frozenset({"salary.not_disclosed", "salary.not_comparable", "salary.no_floor",
+                   "evidence.low"})  # fmt: skip
+
+
+def tone(key: str, params: dict[str, Any] | None = None) -> str:
+    """How a reason reads: good | blocker | info | concern."""
+    if key == "core_skills.matched" and params:  # "0 of 5 skills" is no good news
+        return "good" if 2 * params.get("n", 0) >= params.get("m", 0) else "concern"
+    if key in _GOOD:
+        return "good"
+    if key in _BLOCKER:
+        return "blocker"
+    return "info" if key in _INFO else "concern"
 
 
 def _fmt(value: Any) -> str:

@@ -63,6 +63,9 @@ export const useCapabilities = () => {
   return offered(me.data?.capabilities);
 };
 
+/** Which engine scores jobs: the per-user matching ("new") or the old evaluator. */
+export const useMatchSource = () => useQuery({ ...meQuery, select: (me: Me) => me.match_source ?? "v1" }).data;
+
 /** The brand: public, so the sign-in page has it too. Falls back to the default name. */
 export const useBrand = (): Brand => {
   const q = useQuery({

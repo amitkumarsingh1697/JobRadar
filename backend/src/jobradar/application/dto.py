@@ -123,6 +123,8 @@ class JobView:
     salary: dict[str, Any]
     is_fixture: bool
     eligibility: str = "unevaluated"
+    # The match score, 0-100: the per-user matching's rank score, or the old evaluator's
+    # priority with JR_MATCH_SOURCE=v1. None = not scored yet.
     priority: float | None = None
     india_eligibility: str = "unknown"
     location_tier: int | None = None
@@ -147,6 +149,8 @@ class JobView:
     # per-user matching) or "v1" (the old evaluator, when no match exists).
     eligibility_source: str = "v1"
     salary_status: str | None = None
+    # How well the job fits the profile: strong | good | partial | weak (matching only).
+    band: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

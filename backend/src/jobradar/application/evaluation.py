@@ -8,12 +8,13 @@ manual intake, and for every open job when preferences change.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+import structlog
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
@@ -44,6 +45,7 @@ from jobradar.infrastructure.db.models import Company, Job, JobMatch, JobScore
 from jobradar.infrastructure.db.scope import scoped_user_id
 from jobradar.infrastructure.db.session import transaction
 
+log = structlog.get_logger(__name__)
 BATCH = 200
 
 
@@ -288,6 +290,13 @@ class EvaluationService:
         self._sessions = sessions
         self._kinds = dict(source_kinds)
         self._mirror = mirror_match
+        self._match: Callable[[list[uuid.UUID]], object] | None = None
+
+    def use_matching(self, score: Callable[[list[uuid.UUID]], object]) -> None:
+        """Also give jobs the per-user matching has not seen yet their match score, so a
+        run's alerts and export, and a job you add by hand, show the same score as every
+        list. The full rescore after a run still follows."""
+        self._match = score
 
     @property
     def source_kinds(self) -> dict[str, str]:
@@ -313,6 +322,11 @@ class EvaluationService:
                     value = evaluate(session, job, status, prefs, self._kinds, now,
                                      mirror_match=self._mirror)  # fmt: skip
                     counts[value] = counts.get(value, 0) + 1
+        if self._match is not None and ids:
+            try:
+                self._match(ids)
+            except Exception as exc:  # the rescore after the run tries again
+                log.warning("evaluation.match_failed", jobs=len(ids), error=type(exc).__name__)
         return counts
 
     def reevaluate_open(self, actor: Actor) -> dict[str, int]:

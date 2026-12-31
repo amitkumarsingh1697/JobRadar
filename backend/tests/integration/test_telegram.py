@@ -34,6 +34,7 @@ from jobradar.infrastructure.db.models import (
 from jobradar.infrastructure.telegram.client import BotIdentity, TelegramError
 from jobradar.interfaces.telegram.bot import TelegramBotRunner
 from jobradar.interfaces.telegram.handlers import COMMANDS, STRANGER_REPLY, Dispatcher
+from tests.integration.people import wants_jobs_in
 from tests.integration.test_scheduler import FakeDiscovery, FakeMaterials, FakeRuns
 
 # A personal-edition feature (EDITIONS.md): runs as self_hosted in every CI leg.
@@ -407,6 +408,7 @@ def test_pairing_through_the_bot(svc: Services) -> None:
 
 def test_owner_commands(svc: Services) -> None:
     _link(svc)
+    wants_jobs_in(svc, "IN")
     job = _job(svc)
     d = Dispatcher(svc)
     assert "/status" in _texts(d.handle(_msg("/help")))
@@ -414,7 +416,8 @@ def test_owner_commands(svc: Services) -> None:
     assert "JobRadar" in status and "No runs yet" in status
     card = d.handle(_msg(f"/job {job[:8]}"))
     assert "Senior Java Engineer" in card[0].text and card[0].buttons
-    assert "Eligibility" in _texts(d.handle(_msg(f"/why {job}")))
+    why = _texts(d.handle(_msg(f"/why {job}")))
+    assert "Match " in why and "of 100" in why and "Profile fit" in why
     assert "Saved" in _texts(d.handle(_msg(f"/shortlisted {job[:8]} looks great")))
     assert svc.tracker.get(job).status == "shortlisted"
     assert "shortlisted" in _texts(d.handle(_msg("/applications")))
@@ -584,7 +587,7 @@ def test_run_summary_and_alerts_are_queued_once(
     assert notes.run_finished(view.id) == 0  # nothing twice
     pending = notes.pending()
     assert [p.kind for p in pending] == ["text", "job_alert", "job_alert"]
-    assert "Matches at priority 70+: 2" in pending[0].payload["text"]
+    assert "New matches scoring 70 or more: 2" in pending[0].payload["text"]
 
 
 def test_alerts_respect_preferences(svc: Services, sessions: sessionmaker[Session]) -> None:
@@ -762,6 +765,7 @@ def test_each_posting_is_its_own_job_in_telegram(
     from jobradar.infrastructure.db.models import Source, SourceJobIdentity
 
     _link(svc)
+    wants_jobs_in(svc, "DE", "GB")
     ids = [_posting(svc, c, n=i) for i, c in enumerate(("Berlin", "London"))]
     d = Dispatcher(svc)
     listing = _texts(d.handle(_msg("/jobs staff")))

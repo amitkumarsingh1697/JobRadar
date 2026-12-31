@@ -88,7 +88,7 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
   const d = detail.data;
   const { job } = d;
   const fit = locationFit(job);
-  const band = matchBand(job.priority);
+  const band = matchBand(job.priority, job.band);
   const lifecycle = lifecycleBadge(job.lifecycle_status);
   const posted = job.posted_at ? `Posted ${shortDate(job.posted_at)}` : `First seen ${relativeTime(job.first_seen_at)}`;
 
@@ -136,7 +136,7 @@ export function JobDetailPanel({ jobId, className }: { jobId: string; className?
             )}
           </div>
           <div className="flex shrink-0 flex-col items-center gap-1">
-            <ScoreRing score={job.priority} size={56} />
+            <ScoreRing score={job.priority} band={job.band} size={56} />
             <span className="text-xs text-faint">{band.label}</span>
           </div>
         </div>

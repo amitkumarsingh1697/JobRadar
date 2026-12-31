@@ -31,7 +31,7 @@ function OpportunityRow({ job }: { job: Job }) {
   const meta = [experience(job.experience_min, job.experience_max), salary(job.salary), job.posted_at ? `posted ${relativeTime(job.posted_at)}` : `seen ${relativeTime(job.first_seen_at)}`].filter(Boolean);
   return (
     <li className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-2">
-      <ScoreRing score={job.priority} size={36} />
+      <ScoreRing score={job.priority} band={job.band} size={36} />
       <Link to={`/jobs/${job.id}`} className="min-w-0 flex-1">
         <p className="truncate text-base font-medium text-fg">{job.title}</p>
         <p className="truncate text-sm text-muted">

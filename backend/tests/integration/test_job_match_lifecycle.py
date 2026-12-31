@@ -35,6 +35,7 @@ def v1_matches(api_svc: Services, monkeypatch: pytest.MonkeyPatch) -> None:  # n
     """These tests cover the v1 mirror into ``job_match`` (``JR_MATCH_SOURCE=v1``, the
     way back from M3.4d); the new matching's own writes are in test_matching."""
     monkeypatch.setattr(api_svc.evaluation, "_mirror", True)
+    monkeypatch.setattr(api_svc.evaluation, "_match", None)
 
 
 def _events(sessions: sessionmaker[Session], job: str) -> list[tuple[str, str | None, str | None]]:
