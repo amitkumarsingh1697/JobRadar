@@ -74,7 +74,8 @@ class UpgradeChecks:
 
     def _sources(self, conn: Connection) -> UpgradeCheck:
         """0015: every provider has a permission and a review record; every board that
-        was collected before (verified) is still collectable (active)."""
+        was collected before (verified) is still collectable (active), unless its current
+        status was set by hand (Operations, Sources), which the audit log shows."""
         has = conn.execute(
             text(
                 "SELECT 1 FROM information_schema.columns "
@@ -91,8 +92,13 @@ class UpgradeChecks:
         )
         drifted = conn.scalar(
             text(
-                "SELECT count(*) FROM employer_source WHERE "
-                "(verification_status = 'verified') <> (status IN ('approved','active','degraded'))"
+                "SELECT count(*) FROM employer_source es WHERE "
+                "(verification_status = 'verified') <> "
+                "(status IN ('approved','active','degraded')) "
+                "AND NOT EXISTS (SELECT 1 FROM audit_event a "
+                "WHERE a.target_type = 'employer_source' AND a.target_id = es.id::text "
+                "AND a.action = 'source.updated' "
+                "AND a.details #>> '{after,status}' = es.status)"
             )
         )
         if unreviewed or drifted:

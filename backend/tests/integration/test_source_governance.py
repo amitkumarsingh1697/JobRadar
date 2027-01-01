@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from jobradar.application.errors import NotFoundError, ValidationFailedError
 from jobradar.application.runs import RunService
+from jobradar.application.source_admin import SourceAdminService
+from jobradar.application.tasks import TaskQueue
 from jobradar.application.upgrade_checks import UpgradeChecks
 from jobradar.infrastructure.db.models import CompanyBoard, PermissionReview, Source
 from jobradar.infrastructure.sources.registry import all_adapters
@@ -135,6 +137,25 @@ def test_verify_v2_checks_sources(sessions: sessionmaker[Session]) -> None:
     checks = UpgradeChecks(sessions, expected_head=lambda: None, baseline=lambda: None).run()
     sources = next(c for c in checks if c.name == "Sources")
     assert sources.result == "pass" and "1 collected boards" in sources.detail
+
+
+def test_verify_v2_accepts_a_board_paused_by_hand_only(sessions: sessionmaker[Session]) -> None:
+    services(sessions)
+    _add_board(sessions, "Stripe", "stripe")
+
+    def result() -> str:
+        checks = UpgradeChecks(sessions, expected_head=lambda: None, baseline=lambda: None).run()
+        return next(c.result for c in checks if c.name == "Sources")
+
+    with sessions() as s:
+        board = str(s.scalar(select(CompanyBoard.id)))
+    admin = SourceAdminService(sessions, TaskQueue(sessions))
+    admin.update(ACTOR, board, status="paused")
+    assert result() == "pass"
+    admin.update(ACTOR, board, status="active")
+    with sessions.begin() as s:  # nobody asked for this one
+        s.execute(update(CompanyBoard).values(status="retired"))
+    assert result() == "fail"
 
 
 # ------------------------------------------------------------------ the policy
