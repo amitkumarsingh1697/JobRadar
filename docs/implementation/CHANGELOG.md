@@ -9,6 +9,7 @@ Changes per milestone of the v2 implementation. Earlier history: the v1 phase re
 ## Searches and sleep, boards that are gone (1 Jan 2027)
 
 ### Fixed
+- `verify-v2` no longer reports a problem when a board was paused or retired by hand.
 - A search is no longer marked failed because the computer slept. The 30 minutes without a sign of life now count only time the computer was awake.
 - Long steps of a job search (storing, reading, saving and checking jobs) now show that they are working at least once a minute.
 - A search's queue time uses the same clock as its other times. The database in Docker can run minutes behind after the Mac slept.
